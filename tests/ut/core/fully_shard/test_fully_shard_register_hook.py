@@ -89,6 +89,24 @@ class TestRegisterPostBackwardHook(unittest.TestCase):
         """Set up test fixtures before each test method."""
         self.scheduler = _make_scheduler_stub()
 
+    def test_explicit_parent_hosts_hooks_without_changing_parameter_owner(self):
+        """A parent forward triggers hooks once, not again on its managed child."""
+        child = nn.Linear(2, 2)
+        parent = nn.Sequential(child)
+        scheduler = self.scheduler
+        scheduler.modules = (child,)
+        scheduler.cell = child
+        scheduler.hook_module = parent
+        scheduler._forward_pre_hook = MagicMock(return_value=None)
+        scheduler._forward_hook = MagicMock(return_value=None)
+        scheduler._register_forward_backward_hooks()
+        parent(torch.ones(1, 2))
+        scheduler._forward_pre_hook.assert_called_once()
+        scheduler._forward_hook.assert_called_once()
+        self.assertIs(scheduler.cell, child)
+        self.assertEqual(len(child._forward_pre_hooks), 0)
+        self.assertEqual(len(child._forward_hooks), 0)
+
     def test_mixed_requires_grad_preserves_grad_flag(self):
         """Tensors with requires_grad=False stay False after the hook.
 
@@ -888,6 +906,7 @@ class TestTorchSchedulerSetup(unittest.TestCase):
     def test_register_forward_backward_hooks_single_and_grouped(self):
         """Hook registration should support single-module and grouped-module paths."""
         scheduler = self._make_scheduler()
+        scheduler.hook_module = None
         module = MagicMock()
         scheduler.modules = (module,)
         scheduler._fsdp_group_post_pending = None

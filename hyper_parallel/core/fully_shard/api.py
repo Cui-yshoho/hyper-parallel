@@ -163,7 +163,8 @@ class HSDPModule:
     def hsdp_init(self, module, mesh, reshard_after_forward,
                   shard_placement_fn, mp_policy, offload_policy, ignored_params, replicate_params, device,
                   comm_fusion, comm_fusion_zero_copy: Optional[bool] = None,
-                  source_shard_infos: Optional[Mapping[nn.Parameter, SourceShardMetaInfo]] = None):
+                  source_shard_infos: Optional[Mapping[nn.Parameter, SourceShardMetaInfo]] = None,
+                  hook_module: Optional[nn.Module] = None):
         """init hsdp2 scheduler."""
         resolved_comm_fusion_zero_copy = _resolve_comm_fusion_zero_copy_default(
             comm_fusion,
@@ -182,6 +183,7 @@ class HSDPModule:
                                               comm_fusion,
                                               resolved_comm_fusion_zero_copy,
                                               source_shard_infos=source_shard_infos,
+                                              hook_module=hook_module,
                                               )
 
     def set_requires_gradient_sync(self, requires_grad_sync: bool, *, recurse: bool = True) -> None:
@@ -707,6 +709,7 @@ def fully_shard(
         comm_fusion: bool = False,
         comm_fusion_zero_copy: Optional[bool] = None,
         source_shard_infos: Optional[Mapping[nn.Parameter, SourceShardMetaInfo]] = None,
+        hook_module: Optional[nn.Module] = None,
 ) -> Union[nn.Module, List[nn.Module]]:
 
     """
@@ -776,11 +779,19 @@ def fully_shard(
             view-backed parameters.
         source_shard_infos (Optional[Mapping[nn.Parameter, SourceShardMetaInfo]]):
             Source TP/EP mesh and placements for the plain-parameter dual mode.
+        hook_module (Optional[nn.Module]):
+            Parent containing the managed module on which to run FSDP hooks.
+            Parameter ownership stays on the managed module. Not supported for lists.
 
     Returns:
         nn.Module or List[nn.Module]: The input module(s) with HSDP capabilities added.
     """
     _validate_module_for_fully_shard(module)
+    if hook_module is not None:
+        if not isinstance(module, nn.Module) or not isinstance(hook_module, nn.Module):
+            raise ValueError("hook_module requires a single managed module and an nn.Module hook target.")
+        if not any(child is module for child in hook_module.modules()):
+            raise ValueError("hook_module must contain the managed module.")
 
     arg_module = module
     if isinstance(module, list):
@@ -820,6 +831,7 @@ def fully_shard(
         comm_fusion,
         comm_fusion_zero_copy,
         source_shard_infos=source_shard_infos,
+        hook_module=hook_module,
     )
     # Share the same scheduler handle with other roots so mods[i].unshard()/prefetch work
     if len(modules) > 1:

@@ -126,6 +126,7 @@ class HSDPSchedulerV2:
         comm_fusion,
         comm_fusion_zero_copy=False,
         source_shard_infos: Optional[Mapping[nn.Parameter, SourceShardMetaInfo]] = None,
+        hook_module: Optional[nn.Module] = None,
     ):
         """init hsdp scheduler.
 
@@ -142,8 +143,10 @@ class HSDPSchedulerV2:
             comm_fusion: Communication fusion configuration.
             comm_fusion_zero_copy: Whether fused communication writes into views.
             source_shard_infos: Optional per-parameter TP/EP source metadata.
+            hook_module: Optional parent hosting hooks instead of the managed module.
         """
         self.modules = (cell,) if isinstance(cell, nn.Module) else tuple(cell)
+        self.hook_module = hook_module
         self.cell = self.modules[0]
         self.mesh: DeviceMesh = mesh
         self.shard_placement_fn = shard_placement_fn
@@ -794,6 +797,10 @@ class HSDPSchedulerV2:
 
     def _register_forward_backward_hooks(self):
         """Register module forward and backward hook on all managed modules."""
+        if self.hook_module is not None:
+            self.hook_module.register_forward_pre_hook(self._forward_pre_hook, with_kwargs=True, prepend=True)
+            self.hook_module.register_forward_hook(self._forward_hook)
+            return
         if self._fsdp_group_post_pending is None:
             for mod in self.modules:
                 mod.register_forward_pre_hook(self._forward_pre_hook, with_kwargs=True)
