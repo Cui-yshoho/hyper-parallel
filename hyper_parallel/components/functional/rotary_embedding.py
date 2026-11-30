@@ -12,13 +12,38 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""NPU-accelerated Transformers-compatible rotary position embeddings."""
+"""Rotary frequency tables and Transformers-compatible position embeddings."""
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import torch
 import torch_npu
+
+
+def compose_rotary_frequencies(tables: tuple[torch.Tensor, ...], shape: tuple[int, ...]) -> torch.Tensor:
+    """Broadcast axis tables and concatenate real and imaginary pairs.
+
+    The result preserves the complex layout and precision expected by the caller.
+
+    Args:
+        tables: Complex frequency tables, one per axis.
+        shape: Positive grid dimensions in table order.
+    """
+    if len(tables) != len(shape) or not shape or min(shape) < 1:
+        raise ValueError("Rotary tables require one positive grid dimension per axis")
+    axes = []
+    for axis, (table, size) in enumerate(zip(tables, shape)):
+        if table.ndim != 2 or not table.is_complex() or len(table) < size:
+            raise ValueError("Each rotary table must contain enough rows of complex frequencies")
+        pairs = torch.view_as_real(table[:size])
+        view_shape = [1] * len(shape) + [pairs.shape[-2], 2]
+        view_shape[axis] = size
+        axes.append(pairs.view(view_shape).expand(*shape, -1, 2))
+    frequencies = torch.cat(axes, dim=-2).reshape(math.prod(shape), 1, -1, 2)
+    return torch.view_as_complex(frequencies)
 
 
 def apply_rotary_pos_emb(

@@ -1,0 +1,91 @@
+model:
+  _target_: hyper_parallel.models.embodied.build_embodied_model
+  required_init_dtype: float32
+  # The upstream policy calls its inner model.forward directly.
+  root_only: true
+  loader:
+    _target_: hyper_parallel.models.embodied.materialize_model
+    config_namespace: policy
+    factory:
+      _target_: hyper_parallel.models.embodied.build_lerobot_policy_model
+      config:
+        _target_: hyper_parallel.models.embodied.load_lerobot_policy_config
+        checkpoint: &checkpoint /path/to/GR00T-N1.7-3B
+        policy_type: &policy_type groot
+        config_overrides: &policy_options
+          embodiment_tag: libero_sim
+          base_model_path: *checkpoint
+          use_flash_attention: false
+          optimizer_fused: false
+      dataset_meta:
+        _target_: hyper_parallel.data.embodied.dataset.load_lerobot_metadata
+        dataset_root: &dataset_root /path/to/LIBERO_LeRobot_v3/libero_spatial
+        dataset_repo: &dataset_repo nvidia/LIBERO_LeRobot_v3
+      # GR00T constructs its inner model from the native base checkpoint.
+    adapter:
+      _target_: hyper_parallel.components.modules.policy.PolicyTrainingModel
+
+model_init_dtype: float32
+loss_fn:
+  _target_: hyper_parallel.components.losses.MaskedModelOutputLoss
+  mask_field: action_mask
+  loss_family: action
+
+dataset:
+  _target_: hyper_parallel.data.embodied.dataset.build_lerobot_dataset
+  dataset_root: *dataset_root
+  dataset_repo: *dataset_repo
+  use_imagenet_stats: true
+  frame_offsets:
+    _target_: hyper_parallel.data.embodied.processor.build_policy_frame_offsets
+    checkpoint: *checkpoint
+    policy_type: *policy_type
+    config_overrides: *policy_options
+  model_assets:
+    _target_: hyper_parallel.data.embodied.processor.build_policy_processor
+    pretrained_path: *checkpoint
+    preprocessor_overrides:
+      groot_n1_7_vlm_encode_v1:
+        model_name: /path/to/Cosmos-Reason2-2B-processor
+
+dataloader:
+  _target_: hyper_parallel.data.batching.FixedBatchDataLoader
+  collate_fn:
+    _target_: hyper_parallel.data.batching.SampleCollator
+  get_batch:
+    _target_: hyper_parallel.data.batching.ProcessorBatch
+    loss_fields: [action_mask]
+
+training:
+  train_iters: 1
+  global_batch_size: 1
+  micro_batch_size: 1
+  max_grad_norm: 1.0
+  seed: 42
+  backend: hccl
+
+fsdp_config:
+  dp_shard_size: 1
+  forward_prefetch_depth: 0
+  backward_prefetch_depth: 0
+  mix_precision:
+    # GR00T owns BF16 autocast and derives its action input dtype from the native parameters.
+    param_dtype: float32
+    reduce_dtype: float32
+    cast_forward_inputs: false
+
+optimizer:
+  _target_: hyper_parallel.components.optim.ModelOptimizer
+  fp32_main_params: true
+
+lr_scheduler:
+  _target_: hyper_parallel.components.optim.MultiLRScheduler
+  lr_decay_style: constant
+  lr_config:
+    lr: 0.0001
+    lr_warmup_steps: 0
+
+checkpoint:
+  save_ckpt: false
+  save_hf_weights: false
+  checkpoint_dir: ./outputs/groot_n17

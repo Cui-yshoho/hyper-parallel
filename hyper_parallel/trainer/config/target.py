@@ -22,8 +22,9 @@ import, the public surface is unchanged).
 """
 
 import inspect
+import types
 from dataclasses import fields, is_dataclass
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, Callable, Generic, TypeVar, Union, get_args, get_origin, get_type_hints
 
 _T = TypeVar("_T")
 
@@ -86,10 +87,10 @@ class Target(Generic[_T]):
     def build(self, **runtime_kwargs: Any) -> _T:
         """Invoke the target with configured and applicable runtime arguments.
 
-        Nested :class:`Target` values are built immediately before their
-        parent. This lets configuration inject a model-owned adapter into a
-        generic framework target without introducing a model-specific wrapper
-        factory.
+        Nested targets are built before their parent unless the corresponding
+        parameter explicitly accepts ``Target`` or ``Target[T]``, including
+        optional forms. Such parameters receive the target itself and can pass
+        runtime arguments when building it.
         """
         signature = inspect.signature(self._target_)
         if not any(
@@ -103,10 +104,18 @@ class Target(Generic[_T]):
             }
 
         kwargs = {**self._kwargs, **runtime_kwargs}
-        kwargs = {
-            name: _build_nested_targets(value)
-            for name, value in kwargs.items()
-        }
+        for name, value in kwargs.items():
+            if isinstance(value, Target) and name in signature.parameters:
+                annotation = signature.parameters[name].annotation
+                if isinstance(annotation, str):
+                    target = self._target_.__init__ if inspect.isclass(self._target_) else self._target_
+                    annotation = get_type_hints(target).get(name, annotation)
+                alternatives = (
+                    get_args(annotation) if get_origin(annotation) in (Union, types.UnionType) else (annotation,)
+                )
+                if any(member is Target or get_origin(member) is Target for member in alternatives):
+                    continue
+            kwargs[name] = _build_nested_targets(value)
         return self._target_(**kwargs)
 
     def replace(self, **changes: Any) -> "Target[_T]":

@@ -15,6 +15,8 @@
 """Batch collation, dynamic packing, and DataLoader construction."""
 
 from hyper_parallel.data.batching.build_collate_fn import (
+    SampleCollator,
+    SampleListCollator,
     build_default_collate_fn,
     build_sft_collate_fn,
     build_indexed_collate_fn,
@@ -29,7 +31,7 @@ from hyper_parallel.data.batching.build_dataloader import (
     build_dataloader,
     calculate_num_micro_batches,
 )
-from hyper_parallel.data.batching.get_batch import OmniParallelBatch, TextParallelBatch
+from hyper_parallel.data.batching.get_batch import OmniParallelBatch, ProcessorBatch, TextParallelBatch
 from hyper_parallel.data.batching.packing import (
     FirstFitPackingSelector,
     PackingSelector,
@@ -47,9 +49,12 @@ __all__ = [
     "OmniParallelBatch",
     "OmniPackingLoader",
     "PackingSelector",
+    "ProcessorBatch",
     "TextParallelBatch",
     "RuntimeInputAdapter",
     "RuntimeInputContext",
+    "SampleCollator",
+    "SampleListCollator",
     "SamplePacker",
     "TokenBatchLoader",
     "build_default_collate_fn",

@@ -1,0 +1,129 @@
+# OpenWAM-Official/OpenWAM at 74457862cd39f4f0147e99eced627931a5617ed1
+model:
+  _target_: hyper_parallel.models.embodied.build_embodied_model
+  required_init_dtype: bfloat16
+  place_model: false
+  # MoT invokes the projections within the joint forward.
+  root_only: true
+  ignore_frozen_params: true
+  model_provider: hyper_parallel.components.modules.condition.NativeConditionProvider
+  loader:
+    _target_: hyper_parallel.models.embodied.materialize_model
+    dtype: bfloat16
+    model_path: "1"
+    config_path: "2.model"
+    factory:
+      _target_: openwam.train.utils.ckpt_model_loader.build_architecture_from_ckpt_dir
+      ckpt_dir: &foundation /path/to/OpenWAM-Alpha-Pretrain-Foundation-Model
+      weights_required: false
+    weights:
+      _target_: hyper_parallel.models.embodied.restore_model_weights
+      checkpoint:
+        _target_: openwam.train.utils.checkpointing.find_latest_weights
+        run_dir: *foundation
+      load_method: load_checkpoint
+    preparation:
+      _target_: hyper_parallel.models.embodied.initialize_model
+      calls:
+        - method: set_dtype_device
+          runtime_kwargs: {dtype: dtype, device: device}
+        - method: train
+        - method: freeze_modules
+          config_kwargs: {names: freeze}
+        - method: init_training_schedulers
+        - method: set_training_runtime
+          kwargs: {use_gradient_checkpointing: true}
+    adapter_model_arg: architecture
+    adapter:
+      _target_: hyper_parallel.components.modules.objective.ArchitectureTrainingModel
+      objective_kwargs:
+        lambda_video: 1.0
+        lambda_action: 1.0
+      metric_fields:
+        video_loss: loss_video
+        action_loss: loss_action
+      condition:
+        _target_: hyper_parallel.components.modules.condition.build_encoded_condition
+        encode_method: architecture.prepare_inputs
+        encoder_paths: [architecture.video_backbone.text_encoder, architecture.video_backbone.vae]
+        collate_fn: openwam.dataloader.collate.openwam_collate
+        offload: true
+      optimizer:
+        _target_: hyper_parallel.components.optim.build_native_optimizer
+        parameter_groups:
+          _target_: openwam.train.utils.optimizer_groups.build_trainable_parameters
+        optimizer:
+          _target_: torch.optim.AdamW
+          lr: 0.0001
+          betas: [0.9, 0.95]
+          weight_decay: 0.01
+          foreach: false
+
+model_init_dtype: bfloat16
+loss_fn:
+  _target_: hyper_parallel.components.losses.ModelOutputLoss
+
+dataset:
+  _target_: hyper_parallel.data.embodied.dataset.build_lerobot_dataset
+  dataset_root: /path/to/OpenWAM-LIBERO
+  dataset_repo: local/openwam-libero
+  split: train
+  data_transform:
+    _target_: hyper_parallel.data.embodied.trajectory.TrajectoryWindow
+    action_steps: 32
+    video_stride: 4
+    camera_layout: [observation.images.image, observation.images.image2, null]
+    height: 384
+    width: 320
+    camera_canvas:
+      _target_: hyper_parallel.data.embodied.camera.CameraCanvas
+      width: 320
+      height: 384
+      slots: [[0, 0, 320, 256], [0, 256, 160, 128], [160, 256, 160, 128]]
+    output_dim: 80
+    action_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    stats_file: meta/libero_normalization_stats.npy
+    action_stats_key: eef
+    state_stats_key: eef_state
+    unchanged_dimensions: [3, 4, 5, 6, 7, 8]
+    representation: native_delta_eef10
+    gripper_convention: minus1_closed_plus1_open
+
+dataloader:
+  _target_: hyper_parallel.data.batching.FixedBatchDataLoader
+  collate_fn:
+    _target_: hyper_parallel.data.batching.SampleCollator
+  get_batch:
+    _target_: hyper_parallel.data.dit.DiTBatch
+
+training:
+  train_iters: 1
+  global_batch_size: 1
+  micro_batch_size: 1
+  seed: 42
+  max_grad_norm: 1.0
+  backend: hccl
+
+fsdp_config:
+  dp_shard_size: 1
+  forward_prefetch_depth: 0
+  backward_prefetch_depth: 0
+  mix_precision:
+    param_dtype: bfloat16
+    reduce_dtype: float32
+    cast_forward_inputs: false
+
+optimizer:
+  _target_: hyper_parallel.components.optim.ModelOptimizer
+
+lr_scheduler:
+  _target_: hyper_parallel.components.optim.MultiLRScheduler
+  lr_decay_style: constant
+  lr_config:
+    lr: 0.0001
+    lr_warmup_steps: 0
+
+checkpoint:
+  save_ckpt: false
+  save_hf_weights: false
+  checkpoint_dir: ./outputs/openwam-alpha

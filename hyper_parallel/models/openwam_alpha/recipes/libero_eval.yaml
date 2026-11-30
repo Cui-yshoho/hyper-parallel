@@ -1,0 +1,41 @@
+accepted_options:
+- deploy_config
+policy:
+  _target_: hyper_parallel.evaluation.policy.ObservationMappedPolicy
+  field_map:
+    agentview_image:
+    - pixels
+    - image
+    robot0_eye_in_hand_image:
+    - pixels
+    - wrist_image
+    robot0_eef_pos:
+    - robot_state
+    - eef
+    - pos
+    robot0_eef_quat:
+    - robot_state
+    - eef
+    - quat
+    robot0_gripper_qpos:
+    - robot_state
+    - gripper
+    - qpos
+  policy:
+    _target_: hyper_parallel.evaluation.service.launch_policy_service
+    server_module: openwam.deploy.server
+    server_options:
+      ckpt-dir: ${runtime.policy_dir}
+      device: ${runtime.device}
+    config:
+      optimization:
+        decode_video: false
+    deploy_config: ${runtime.deploy_config}
+    client:
+      _target_: benchmarks.libero.openwam2libero_interface.OpenWAMLiberoPolicy
+    readiness:
+      _target_: benchmarks.utils.transport.WSPolicyClient
+      timeout: 2
+      open_timeout: 2
+rollout:
+  settle_steps: 10

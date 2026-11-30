@@ -22,7 +22,9 @@ import weakref
 
 import torch
 
+from hyper_parallel.data.batching.get_batch import OmniParallelBatch
 from hyper_parallel.trainer.base import BaseTrainer
+from hyper_parallel.trainer.config.target import Target
 from hyper_parallel.trainer.callbacks.environ_meter_callback import EnvironMeterCallback
 from hyper_parallel.trainer.callbacks.logging_callback import LoggingCallback
 from hyper_parallel.trainer.state import TrainerState
@@ -66,6 +68,21 @@ class TestVLMTrainer(unittest.TestCase):
         meter = EnvironMeterCallback(base, microbatch_mean_metrics=("router_aux_loss",))
         base._callbacks = [meter]
         return trainer
+
+    def test_omni_batch_requires_transform_before_processor_build(self) -> None:
+        """Report an invalid Omni recipe before loading processor assets."""
+        trainer = VLMTrainer.__new__(VLMTrainer)
+        assets = Mock()
+        trainer.base = SimpleNamespace(config=SimpleNamespace(
+            dataset=SimpleNamespace(data_transform=None, model_assets=assets),
+            dataloader=SimpleNamespace(get_batch=Target(
+                OmniParallelBatch, target_path="hyper_parallel.data.batching.get_batch.OmniParallelBatch",
+            )),
+        ))
+
+        with self.assertRaisesRegex(ValueError, "OmniParallelBatch requires dataset.data_transform"):
+            trainer._build_model_assets()
+        assets.build.assert_not_called()
 
     def test_router_aux_mean_reaches_shared_metrics_and_logger(self) -> None:
         """Publish the AUX mean through VLM callbacks while keeping the training loss sum."""

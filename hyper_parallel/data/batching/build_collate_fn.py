@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Build final batch collators for Indexed and Online sources."""
+"""Build collators for DataLoader micro-batches."""
 
 from __future__ import annotations
 
@@ -121,6 +121,34 @@ def _pad_batch_tokens(
         padded_batch["cu_seq_lens"] = torch.cat((boundaries, boundaries[-1:] + pad_length))
 
     return padded_batch
+
+
+class SampleCollator:
+    """Collate samples into one named model input with a separate sample count."""
+
+    def __init__(
+        self, input_name: str = "samples", collate_fn: Callable[[list[dict[str, Any]]], Any] | None = None,
+    ) -> None:
+        """Configure the model input, preserving the sample list by default.
+
+        Args:
+            input_name: Forward argument carrying the samples.
+            collate_fn: Optional callable that combines the samples into that argument.
+        """
+        if not input_name or input_name == "sample_count":
+            raise ValueError("input_name must be a model input distinct from sample_count")
+        self.input_name = input_name
+        self.collate_fn = collate_fn
+
+    def __call__(self, samples: list[dict[str, Any]]) -> dict[str, Any]:
+        """Expose the original sample count to the Trainer meter."""
+        sample_count = len(samples)
+        model_input = samples if self.collate_fn is None else self.collate_fn(samples)
+        return {self.input_name: model_input, "sample_count": sample_count}
+
+
+# Keep the existing target path available to recipes using raw sample lists.
+SampleListCollator = SampleCollator
 
 
 @dataclass

@@ -1,0 +1,11 @@
+policy:
+  _target_: hyper_parallel.evaluation.lerobot.build_lerobot_policy
+  policy_dir: ${runtime.policy_dir}
+  device: ${runtime.device}
+  loader:
+    _target_: lerobot.policies.groot.modeling_groot.GrootPolicy.from_pretrained
+    pretrained_name_or_path: ${runtime.policy_dir}
+    local_files_only: true
+    strict: true
+rollout:
+  settle_steps: 10

@@ -1,0 +1,33 @@
+accepted_options:
+- tokenizer_dir
+policy:
+  _target_: hyper_parallel.evaluation.lerobot.build_lerobot_policy
+  policy_dir: ${runtime.policy_dir}
+  device: ${runtime.device}
+  wrist_camera: image2
+  move_inputs: true
+  required_files:
+  - ${runtime.tokenizer_dir}/tokenizer.json
+  loader:
+    _target_: hyper_parallel.models.embodied.materialize_model
+    device: cpu
+    config_namespace: policy
+    factory:
+      _target_: hyper_parallel.models.embodied.build_lerobot_policy_model
+      config:
+        _target_: hyper_parallel.models.embodied.load_lerobot_policy_config
+        checkpoint: ${runtime.policy_dir}
+        config_overrides:
+          gradient_checkpointing: false
+          compile_model: false
+    weights:
+      _target_: hyper_parallel.models.embodied.restore_model_weights
+      checkpoint: ${runtime.policy_dir}/model.safetensors
+      state_dict_transform: _convert_openpi_state_dict
+  preprocessor_overrides:
+    tokenizer_processor:
+      tokenizer_name: ${runtime.tokenizer_dir}
+    device_processor:
+      device: cpu
+rollout:
+  settle_steps: 10

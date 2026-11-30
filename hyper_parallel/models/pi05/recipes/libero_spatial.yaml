@@ -1,0 +1,94 @@
+model:
+  _target_: hyper_parallel.models.embodied.build_embodied_model
+  required_init_dtype: float32
+  # The paired Gemma streams invoke layer internals within their joint forward.
+  root_only: true
+  ignore_frozen_params: true
+  loader:
+    _target_: hyper_parallel.models.embodied.materialize_model
+    config_namespace: policy
+    factory:
+      _target_: hyper_parallel.models.embodied.build_lerobot_policy_model
+      config:
+        _target_: hyper_parallel.models.embodied.load_lerobot_policy_config
+        checkpoint: &checkpoint /path/to/pi05_libero_base
+        config_overrides: &policy_options
+          dtype: float32
+          gradient_checkpointing: false
+          compile_model: false
+          train_expert_only: true
+          text_tokenizer_name: /path/to/paligemma-tokenizer
+    weights:
+      _target_: hyper_parallel.models.embodied.restore_model_weights
+      checkpoint: *checkpoint
+      filename: model.safetensors
+      state_dict_transform: _convert_openpi_state_dict
+    adapter:
+      _target_: hyper_parallel.components.modules.policy.PolicyTrainingModel
+
+model_init_dtype: float32
+loss_fn:
+  _target_: hyper_parallel.components.losses.MaskedModelOutputLoss
+  mask_field: null
+  count_field: action
+  count_ndim: 2
+  loss_family: action
+
+dataset:
+  _target_: hyper_parallel.data.embodied.dataset.build_lerobot_dataset
+  dataset_root: /path/to/LIBERO_LeRobot_v3/libero_spatial
+  dataset_repo: nvidia/LIBERO_LeRobot_v3
+  return_uint8: false
+  frame_offsets:
+    _target_: hyper_parallel.data.embodied.processor.build_policy_frame_offsets
+    checkpoint: *checkpoint
+    config_overrides: *policy_options
+  model_assets:
+    _target_: hyper_parallel.data.embodied.processor.build_policy_processor
+    stats_file: /path/to/libero-spatial-pi05-stats.json
+    rename_map:
+      observation.images.wrist_image: observation.images.image2
+
+dataloader:
+  _target_: hyper_parallel.data.batching.FixedBatchDataLoader
+  collate_fn:
+    _target_: hyper_parallel.data.batching.SampleCollator
+  get_batch:
+    _target_: hyper_parallel.data.batching.ProcessorBatch
+    loss_fields: [action]
+
+training:
+  train_iters: 1
+  global_batch_size: 1
+  micro_batch_size: 1
+  max_grad_norm: 1.0
+  seed: 42
+  backend: hccl
+
+fsdp_config:
+  dp_shard_size: 1
+  mix_precision:
+    # The native joint attention mixes the sharded expert with the FP32 frozen backbone.
+    param_dtype: float32
+    reduce_dtype: float32
+    cast_forward_inputs: false
+
+optimizer:
+  _target_: hyper_parallel.components.optim.AdamW
+  fp32_main_params: true
+  adamw_config:
+    lr: 0.000025
+    betas: [0.9, 0.95]
+    adamw_weight_decay: 0.01
+
+lr_scheduler:
+  _target_: hyper_parallel.components.optim.MultiLRScheduler
+  lr_decay_style: constant
+  lr_config:
+    lr: 0.000025
+    lr_warmup_steps: 0
+
+checkpoint:
+  save_ckpt: false
+  save_hf_weights: false
+  checkpoint_dir: ./outputs/pi05

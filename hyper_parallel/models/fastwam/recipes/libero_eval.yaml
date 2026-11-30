@@ -1,0 +1,77 @@
+accepted_options:
+- wan_dir
+required_options:
+- wan_dir
+policy:
+  _target_: hyper_parallel.evaluation.policy.ActionChunkPolicy
+  execution_horizon: 10
+  predictor:
+    _target_: hyper_parallel.evaluation.video_action.build_video_action_predictor
+    loader:
+      _target_: hyper_parallel.models.embodied.materialize_model
+      dtype: bfloat16
+      model_path: '0'
+      config_path: '1'
+      factory:
+        _target_: hyper_parallel.models.embodied.build_model_from_yaml
+        config_files:
+          model: ${runtime.policy_dir}/model_config.yaml
+          data: ${runtime.policy_dir}/data_config.yaml
+        overrides:
+          model_id: ${runtime.wan_dir}
+          tokenizer_model_id: ${runtime.wan_dir}
+          redirect_common_files: false
+          load_text_encoder: true
+          skip_dit_load_from_pretrain: true
+          action_dit_pretrained_path: null
+          compile_training_denoise: false
+      weights:
+        _target_: hyper_parallel.models.embodied.restore_model_weights
+        checkpoint: ${runtime.policy_dir}/model.pt
+        components:
+          mot: mot
+          proprio_encoder: proprio_encoder
+      method_replacements:
+        policy._encode_video_latents: hyper_parallel.components.modules.native_methods.bind_native_methods
+        policy.video_expert.get_freqs: hyper_parallel.components.modules.native_methods.video_rotary_frequencies
+      method_bindings:
+        policy._encode_video_latents:
+          _vae_encode_compiled: vae.model.encode
+      adapter:
+        _target_: hyper_parallel.components.modules.policy.PolicyTrainingModel
+    processor:
+      _target_: hyper_parallel.data.embodied.processor.build_video_action_processor
+      data_config: ${runtime.policy_dir}/data_config.yaml
+      stats_file: ${runtime.policy_dir}/dataset_stats.json
+      stats_loader: fastwam.datasets.lerobot.utils.normalizer.load_dataset_stats_from_json
+      prompt_template: 'A video recorded from a robot''s point of view executing the following instruction: {task}'
+      camera_canvas:
+        _target_: hyper_parallel.data.embodied.camera.CameraCanvas
+        width: 448
+        height: 224
+        slots:
+        - - 0
+          - 0
+          - 224
+          - 224
+        - - 224
+          - 0
+          - 224
+          - 224
+      training: false
+    device: ${runtime.device}
+    canonicalizer: lerobot.sim.integrations.libero.canonical_observation
+    gripper_index: -1
+    inference_options:
+      num_inference_steps: 10
+      seed: ${runtime.seed}
+      rand_device: cpu
+      compile_action_infer: false
+rollout:
+  settle_steps: 30
+  step_limits:
+    libero_spatial: 400
+    libero_object: 400
+    libero_goal: 400
+    libero_10: 700
+    libero_90: 700

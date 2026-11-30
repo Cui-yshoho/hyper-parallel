@@ -15,13 +15,15 @@
 """Trainer DataLoader balancing configuration and serialization contracts."""
 
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import torch
 import yaml
 from torch.utils.data import default_collate
 
-from hyper_parallel.data.batching import FixedBatchDataLoader, build_dataloader
+from hyper_parallel.data.batching import FixedBatchDataLoader, ProcessorBatch, build_dataloader
+from hyper_parallel.data.dit import DiTBatch
 from hyper_parallel.distributed_data import DistributedDataLoader, WorkloadCost
 from hyper_parallel.trainer.config.data import DataLoaderConfig
 from hyper_parallel.trainer.config.resolver import ConfigResolutionError, replace_override_path, resolve_component
@@ -31,6 +33,76 @@ def _resolve(suffix: str) -> DataLoaderConfig:
     """Resolve a real YAML loader section without building a Dataset."""
     node = yaml.safe_load("_target_: hyper_parallel.data.batching.FixedBatchDataLoader\n" + suffix)
     return resolve_component(node, annotation=DataLoaderConfig, path="$.dataloader")
+
+
+class TestWamDataLoaderConfig(unittest.TestCase):
+    """Verify both WAM recipes use the same DiT batch reader."""
+
+    def test_recipe_collation_preserves_native_inputs_and_sample_count(self) -> None:
+        """Read ordered samples through the actual recipe's loader and get_batch targets."""
+        models = Path(__file__).resolve().parents[3] / "hyper_parallel" / "models"
+        records = [{"action": torch.tensor([2, 3])}, {"action": torch.tensor([5, 7])}]
+        for model, recipe in (("openwam_alpha", "libero.yaml"), ("fastwam", "libero_spatial.yaml")):
+            with self.subTest(model=model):
+                with (models / model / "recipes" / recipe).open(encoding="utf-8") as stream:
+                    node = yaml.safe_load(stream)["dataloader"]
+                config = resolve_component(node, annotation=DataLoaderConfig, path="$.dataloader")
+                loader = config.build(dataset=records, batch_size=2, collate_fn=config.collate_fn.build())
+                get_batch = config.get_batch.build(mesh_context=SimpleNamespace(), device=torch.device("cpu"))
+                batch = get_batch(iter(loader))
+
+                self.assertEqual(batch["sample_count"], len(records))
+                self.assertIsInstance(get_batch, DiTBatch)
+                if model == "openwam_alpha":
+                    self.assertEqual(set(batch), {"samples", "sample_count"})
+                    self.assertIsInstance(batch["samples"], list)
+                    self.assertEqual(len(batch["samples"]), 2)
+                    for sample, expected in zip(batch["samples"], records):
+                        torch.testing.assert_close(sample, expected)
+                else:
+                    self.assertEqual(set(batch), {"sample", "sample_count"})
+                    torch.testing.assert_close(batch["sample"]["action"], torch.tensor([[2, 3], [5, 7]]))
+
+
+class TestVlaDataLoaderConfig(unittest.TestCase):
+    """Exercise the shared processor batch target in both VLA recipes."""
+
+    def test_native_input_layout_and_loss_fields(self) -> None:
+        """GR00T forwards the native mask and π0.5 counts the full chunk."""
+        models = Path(__file__).resolve().parents[3] / "hyper_parallel" / "models"
+        image_key = "observation.images.image"
+        wrist_key = "observation.images.wrist_image"
+        records = [{
+            "action": torch.tensor([[1.0, 0.0], [0.0, 0.0]]),
+            "action_is_pad": torch.tensor([False, True]),
+            image_key: torch.tensor([255], dtype=torch.uint8),
+            wrist_key: torch.tensor([0.5]),
+        }]
+
+        def processor(batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+            """Expose native actions and a GR00T-style supervision mask."""
+            return {**batch, "action_mask": batch["action"].ne(0)}
+
+        for model in ("groot_n17", "pi05"):
+            with self.subTest(model=model):
+                recipe = models / model / "recipes" / "libero_spatial.yaml"
+                with recipe.open(encoding="utf-8") as stream:
+                    node = yaml.safe_load(stream)["dataloader"]
+                config = resolve_component(node, annotation=DataLoaderConfig, path="$.dataloader")
+                loader = config.build(dataset=records, collate_fn=config.collate_fn.build())
+                get_batch = config.get_batch.build(processor=processor, device=torch.device("cpu"))
+                model_inputs, loss_inputs = get_batch(iter(loader))
+
+                self.assertIsInstance(get_batch, ProcessorBatch)
+                if model == "groot_n17":
+                    self.assertIs(model_inputs["action_mask"], loss_inputs["action_mask"])
+                    expected_mask = torch.tensor([[[True, False], [False, False]]])
+                    torch.testing.assert_close(loss_inputs["action_mask"], expected_mask)
+                    self.assertEqual(model_inputs[image_key].dtype, torch.uint8)
+                else:
+                    self.assertIs(model_inputs["action"], loss_inputs["action"])
+                    torch.testing.assert_close(loss_inputs["action"], default_collate(records)["action"])
+                    self.assertEqual(set(loss_inputs), {"action"})
 
 
 class TestDataLoaderBalanceConfig(unittest.TestCase):

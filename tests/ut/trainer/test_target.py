@@ -14,6 +14,8 @@
 # ============================================================================
 """Unit tests for nested runtime dependency targets."""
 
+from __future__ import annotations
+
 import unittest
 from typing import Any
 
@@ -38,6 +40,16 @@ def _build_parent(
 ) -> tuple[_Dependency, dict[str, Any]]:
     """Return materialized arguments for assertions."""
     return dependency, options
+
+
+def _build_with_runtime_value(loader: "Target[_Dependency]", value: int) -> _Dependency:
+    """Inject an argument available only when the parent is built."""
+    return loader.build(value=value)
+
+
+def _build_with_optional_runtime_value(loader: Target | None = None, value: int = 0) -> _Dependency:
+    """Accept either a deferred native factory or an omitted optional dependency."""
+    return _Dependency(value) if loader is None else loader.build(value=value)
 
 
 class TestNestedTarget(unittest.TestCase):
@@ -86,6 +98,29 @@ class TestNestedTarget(unittest.TestCase):
                 r"\$\.target\.dependency\._target_",
         ):
             resolve_component(node, annotation=Target[Any], path="$.target")
+
+    def test_explicit_target_annotation_defers_loading(self) -> None:
+        """Build the nested target only when the parent provides its runtime value."""
+        node = {
+            "_target_": f"{__name__}._build_with_runtime_value",
+            "loader": {"_target_": f"{__name__}._Dependency"},
+        }
+        target = resolve_component(node, annotation=Target[Any], path="$.target")
+
+        self.assertEqual(target.build(value=23).value, 23)
+        self.assertEqual(target.to_dict(), node)
+
+    def test_optional_target_annotation_defers_loading(self) -> None:
+        """Optional native factories receive runtime arguments when their owner builds them."""
+        node = {
+            "_target_": f"{__name__}._build_with_optional_runtime_value",
+            "loader": {"_target_": f"{__name__}._Dependency"},
+        }
+        target = resolve_component(node, annotation=Target[Any], path="$.target")
+        self.assertEqual(target.build(value=29).value, 29)
+        node["loader"] = None
+        target = resolve_component(node, annotation=Target[Any], path="$.target")
+        self.assertEqual(target.build(value=31).value, 31)
 
     def test_runtime_argument_overrides_nested_target(self):
         """Trainer-supplied runtime values should retain highest precedence."""

@@ -16,10 +16,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import torch
+from torch.utils.data import default_collate
 
 from hyper_parallel.data.batching.runtime_input import (
     AttentionRuntime,
@@ -43,6 +44,55 @@ from hyper_parallel.data.parallel import (
 )
 
 logger = get_dataset_logger(__name__)
+
+
+_Processor = Callable[[dict[str, Any]], Mapping[str, Any]]
+
+
+class ProcessorBatch:
+    """Process fixed-size sample batches and expose separate Trainer loss inputs."""
+
+    def __init__(
+        self, processor: _Processor, device: torch.device, *, loss_fields: tuple[str, ...],
+        model_fields: tuple[str, ...] | None = None,
+        batch_transform: Callable[[dict[str, Any], _Processor, torch.device], Mapping[str, Any]] | None = None,
+        pp_shared_data: bool = False,
+    ) -> None:
+        """Bind processing and field selection to the Trainer device.
+
+        Args:
+            processor: Native processor built by the Trainer.
+            device: Destination device for top-level tensors.
+            loss_fields: Processed fields delivered to the loss component.
+            model_fields: Forward fields to select. Defaults to all processed fields.
+            batch_transform: Optional adapter connecting collated fields to the native
+                processor and exposing any additional loss fields.
+            pp_shared_data: Whether pipeline stages share their input batch.
+        """
+        if processor is None:
+            raise ValueError("ProcessorBatch requires a processor")
+        if pp_shared_data:
+            raise NotImplementedError("ProcessorBatch does not support pipeline-parallel shared data")
+        self.processor = processor
+        self.device = device
+        self.loss_fields = loss_fields
+        self.model_fields = model_fields
+        self.batch_transform = batch_transform
+
+    def __call__(self, data_iterator: Iterator[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Read one sample list and assemble model and loss inputs."""
+        collated = default_collate(next(data_iterator)["samples"])
+        processed = (
+            self.processor(collated) if self.batch_transform is None
+            else self.batch_transform(collated, self.processor, self.device)
+        )
+        # The Trainer moves any nested model tensors before the forward.
+        fields = {
+            name: value.to(self.device, non_blocking=True) if torch.is_tensor(value) else value
+            for name, value in processed.items()
+        }
+        model_inputs = fields if self.model_fields is None else {name: fields[name] for name in self.model_fields}
+        return model_inputs, {name: fields[name] for name in self.loss_fields}
 
 
 class OmniParallelBatch:
