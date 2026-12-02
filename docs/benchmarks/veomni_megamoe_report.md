@@ -3,7 +3,7 @@
 ## 1. 核心结论
 
 - **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **8.71%** 和 **16.03%**。
-- **精度**：Torch FSDP2 的 200 步对照中，MegaMoE 和原生 MoE 的 loss、grad_norm 收敛趋势一致，最终数值接近。
+- **精度**：Torch FSDP2 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。第 200 步，rank 0 的 loss 均收敛到约 **10⁻⁸**，grad_norm 均降至 **10⁻⁶** 量级。
 
 ## 2. 使用方式
 
