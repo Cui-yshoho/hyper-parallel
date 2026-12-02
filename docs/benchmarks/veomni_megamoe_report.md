@@ -7,7 +7,25 @@
 
 ## 2. 使用方式
 
-在 VeOmni 中设置 `model.ops_implementation.moe_implementation: fused_hyper_megamoe`。支持 BF16、合并 gate/up 权重的 SwiGLU 专家，可搭配 Torch FSDP2 或 Hyper FSDP。安装与 Torch、torch_npu、Python ABI 和 CANN 匹配的 HyperMulticore 包。 [HyperMulticore MegaMoE](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/mega_moe.md)
+**安装算子包**
+
+MegaMoE 由独立的 `hyper-multicore` 包提供。在 VeOmni 的 Python 环境中装好运行依赖，选用与 Python、CPU 架构、Torch、torch_npu 和 CANN 匹配的 wheel。已有 wheel 可直接安装。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
+
+```bash
+source /path/to/cann/set_env.sh
+python -m pip install --no-deps "/path/to/hyper_multicore-<version>-<python>-<abi>-<platform>.whl"
+source "$(command -v hyper_multicore_set_env.bash)"
+```
+
+**启用 MegaMoE**
+
+在训练 YAML 中添加以下配置，再使用原有 VeOmni 训练入口。此接入支持 Ascend 上 EP > 1 的 BF16 SwiGLU 专家，要求 gate/up 权重合并，可搭配 Torch FSDP2 或 Hyper FSDP。
+
+```yaml
+model:
+  ops_implementation:
+    moe_implementation: fused_hyper_megamoe
+```
 
 ## 3. 性能和显存
 
