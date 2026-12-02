@@ -63,8 +63,6 @@ model:
 | Hyper FSDP＋ViT 通信融合 | 4.8947 | 4.2409 | 13.36% | 39.44 / 43.71 | 39.04 / 43.85 |
 | Hyper FSDP＋ViT 通信融合＋Expert FSDP `Shard(0)` | 4.8063 | 4.0359 | 16.03% | 39.40 / 43.50 | 38.68 / 43.68 |
 
-Hyper FSDP 开启 ViT 通信融合后，原生 MoE 和 MegaMoE 的步时分别缩短 **2.93%** 和 **3.30%**。再切换到 Expert FSDP `Shard(0)`，步时分别缩短 **1.81%** 和 **4.83%**。
-
 ### 5.2 Profiling 与配置建议
 
 单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
