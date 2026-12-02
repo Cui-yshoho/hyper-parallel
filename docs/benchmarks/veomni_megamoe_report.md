@@ -31,7 +31,7 @@ model:
 
 **Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
-各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。下表 Hyper FSDP 配置为 `forward_prefetch_depth=1`、`backward_prefetch_depth=1`、`comm_fusion=false`、`comm_fusion_vit=true`、`expert_fsdp_shard_dim=0`。
+各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。下表 Hyper FSDP 的前后向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`、`expert_fsdp_shard_dim=0`。
 
 | 方案 | 平均步时（s） | 步时变化（较 Torch FSDP2＋原生 MoE） | 峰值 allocated / reserved（GiB） |
 | --- | ---: | ---: | ---: |
