@@ -2,7 +2,7 @@
 
 ## 1. 核心结论
 
-- **性能**：开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的中位步时分别下降 **9.77%** 和 **14.67%**。
+- **性能**：已完成的配置中，Torch FSDP2＋MegaMoE 和 Hyper FSDP＋MegaMoE 的最佳中位步时分别为 **4.3278 s** 和 **4.0382 s**。
 - **精度**：Torch FSDP2 下，两组均完成 200 步。第 200 步 rank 0 的 loss 和 grad_norm 差值分别为 **+1.61×10⁻⁸** 和 **+2.42×10⁻⁶**。
 
 ## 2. 性能和显存
@@ -11,32 +11,14 @@
 
 各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper 组前向和反向预取深度均为 1，全局 `comm_fusion=false`。
 
-### 2.1 性能消融
-
 | 方案 | ViT 通信融合 | 中位步时（s） | 峰值 allocated / reserved（GiB） |
 | --- | --- | ---: | ---: |
 | Torch FSDP2＋原生 MoE | — | 4.7965 | 39.85 / 44.35 |
 | Torch FSDP2＋MegaMoE | — | 4.3278 | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE | 关 | 4.9949 | 39.40 / 43.71 |
-| Hyper FSDP＋原生 MoE | 开 | 4.8648 | 39.44 / 43.71 |
 | Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.7159 | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE | 关 | 4.3872 | 39.04 / 44.00 |
-| Hyper FSDP＋MegaMoE | 开 | 4.1510 | 39.04 / 43.85 |
 | Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | **4.0382** | 38.68 / 43.68 |
 
-- **ViT 通信融合**：Hyper FSDP 下，原生 MoE 和 MegaMoE 的中位步时分别下降 **2.60%** 和 **5.38%**。
-- **Expert FSDP `Shard(0)`**：固定 Hyper FSDP 并开启 ViT 通信融合，原生 MoE 和 MegaMoE 的中位步时分别下降 **3.06%** 和 **2.72%**。
-
-### 2.2 Profiling 分析
-
-单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
-
-| 对照 | 采样结果 |
-| --- | --- |
-| Hyper＋MegaMoE，开启 ViT 通信融合 | 视觉塔 AllGather **1,323 → 111 次/步**，ReduceScatter **333 → 28 次/步**。全步未掩盖 HCCL 平均 **527 → 261 ms**。 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 专家 FSDP 钩子中的 `aten::cat` **240 → 0 次/步**。AllGather 和 ReduceScatter 次数一致。 |
-
-`Shard(0)` 下，AllGather 按 rank 收到的专家权重已经是最终布局，省去复制重排；反向也省去 ReduceScatter 前的梯度重排。
+每种 FSDP 与 MoE 组合均选取已完成复测的最短中位步时。 [完整消融结果](#51-完整消融结果)
 
 ## 3. 精度对比
 
@@ -52,9 +34,23 @@
 
 ## 5. 附录
 
-### 5.1 三轮复测结果
+### 5.1 完整消融结果
 
-每组复测 3 次，每次 50 步，关闭 profiling。每次取第 11–50 步最慢 rank 的逐步耗时中位数，正文取 3 次结果的中位数。峰值显存取全部记录中的最大值。各组输入 token 哈希和学习率一致，部分 Torch 与 Hyper 组来自不同批次。
+每组复测 3 次，每次 50 步，关闭 profiling。每次取第 11–50 步最慢 rank 的逐步耗时中位数，表中汇总步时取 3 次结果的中位数。峰值显存取全部记录中的最大值。各组输入 token 哈希和学习率一致，部分 Torch 与 Hyper 组来自不同批次。
+
+| 方案 | ViT 通信融合 | 中位步时（s） | 峰值 allocated / reserved（GiB） |
+| --- | --- | ---: | ---: |
+| Torch FSDP2＋原生 MoE | — | 4.7965 | 39.85 / 44.35 |
+| Torch FSDP2＋MegaMoE | — | 4.3278 | 38.75 / 44.39 |
+| Hyper FSDP＋原生 MoE | 关 | 4.9949 | 39.40 / 43.71 |
+| Hyper FSDP＋原生 MoE | 开 | 4.8648 | 39.44 / 43.71 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.7159 | 39.40 / 43.50 |
+| Hyper FSDP＋MegaMoE | 关 | 4.3872 | 39.04 / 44.00 |
+| Hyper FSDP＋MegaMoE | 开 | 4.1510 | 39.04 / 43.85 |
+| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | **4.0382** | 38.68 / 43.68 |
+
+- **ViT 通信融合**：Hyper FSDP 下，原生 MoE 和 MegaMoE 的中位步时分别下降 **2.60%** 和 **5.38%**。
+- **Expert FSDP `Shard(0)`**：固定 Hyper FSDP 并开启 ViT 通信融合，原生 MoE 和 MegaMoE 的中位步时分别下降 **3.06%** 和 **2.72%**。
 
 | 方案 | ViT 通信融合 | 第 1 轮中位步时（s） | 第 2 轮中位步时（s） | 第 3 轮中位步时（s） |
 | --- | --- | ---: | ---: | ---: |
@@ -67,7 +63,18 @@
 | Hyper FSDP＋MegaMoE | 开 | 4.2187 | 4.1040 | 4.1510 |
 | Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0311 | 4.0456 | 4.0382 |
 
-### 5.2 复现配置
+### 5.2 Profiling 分析
+
+单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
+
+| 对照 | 采样结果 |
+| --- | --- |
+| Hyper＋MegaMoE，开启 ViT 通信融合 | 视觉塔 AllGather **1,323 → 111 次/步**，ReduceScatter **333 → 28 次/步**。全步未掩盖 HCCL 平均 **527 → 261 ms**。 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 专家 FSDP 钩子中的 `aten::cat` **240 → 0 次/步**。AllGather 和 ReduceScatter 次数一致。 |
+
+`Shard(0)` 下，AllGather 按 rank 收到的专家权重已经是最终布局，省去复制重排；反向也省去 ReduceScatter 前的梯度重排。
+
+### 5.3 复现配置
 
 | 项目 | 设置 |
 | --- | --- |
