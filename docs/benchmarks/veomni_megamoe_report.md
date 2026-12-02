@@ -63,16 +63,12 @@ model:
 | Hyper FSDP＋ViT 通信融合 | 4.8947 | 4.2409 | 13.36% | 39.44 / 43.71 | 39.04 / 43.85 |
 | Hyper FSDP＋ViT 通信融合＋Expert FSDP `Shard(0)` | 4.8063 | 4.0359 | 16.03% | 39.40 / 43.50 | 38.68 / 43.68 |
 
-### 5.2 Profiling 与配置建议
+### 5.2 配置建议
 
-单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
+根据本次 Profiling，Hyper FSDP＋EP 的多模态训练可按以下条件配置。
 
-| 对照 | 采样结果 |
-| --- | --- |
-| Hyper＋MegaMoE，开启 ViT 通信融合 | 视觉塔 AllGather **1,323 → 111 次/步**，ReduceScatter **333 → 28 次/步**。全步未掩盖 HCCL 平均 **527 → 261 ms**。 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 专家 FSDP 钩子中的 `aten::cat` **240 → 0 次/步**。AllGather 和 ReduceScatter 次数一致。 |
-
-Hyper FSDP＋EP 的多模态训练中，如果视觉塔有大量小粒度 AllGather 和 ReduceScatter，可优先试 `comm_fusion_vit=true`，同时保持全局 `comm_fusion=false`。如果 EP 本地专家数能被 expert FSDP 组大小整除，且专家权重布局支持沿第 0 维切分，可以叠加 `expert_fsdp_shard_dim=0`，省去 AllGather 后的权重重排和 ReduceScatter 前的梯度重排。本次 Qwen3.5 8K、EP=4 实验中，两项同时开启时平均步时最短。
+- 视觉塔有大量小粒度 AllGather 和 ReduceScatter 时，可设 `comm_fusion_vit=true`，同时保持全局 `comm_fusion=false`。
+- EP 本地专家数能被 expert FSDP 组大小整除、且权重布局支持沿第 0 维切分时，可设 `expert_fsdp_shard_dim=0`，省去专家权重和梯度的重排。
 
 ### 5.3 复现配置
 
