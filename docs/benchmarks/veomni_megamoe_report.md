@@ -5,7 +5,11 @@
 - **性能**：已完成的配置中，Torch FSDP2＋MegaMoE 和 Hyper FSDP＋MegaMoE 的最佳中位步时分别为 **4.3278 s** 和 **4.0382 s**。
 - **精度**：Torch FSDP2 下，两组均完成 200 步。第 200 步 rank 0 的 loss 和 grad_norm 差值分别为 **+1.61×10⁻⁸** 和 **+2.42×10⁻⁶**。
 
-## 2. 性能和显存
+## 2. 使用方式
+
+在 VeOmni 中设置 `model.ops_implementation.moe_implementation: fused_hyper_megamoe`。支持 BF16、合并 gate/up 权重的 SwiGLU 专家，可搭配 Torch FSDP2 或 Hyper FSDP。安装与 Torch、torch_npu、Python ABI 和 CANN 匹配的 HyperMulticore 包。 [HyperMulticore MegaMoE](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/mega_moe.md)
+
+## 3. 性能和显存
 
 **Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
@@ -20,17 +24,13 @@
 
 每种 FSDP 与 MoE 组合均选取已完成复测的最短中位步时。 [完整消融结果](#51-完整消融结果)
 
-## 3. 精度对比
+## 4. 精度对比
 
 **Torch FSDP2＋原生 `fused_npu` 对比 Torch FSDP2＋`fused_hyper_megamoe`，开启确定性与梯度裁剪，各跑 200 步。** 16 个 rank 的逐步输入哈希与学习率一致。
 
 ![200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_precision_rank0.png)
 
 差值为 MegaMoE 减原生 MoE。跨全部 rank 和步数的最大绝对差为 loss **9.23×10⁻³**、grad_norm **2.52**。
-
-## 4. 使用方式
-
-在 VeOmni 中设置 `model.ops_implementation.moe_implementation: fused_hyper_megamoe`。支持 BF16、合并 gate/up 权重的 SwiGLU 专家，可搭配 Torch FSDP2 或 Hyper FSDP。安装与 Torch、torch_npu、Python ABI 和 CANN 匹配的 HyperMulticore 包。 [HyperMulticore MegaMoE](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/mega_moe.md)
 
 ## 5. 附录
 
@@ -63,7 +63,7 @@
 | Hyper FSDP＋MegaMoE | 开 | 4.2187 | 4.1040 | 4.1510 |
 | Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0311 | 4.0456 | 4.0382 |
 
-### 5.2 Profiling 分析
+### 5.2 Profiling 与配置建议
 
 单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
 
@@ -72,7 +72,7 @@
 | Hyper＋MegaMoE，开启 ViT 通信融合 | 视觉塔 AllGather **1,323 → 111 次/步**，ReduceScatter **333 → 28 次/步**。全步未掩盖 HCCL 平均 **527 → 261 ms**。 |
 | Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 专家 FSDP 钩子中的 `aten::cat` **240 → 0 次/步**。AllGather 和 ReduceScatter 次数一致。 |
 
-`Shard(0)` 下，AllGather 按 rank 收到的专家权重已经是最终布局，省去复制重排；反向也省去 ReduceScatter 前的梯度重排。
+Hyper FSDP＋EP 的多模态训练中，如果视觉塔有大量小粒度 AllGather 和 ReduceScatter，可优先试 `comm_fusion_vit=true`，同时保持全局 `comm_fusion=false`。如果 EP 本地专家数能被 expert FSDP 组大小整除，且专家权重布局支持沿第 0 维切分，可以叠加 `expert_fsdp_shard_dim=0`，省去 AllGather 后的权重重排和 ReduceScatter 前的梯度重排。本次 Qwen3.5 8K、EP=4 实验中，两项同时开启时中位步时最短。
 
 ### 5.3 复现配置
 
