@@ -30,7 +30,7 @@
 
 ![200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_precision_rank0.png)
 
-差值为 MegaMoE 减原生 MoE。跨全部 rank 和步数的最大绝对差为 loss **9.23×10⁻³**、grad_norm **2.52**。
+第 200 步，rank 0 的 loss 收敛到 **9.48×10⁻⁹（原生 MoE）** 和 **2.56×10⁻⁸（MegaMoE）**，grad_norm 降至 **3.20×10⁻⁶** 和 **5.62×10⁻⁶**。同一步 16 个 rank 的最大绝对差分别为 **1.61×10⁻⁸** 和 **2.42×10⁻⁶**。
 
 ## 5. 附录
 
