@@ -58,18 +58,18 @@ Hyper FSDP＋MegaMoE 沿第 0 维切分后，中位步时较 Torch FSDP2＋MegaM
 
 ## 5. 附录
 
-### 5.1 复测步时范围
+### 5.1 三轮复测结果
 
 每组复测 3 次，每次 50 步，关闭 profiling。每次取第 11–50 步最慢 rank 的逐步耗时中位数，正文取 3 次结果的中位数。峰值显存取全部记录中的最大值。各组输入 token 哈希和学习率一致，部分 Torch 与 Hyper 组来自不同批次。
 
-| 方案 | 3 次复测步时范围（s） |
-| --- | ---: |
-| Torch FSDP2＋原生 MoE | 4.7946–4.8174 |
-| Torch FSDP2＋MegaMoE | 4.3149–4.3822 |
-| Hyper FSDP＋原生 MoE | 4.8585–4.8777 |
-| Hyper FSDP＋MegaMoE | 4.1040–4.2187 |
-| Hyper FSDP＋原生 MoE（`Shard(0)`） | 4.6779–4.9891 |
-| Hyper FSDP＋MegaMoE（`Shard(0)`） | 4.0311–4.0456 |
+| 方案 | 第 1 轮中位步时（s） | 第 2 轮中位步时（s） | 第 3 轮中位步时（s） |
+| --- | ---: | ---: | ---: |
+| Torch FSDP2＋原生 MoE | 4.7946 | 4.7965 | 4.8174 |
+| Torch FSDP2＋MegaMoE | 4.3149 | 4.3822 | 4.3278 |
+| Hyper FSDP＋原生 MoE | 4.8648 | 4.8585 | 4.8777 |
+| Hyper FSDP＋MegaMoE | 4.2187 | 4.1040 | 4.1510 |
+| Hyper FSDP＋原生 MoE（`Shard(0)`） | 4.9891 | 4.7159 | 4.6779 |
+| Hyper FSDP＋MegaMoE（`Shard(0)`） | 4.0311 | 4.0456 | 4.0382 |
 
 ### 5.2 复现配置
 
