@@ -31,14 +31,14 @@ model:
 
 **Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
-各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper 组前向和反向预取深度均为 1，全局 `comm_fusion=false`。
+各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。下表两组 Hyper FSDP 的前向和反向预取深度均为 1，全局 `comm_fusion=false`，开启 `comm_fusion_vit=true`，专家 FSDP 沿第 0 维切分。
 
-| 方案 | ViT 通信融合 | 平均步时（s） | 步时变化（较 Torch FSDP2＋原生 MoE） | 峰值 allocated / reserved（GiB） |
-| --- | --- | ---: | ---: | ---: |
-| Torch FSDP2＋原生 MoE | — | 4.7968 | — | 39.85 / 44.35 |
-| Torch FSDP2＋MegaMoE | — | 4.3791 | -8.71% | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | +0.20% | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | -15.86% | 38.68 / 43.68 |
+| 方案 | 平均步时（s） | 步时变化（较 Torch FSDP2＋原生 MoE） | 峰值 allocated / reserved（GiB） |
+| --- | ---: | ---: | ---: |
+| Torch FSDP2＋原生 MoE | 4.7968 | — | 39.85 / 44.35 |
+| Torch FSDP2＋MegaMoE | 4.3791 | -8.71% | 38.75 / 44.39 |
+| Hyper FSDP＋原生 MoE | 4.8063 | +0.20% | 39.40 / 43.50 |
+| Hyper FSDP＋MegaMoE | 4.0359 | -15.86% | 38.68 / 43.68 |
 
 步时变化为负值表示耗时缩短。 [完整消融结果](#51-完整消融结果)
 
