@@ -19,7 +19,7 @@ source "$(command -v hyper_multicore_set_env.bash)"
 
 **启用 MegaMoE**
 
-在训练 YAML 中添加以下配置，再使用原有 VeOmni 训练入口。适用于 Ascend 上 EP > 1 的 BF16 MoE 训练，可搭配 Torch FSDP2 或 Hyper FSDP。
+使用包含 MegaMoE 适配的 VeOmni 版本，在训练 YAML 中添加以下配置，再按原来的方式启动训练。适用于 Ascend 上 EP > 1 的 BF16 MoE 训练，可搭配 Torch FSDP2 或 Hyper FSDP。 [VeOmni MegaMoE 适配说明](https://github.com/Cui-yshoho/VeOmni/blob/4d09d107df5b2f1b174b235ecee86c7a124d20e0/veomni/ops/README.md#hyper-megamoe)
 
 ```yaml
 model:
@@ -29,7 +29,7 @@ model:
 
 ## 3. 性能和显存
 
-**Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
+**Qwen3.5-35B-A3B，单机 16 个 NPU rank，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
 各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。下表 Hyper FSDP 的前后向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`、`expert_fsdp_shard_dim=0`。
 
