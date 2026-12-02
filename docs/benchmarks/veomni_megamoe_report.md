@@ -79,4 +79,3 @@ Hyper FSDP＋MegaMoE 沿第 0 维切分后，中位步时较 Torch FSDP2＋MegaM
 | 优化器 | AdamW，学习率 1e-5，cosine 调度，最大梯度范数 1.0 |
 | 混合精度 | BF16 参数，FP32 归约 |
 | 软件 | Torch 2.10.0，torch_npu 2.10.0.post2，CANN 9.2，匹配的 HyperMulticore 预编译包 |
-| 代码 | VeOmni `4d09d107`，Hyper 基于 `9c9d83f6` 加专家反向预取修改 |
