@@ -52,17 +52,6 @@
 - **ViT 通信融合**：Hyper FSDP 下，原生 MoE 和 MegaMoE 的平均步时分别下降 **2.93%** 和 **3.30%**。
 - **Expert FSDP `Shard(0)`**：固定 Hyper FSDP 并开启 ViT 通信融合，原生 MoE 和 MegaMoE 的平均步时分别下降 **1.81%** 和 **4.83%**。
 
-| 方案 | ViT 通信融合 | 第 1 轮（s） | 第 2 轮（s） | 第 3 轮（s） | 三轮均值（s） |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Torch FSDP2＋原生 MoE | — | 4.7858 | 4.7909 | 4.8137 | 4.7968 |
-| Torch FSDP2＋MegaMoE | — | 4.3115 | 4.3837 | 4.4420 | 4.3791 |
-| Hyper FSDP＋原生 MoE | 关 | 5.0382 | 5.0733 | 5.0155 | 5.0424 |
-| Hyper FSDP＋原生 MoE | 开 | 4.8917 | 4.8796 | 4.9129 | 4.8947 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 5.0012 | 4.7455 | 4.6724 | 4.8063 |
-| Hyper FSDP＋MegaMoE | 关 | 4.3735 | 4.3908 | 4.3922 | 4.3855 |
-| Hyper FSDP＋MegaMoE | 开 | 4.3363 | 4.2357 | 4.1509 | 4.2409 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0316 | 4.0481 | 4.0280 | 4.0359 |
-
 ### 5.2 Profiling 与配置建议
 
 单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
