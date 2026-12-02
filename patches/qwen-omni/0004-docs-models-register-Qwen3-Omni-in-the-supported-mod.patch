@@ -1,0 +1,84 @@
+From 257d8d9642a96feabb2aefb39da8a958e54ea089 Mon Sep 17 00:00:00 2001
+From: jijiarong <1374990699@qq.com>
+Date: Tue, 1 Dec 2026 19:54:21 +0800
+Subject: [PATCH 4/4] docs(models): register Qwen3-Omni in the supported-models
+ documentation
+
+Register the family in the repo README supported-models tables (EN/zh)
+and the models README (EN/zh), linking to the family README under
+hyper_parallel/models/qwen3_omni/.
+---
+ README.md                          | 2 ++
+ README.zh.md                       | 2 ++
+ hyper_parallel/models/README.md    | 2 +-
+ hyper_parallel/models/README.zh.md | 6 ++++--
+ 4 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/README.md b/README.md
+index d9aa185..ac02a91 100644
+--- a/README.md
++++ b/README.md
+@@ -47,6 +47,7 @@ HyperParallel provides distributed parallel acceleration for Ascend SuperPoDs. D
+ 
+ ## 📣 Latest News
+ 
++- [Nov. 12, 2026]: [Qwen/Qwen3-Omni-30B-A3B model support](hyper_parallel/models/qwen3_omni/recipes/train.yaml)
+ - [Oct. 15, 2026]: [DeepSeek-V4.1-Flash model support](docs/deepseek_v41_article/README.md)
+ - [Oct. 9, 2026]: [moonshotai/Kimi-K2.6 model support](hyper_parallel/models/kimi_k26/README.md)
+ - [Aug. 25, 2026]: [Qwen/Qwen3-30B-A3B model support](examples/training_demo/README.md#full-pretrained-model)
+@@ -64,6 +65,7 @@ See the [model roadmap](https://github.com/mindspore-ai/hyper-parallel/issues/13
+ | Qwen3 | [Model entry](hyper_parallel/models/qwen3) |
+ | Qwen3-MoE | [Recipes](hyper_parallel/models/qwen3_moe/recipes) |
+ | Qwen3-VL-MoE | [Model adapter](hyper_parallel/models/qwen3_vl_moe) |
++| Qwen3-Omni | [Model adapter](hyper_parallel/models/qwen3_omni) |
+ | Qwen3.5 Dense | [Model entry](hyper_parallel/models/qwen3_5) |
+ | DeepSeek-V3 | [Recipes](hyper_parallel/models/deepseek_v3/recipes) |
+ | DeepSeek-V3.2 | [Recipes](hyper_parallel/models/deepseek_v32/recipes) |
+diff --git a/README.zh.md b/README.zh.md
+index 17a1c5a..69b9d8a 100644
+--- a/README.zh.md
++++ b/README.zh.md
+@@ -47,6 +47,7 @@ HyperParallel 面向昇腾超节点提供分布式并行加速能力。针对资
+ 
+ ## 📣 最新消息
+ 
++- [Nov, 12, 2026]: [Qwen/Qwen3-Omni-30B-A3B 模型支持](hyper_parallel/models/qwen3_omni/recipes/train.yaml)
+ - [Oct. 15, 2026]: [DeepSeek-V4.1-Flash 模型支持](docs/deepseek_v41_article/README.zh.md)
+ - [Oct, 9, 2026]: [moonshotai/Kimi-K2.6 模型支持](hyper_parallel/models/kimi_k26/README.zh.md)
+ - [Aug. 25, 2026]: [Qwen/Qwen3-30B-A3B 模型支持](examples/training_demo/README.md#full-pretrained-model)
+@@ -65,6 +66,7 @@ HyperParallel 面向昇腾超节点提供分布式并行加速能力。针对资
+ | Qwen3 | [模型入口](hyper_parallel/models/qwen3) |
+ | Qwen3-MoE | [recipes](hyper_parallel/models/qwen3_moe/recipes) |
+ | Qwen3-VL-MoE | [模型适配](hyper_parallel/models/qwen3_vl_moe) |
++| Qwen3-Omni | [模型适配](hyper_parallel/models/qwen3_omni) |
+ | Qwen3.5 Dense | [模型入口](hyper_parallel/models/qwen3_5) |
+ | DeepSeek-V3 | [recipes](hyper_parallel/models/deepseek_v3/recipes) |
+ | DeepSeek-V3.2 | [recipes](hyper_parallel/models/deepseek_v32/recipes) |
+diff --git a/hyper_parallel/models/README.md b/hyper_parallel/models/README.md
+index 8f181bb..64b9cf7 100644
+--- a/hyper_parallel/models/README.md
++++ b/hyper_parallel/models/README.md
+@@ -42,4 +42,4 @@ hyper_parallel/
+ └── distributed/     # Distributed model construction, parallel plan application, and activation management
+ ```
+ 
+-Each model family's replacement factories, CP/EP rules, and training entry points reside under `models/<family>/`. The repository currently ships `models/qwen3_moe/recipes/train.yaml`, `models/deepseek_v32/recipes/train.yaml`, and `models/kimi_k26/recipes/train.yaml`. The Kimi-K2.6 multimodal recipe targets four SuperPoDs / 512 devices; see the [Kimi-K2.6 model-family guide](kimi_k26/README.md).
++Each model family's replacement factories, CP/EP rules, and training entry points reside under `models/<family>/`. The repository currently ships `models/qwen3_moe/recipes/train.yaml`, `models/deepseek_v32/recipes/train.yaml`, `models/kimi_k26/recipes/train.yaml`, and `models/qwen3_omni/recipes/train.yaml`. The Kimi-K2.6 multimodal recipe targets four SuperPoDs / 512 devices; see the [Kimi-K2.6 model-family guide](kimi_k26/README.md). The Qwen3-Omni multimodal MoE recipe targets a single node / 8 devices (ScienceQA SFT); see the [Qwen3-Omni model-family guide](qwen3_omni/README.md).
+diff --git a/hyper_parallel/models/README.zh.md b/hyper_parallel/models/README.zh.md
+index 064d7c6..77cf459 100644
+--- a/hyper_parallel/models/README.zh.md
++++ b/hyper_parallel/models/README.zh.md
+@@ -42,6 +42,8 @@ hyper_parallel/
+ ```
+ 
+ 模型族的替换工厂、CP/EP 规则和训练入口收敛在 `models/<family>/` 下；当前交付
+-`models/qwen3_moe/recipes/train.yaml`、`models/deepseek_v32/recipes/train.yaml` 与
++`models/qwen3_moe/recipes/train.yaml`、`models/deepseek_v32/recipes/train.yaml`、
+ `models/kimi_k26/recipes/train.yaml`（Kimi-K2.6 多模态，4 超节点 / 512 卡主线配方，
+-家族说明见 [`models/kimi_k26/README.md`](kimi_k26/README.zh.md)）。
++家族说明见 [`models/kimi_k26/README.md`](kimi_k26/README.zh.md)）与
++`models/qwen3_omni/recipes/train.yaml`（Qwen3-Omni 多模态 MoE，单机 8 卡 ScienceQA SFT 配方，
++家族说明见 [`models/qwen3_omni/README.md`](qwen3_omni/README.zh.md)）。
+-- 
+2.43.0
+

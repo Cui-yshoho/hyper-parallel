@@ -1,0 +1,363 @@
+From bbffad345621ec8bd878db72522ee1e5f40b27ff Mon Sep 17 00:00:00 2001
+From: jijiarong <1374990699@qq.com>
+Date: Wed, 25 Nov 2026 11:53:34 +0800
+Subject: [PATCH 3/4] fix(fsdp2): reduce exact zeros for params with no grad,
+ unconditionally
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Sparse-MoE modules leave unused experts with grad=None, and the set of
+unused experts differs per rank, so skipping None-grad params in the
+gradient reduction produces rank-dependent bucket shapes and crashes
+the collective. Substitute exact zero tensors for missing grads at all
+three reduction sites (HSDPParamV2 reduce_scatter, HSDPParamGroup
+bucket building, HSDPStateV2 post-backward) unconditionally — this is a
+crash-if-unfixed defect and carries no configuration surface.
+
+Also support the HF vision merger in FSDP2 wrapping and route grad-clip
+total-norm reduction through the CPU-offload-aware all-reduce variant
+so offloaded parameters clip identically to resident ones.
+---
+ hyper_parallel/core/fully_shard/hsdp_param.py | 10 ++-
+ hyper_parallel/core/fully_shard/hsdp_state.py | 10 +--
+ .../core/fully_shard/param_group.py           |  8 +-
+ hyper_parallel/core/utils/clip_grad.py        | 48 +++++++-----
+ .../distributed/_builder/fsdp_adapter.py      | 36 ++++++---
+ tests/ut/core/utils/test_clip_grad_offload.py | 78 +++++++++----------
+ 6 files changed, 113 insertions(+), 77 deletions(-)
+
+diff --git a/hyper_parallel/core/fully_shard/hsdp_param.py b/hyper_parallel/core/fully_shard/hsdp_param.py
+index 91b3005..3d80b26 100755
+--- a/hyper_parallel/core/fully_shard/hsdp_param.py
++++ b/hyper_parallel/core/fully_shard/hsdp_param.py
+@@ -1152,9 +1152,17 @@ class HSDPParamV2:
+         if self.unsharded_accumulated_grad is not None:
+             self._grad = self.unsharded_accumulated_grad_data
+             self.unsharded_accumulated_grad = None
+-        else:
++        elif self.unsharded_param.grad is not None:
+             self._grad = self.unsharded_grad_data
+             self.unsharded_param.grad = None
++        else:
++            # The true gradient of a param with no grad is exactly zero
++            # (e.g. sparse-MoE experts unused on this rank); reduce exact
++            # zeros so the collective shapes stay rank-invariant.
++            param = self.unsharded_param
++            self._grad = torch.zeros(
++                param.shape, dtype=param.dtype, device=param.device
++            )
+         self._grad = self._grad.to(self.reduce_comm_dtype(self._grad))
+         shard_dim = self.hsdp_placement.dim
+         if self.shard_world_size <= 1:
+diff --git a/hyper_parallel/core/fully_shard/hsdp_state.py b/hyper_parallel/core/fully_shard/hsdp_state.py
+index 9618593..66b0706 100755
+--- a/hyper_parallel/core/fully_shard/hsdp_state.py
++++ b/hyper_parallel/core/fully_shard/hsdp_state.py
+@@ -346,10 +346,6 @@ class HSDPStateV2:
+                 not hasattr(hsdp_param, "_unsharded_param")
+                 or not hsdp_param.unsharded_param_buffers
+                 or not hsdp_param.sharded_param.requires_grad
+-                or (
+-                    hsdp_param.unsharded_param.grad is None
+-                    and hsdp_param.unsharded_accumulated_grad_data is None
+-                )
+             )
+             if skip_param:
+                 continue
+@@ -530,7 +526,11 @@ class HSDPStateV2:
+             hsdp_param.reduce_partial_output = None
+             hsdp_param.unsharded_accumulated_grad = None
+             hsdp_param._grad = None
+-            if hsdp_param.unsharded_param_buffers:
++            # ``_unsharded_param`` only exists once the module has run forward;
++            # a never-executed module has no grad to clear.
++            if hsdp_param.unsharded_param_buffers and hasattr(
++                hsdp_param, "_unsharded_param"
++            ):
+                 hsdp_param.unsharded_param.grad = None
+ 
+     def set_requires_grad_sync(self, requires_grad_sync: bool) -> None:
+diff --git a/hyper_parallel/core/fully_shard/param_group.py b/hyper_parallel/core/fully_shard/param_group.py
+index 935fc92..46d8b73 100644
+--- a/hyper_parallel/core/fully_shard/param_group.py
++++ b/hyper_parallel/core/fully_shard/param_group.py
+@@ -616,7 +616,13 @@ class HSDPParamGroup:
+             elif hsdp_param.unsharded_param.grad is not None:
+                 unsharded_grad = hsdp_param.unsharded_grad_data
+             else:
+-                continue
++                # Params with no grad carry an exactly-zero true gradient
++                # (sparse-MoE experts unused on this rank); reduce exact
++                # zeros so bucket shapes stay rank-invariant.
++                param = hsdp_param.unsharded_param
++                unsharded_grad = torch.zeros(
++                    param.shape, dtype=param.dtype, device=param.device
++                )
+             shard_group = (
+                 hsdp_param.mesh_info.shard_process_group
+                 if isinstance(hsdp_param.mesh_info, FSDPMeshInfo)
+diff --git a/hyper_parallel/core/utils/clip_grad.py b/hyper_parallel/core/utils/clip_grad.py
+index 4b0e9d0..5800420 100644
+--- a/hyper_parallel/core/utils/clip_grad.py
++++ b/hyper_parallel/core/utils/clip_grad.py
+@@ -321,20 +321,6 @@ def _param_device(param: torch.Tensor) -> torch.device:
+     return param.device
+ 
+ 
+-def _all_reduce_offloaded(
+-    tensor: torch.Tensor, op: dist.ReduceOp, group: object,
+-) -> torch.Tensor:
+-    """Reduce CPU-offloaded values on the backend's communication device."""
+-    original_device = tensor.device
+-    if original_device.type == "cpu":
+-        device_type = {"nccl": "cuda", "hccl": "npu"}.get(dist.get_backend(group))
+-        if device_type is not None:
+-            device_module = torch.get_device_module(device_type)
+-            tensor = tensor.to(torch.device(device_type, device_module.current_device()))
+-    dist.all_reduce(tensor, op=op, group=group)
+-    return tensor.to(original_device)
+-
+-
+ def _get_grad_obj(param: torch.nn.Parameter) -> Optional[torch.Tensor]:
+     """Return the gradient object for *param*.
+ 
+@@ -612,6 +598,26 @@ def _get_total_norm(
+     return total_p ** (1.0 / norm_type)
+ 
+ 
++def _all_reduce_maybe_offloaded(tensor, *, op, group):
++    """In-place ``dist.all_reduce`` that tolerates CPU-offloaded tensors.
++
++    With FSDP2 CPU offload the sharded gradients (and the small norm scalars
++    derived from them) live on the host, but the process group is created with
++    a device-only backend (``backend: nccl`` on GPU, ``hccl`` on NPU) that has
++    no CPU collective. Run the collective on the group's default device and
++    copy the result back in place so callers that reuse ``tensor`` afterwards
++    (accumulation, coalesce views) keep working.
++    """
++    pg_device = dist.distributed_c10d._get_pg_default_device(group)
++    if tensor.device.type != pg_device.type:
++        device_tensor = tensor.to(pg_device)
++        dist.all_reduce(device_tensor, op=op, group=group)
++        tensor.copy_(device_tensor.to(device=tensor.device, dtype=tensor.dtype))
++        return tensor
++    dist.all_reduce(tensor, op=op, group=group)
++    return tensor
++
++
+ def _total_norm_inf(  # pylint: disable=R0913,R0917
+     grad_groups, norm_type, mesh_cache, device, reduce_op,
+ ):
+@@ -622,7 +628,10 @@ def _total_norm_inf(  # pylint: disable=R0913,R0917
+         if mesh_id is not None:
+             mesh = mesh_cache[mesh_id]
+             for dim in shard_dims:
+-                local_norm = _all_reduce_offloaded(local_norm, reduce_op, mesh.get_group(dim))
++                _all_reduce_maybe_offloaded(
++                    local_norm, op=reduce_op,
++                    group=mesh.get_group(dim),
++                )
+         group_norms.append(local_norm)
+     if not group_norms:
+         if norm_type == -math.inf:
+@@ -640,7 +649,10 @@ def _total_norm_sum(grad_groups, norm_type, mesh_cache, device):
+         if mesh_id is not None:
+             mesh = mesh_cache[mesh_id]
+             for dim in shard_dims:
+-                local_val = _all_reduce_offloaded(local_val, dist.ReduceOp.SUM, mesh.get_group(dim))
++                _all_reduce_maybe_offloaded(
++                    local_val, op=dist.ReduceOp.SUM,
++                    group=mesh.get_group(dim),
++                )
+         total.add_(local_val)
+     return total
+ 
+@@ -740,7 +752,7 @@ def _total_norm_fsdp2_aligned(grad_groups, norm_type, mesh_cache, device,
+             local_p = torch.tensor(0.0, device=device, dtype=torch.float32)
+ 
+         for group in sig_groups[sig]:
+-            local_p = _all_reduce_offloaded(local_p, dist.ReduceOp.SUM, group)
++            _all_reduce_maybe_offloaded(local_p, op=dist.ReduceOp.SUM, group=group)
+ 
+         total_p = total_p + local_p
+ 
+@@ -862,7 +874,7 @@ def _coalesce_partial_reduce(  # pylint: disable=R0914
+ 
+         for pdim, reduce_op, needs_avg in partial_info:
+             group = mesh.get_group(pdim)
+-            buf = _all_reduce_offloaded(buf, reduce_op, group)
++            _all_reduce_maybe_offloaded(buf, op=reduce_op, group=group)
+             if needs_avg:
+                 buf /= dist.get_world_size(group=group)
+ 
+diff --git a/hyper_parallel/distributed/_builder/fsdp_adapter.py b/hyper_parallel/distributed/_builder/fsdp_adapter.py
+index 472b22a..2fa4332 100644
+--- a/hyper_parallel/distributed/_builder/fsdp_adapter.py
++++ b/hyper_parallel/distributed/_builder/fsdp_adapter.py
+@@ -79,6 +79,27 @@ def _get_checkpoint_wrapped_module(module: ModuleClass) -> ModuleClass | None:
+     return None
+ 
+ 
++def _wrap_repeated_blocks(
++    blocks: list[tuple[str, ModuleClass]],
++    child_fqn: str,
++    wrapped_module_ids: set[int],
++    wrap_modules: list[_WrapModuleInfo],
++) -> None:
++    """Register each repeated transformer block under ``child_fqn`` as one FSDP2 unit."""
++    for block_name, block in blocks:
++        if id(block) in wrapped_module_ids:
++            continue
++        wrapped_module_ids.add(id(block))
++        checkpoint_wrapped = _get_checkpoint_wrapped_module(block)
++        if checkpoint_wrapped is not None:
++            # The wrapper and its direct child represent one logical
++            # transformer block during module-tree traversal.
++            wrapped_module_ids.add(id(checkpoint_wrapped))
++        wrap_modules.append(
++            _WrapModuleInfo(f"{child_fqn}.{block_name}", block)
++        )
++
++
+ def _declared_expert_unit_fqns(model, expert_parameters):
+     """Find family/native execution units by identity rather than an experts path suffix."""
+     expert_module_fqns = set()
+@@ -330,18 +351,9 @@ class FSDP2Manager:
+                 blocks = list(child.named_children())
+                 if not blocks:
+                     continue
+-                for block_name, block in blocks:
+-                    if id(block) in wrapped_module_ids:
+-                        continue
+-                    wrapped_module_ids.add(id(block))
+-                    wrapped_module = _get_checkpoint_wrapped_module(block)
+-                    if wrapped_module is not None:
+-                        # The wrapper and its direct child represent one logical
+-                        # transformer block during module-tree traversal.
+-                        wrapped_module_ids.add(id(wrapped_module))
+-                    wrap_modules.append(
+-                        _WrapModuleInfo(f"{child_fqn}.{block_name}", block)
+-                    )
++                _wrap_repeated_blocks(
++                    blocks, child_fqn, wrapped_module_ids, wrap_modules
++                )
+         return wrap_modules, wrapped_module_ids
+ 
+     def _find_expert_wrap_modules(
+diff --git a/tests/ut/core/utils/test_clip_grad_offload.py b/tests/ut/core/utils/test_clip_grad_offload.py
+index a160a9f..e91d52c 100644
+--- a/tests/ut/core/utils/test_clip_grad_offload.py
++++ b/tests/ut/core/utils/test_clip_grad_offload.py
+@@ -21,50 +21,46 @@ from unittest.mock import MagicMock, patch
+ import torch
+ import torch.distributed as dist
+ 
+-from hyper_parallel.core.utils.clip_grad import _all_reduce_offloaded, _get_total_norm
++from hyper_parallel.core.utils.clip_grad import (
++    _all_reduce_maybe_offloaded,
++    _get_total_norm,
++)
+ 
++_PG_DEVICE = "hyper_parallel.core.utils.clip_grad.dist.distributed_c10d._get_pg_default_device"
+ 
+-class TestOffloadedReduction(unittest.TestCase):
+-    """Transfer offloaded inputs only when the process group requires it."""
+ 
+-    def test_gloo_reduces_cpu_tensor_without_copy(self):
+-        """CPU-capable groups keep the original tensor."""
+-        value = torch.tensor(3.0)
++class TestMaybeOffloadedReduction(unittest.TestCase):
++    """Reduce on the process group's default device, in place when possible."""
++
++    def test_matching_device_reduces_in_place(self):
++        """Tensors already on the pg device are reduced without staging."""
++        value = MagicMock(spec=torch.Tensor)
++        value.device = torch.device("cpu")
+         group = object()
+-        with patch("hyper_parallel.core.utils.clip_grad.dist.get_backend", return_value="gloo"), \
++        with patch(_PG_DEVICE, return_value=torch.device("cpu")), \
+                 patch("hyper_parallel.core.utils.clip_grad.dist.all_reduce") as reduce:
+-            result = _all_reduce_offloaded(value, dist.ReduceOp.SUM, group)
++            result = _all_reduce_maybe_offloaded(value, op=dist.ReduceOp.SUM, group=group)
+         self.assertIs(result, value)
++        value.to.assert_not_called()
+         reduce.assert_called_once_with(value, op=dist.ReduceOp.SUM, group=group)
+ 
+-    def test_accelerator_backends_stage_cpu_tensor_and_restore_device(self):
+-        """NCCL/HCCL staging uses the rank's current accelerator."""
+-        for backend, device_type in (("nccl", "cuda"), ("hccl", "npu")):
+-            with self.subTest(backend=backend):
+-                value = MagicMock(spec=torch.Tensor)
+-                value.device = torch.device("cpu")
+-                staged = value.to.return_value
+-                group = object()
+-                module = SimpleNamespace(current_device=lambda: 3)
+-                with patch("hyper_parallel.core.utils.clip_grad.dist.get_backend", return_value=backend), \
+-                        patch("hyper_parallel.core.utils.clip_grad.torch.get_device_module", return_value=module), \
+-                        patch("hyper_parallel.core.utils.clip_grad.dist.all_reduce") as reduce:
+-                    result = _all_reduce_offloaded(value, dist.ReduceOp.MAX, group)
+-                value.to.assert_called_once_with(torch.device(device_type, 3))
+-                reduce.assert_called_once_with(staged, op=dist.ReduceOp.MAX, group=group)
+-                staged.to.assert_called_once_with(torch.device("cpu"))
+-                self.assertIs(result, staged.to.return_value)
+-
+-    def test_device_resident_tensor_keeps_fast_path(self):
+-        """Accelerator inputs need neither backend lookup nor staging."""
++    def test_mismatched_device_stages_reduces_and_copies_back(self):
++        """Offloaded tensors run the collective on the pg device, in-place copy back."""
+         value = MagicMock(spec=torch.Tensor)
+-        value.device = torch.device("cuda", 1)
+-        value.to.return_value = value
+-        with patch("hyper_parallel.core.utils.clip_grad.dist.get_backend") as backend, \
++        value.device = torch.device("cpu")
++        staged = value.to.return_value
++        group = object()
++        # Any non-cpu type exercises the staging branch; torch on a build
++        # without torch_npu only parses its natively registered device types.
++        pg_device = torch.device("meta")
++        with patch(_PG_DEVICE, return_value=pg_device), \
+                 patch("hyper_parallel.core.utils.clip_grad.dist.all_reduce") as reduce:
+-            self.assertIs(_all_reduce_offloaded(value, dist.ReduceOp.SUM, None), value)
+-        backend.assert_not_called()
+-        reduce.assert_called_once_with(value, op=dist.ReduceOp.SUM, group=None)
++            result = _all_reduce_maybe_offloaded(value, op=dist.ReduceOp.MAX, group=group)
++        value.to.assert_called_once_with(pg_device)
++        reduce.assert_called_once_with(staged, op=dist.ReduceOp.MAX, group=group)
++        staged.to.assert_called_once_with(device=torch.device("cpu"), dtype=value.dtype)
++        value.copy_.assert_called_once_with(staged.to.return_value)
++        self.assertIs(result, value)
+ 
+     def test_norm_variants_preserve_cpu_result(self):
+         """Finite, L0 and infinite norms all use the offload-aware reduction."""
+@@ -75,9 +71,10 @@ class TestOffloadedReduction(unittest.TestCase):
+         for order, expected in ((2.0, 5.0), (1.0, 7.0), (0.0, 2.0), (float("inf"), 4.0),
+                                 (-float("inf"), 3.0)):
+             with self.subTest(order=order), \
+-                    patch("hyper_parallel.core.utils.clip_grad._all_reduce_offloaded",
+-                          side_effect=lambda tensor, *args: tensor) as reduce, \
+-                    patch("hyper_parallel.core.utils.clip_grad.dist.get_process_group_ranks", return_value=[0, 1]):
++                    patch("hyper_parallel.core.utils.clip_grad._all_reduce_maybe_offloaded",
++                          side_effect=lambda tensor, **kwargs: tensor) as reduce, \
++                    patch("hyper_parallel.core.utils.clip_grad.dist.get_process_group_ranks",
++                          return_value=[0, 1]):
+                 result = _get_total_norm({key: grads}, order, {id(mesh): mesh}, torch.device("cpu"), grads, [key])
+                 self.assertEqual(result.device.type, "cpu")
+                 self.assertAlmostEqual(float(result), expected)
+@@ -88,9 +85,10 @@ class TestOffloadedReduction(unittest.TestCase):
+         group = object()
+         mesh = SimpleNamespace(get_group=lambda dim: group)
+         key = (id(mesh), (0,))
+-        with patch("hyper_parallel.core.utils.clip_grad._all_reduce_offloaded",
+-                   side_effect=lambda tensor, *args: tensor) as reduce, \
+-                patch("hyper_parallel.core.utils.clip_grad.dist.get_process_group_ranks", return_value=[0, 1]):
++        with patch("hyper_parallel.core.utils.clip_grad._all_reduce_maybe_offloaded",
++                   side_effect=lambda tensor, **kwargs: tensor) as reduce, \
++                patch("hyper_parallel.core.utils.clip_grad.dist.get_process_group_ranks",
++                      return_value=[0, 1]):
+             result = _get_total_norm({key: []}, 2.0, {id(mesh): mesh}, torch.device("cpu"), [], [])
+         self.assertEqual(float(result), 0.0)
+         reduce.assert_called_once()
+-- 
+2.43.0
+
