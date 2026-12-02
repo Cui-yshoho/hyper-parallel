@@ -15,14 +15,14 @@
 
 各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper 组前向和反向预取深度均为 1，全局 `comm_fusion=false`。
 
-| 方案 | ViT 通信融合 | 平均步时（s） | 峰值 allocated / reserved（GiB） |
-| --- | --- | ---: | ---: |
-| Torch FSDP2＋原生 MoE | — | 4.7968 | 39.85 / 44.35 |
-| Torch FSDP2＋MegaMoE | — | 4.3791 | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | 38.68 / 43.68 |
+| 方案 | ViT 通信融合 | 平均步时（s） | 步时变化（较 Torch FSDP2＋原生 MoE） | 峰值 allocated / reserved（GiB） |
+| --- | --- | ---: | ---: | ---: |
+| Torch FSDP2＋原生 MoE | — | 4.7968 | — | 39.85 / 44.35 |
+| Torch FSDP2＋MegaMoE | — | 4.3791 | -8.71% | 38.75 / 44.39 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | +0.20% | 39.40 / 43.50 |
+| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | -15.86% | 38.68 / 43.68 |
 
-[完整消融结果](#51-完整消融结果)
+步时变化为负值表示耗时缩短。 [完整消融结果](#51-完整消融结果)
 
 ## 4. 精度对比
 
@@ -38,19 +38,16 @@
 
 每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存取全部记录的最大值。各组输入 token 哈希和学习率一致，部分配置来自不同批次。
 
-| 方案 | ViT 通信融合 | 平均步时（s） | 峰值 allocated / reserved（GiB） |
-| --- | --- | ---: | ---: |
-| Torch FSDP2＋原生 MoE | — | 4.7968 | 39.85 / 44.35 |
-| Torch FSDP2＋MegaMoE | — | 4.3791 | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE | 关 | 5.0424 | 39.40 / 43.71 |
-| Hyper FSDP＋原生 MoE | 开 | 4.8947 | 39.44 / 43.71 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE | 关 | 4.3855 | 39.04 / 44.00 |
-| Hyper FSDP＋MegaMoE | 开 | 4.2409 | 39.04 / 43.85 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | 38.68 / 43.68 |
-
-- **ViT 通信融合**：Hyper FSDP 下，原生 MoE 和 MegaMoE 的平均步时分别下降 **2.93%** 和 **3.30%**。
-- **Expert FSDP `Shard(0)`**：固定 Hyper FSDP 并开启 ViT 通信融合，原生 MoE 和 MegaMoE 的平均步时分别下降 **1.81%** 和 **4.83%**。
+| 方案 | ViT 通信融合 | 平均步时（s） | 对照基线 | 步时变化 | 峰值 allocated / reserved（GiB） |
+| --- | --- | ---: | --- | ---: | ---: |
+| Torch FSDP2＋原生 MoE | — | 4.7968 | — | — | 39.85 / 44.35 |
+| Torch FSDP2＋MegaMoE | — | 4.3791 | Torch 原生 MoE | -8.71% | 38.75 / 44.39 |
+| Hyper FSDP＋原生 MoE | 关 | 5.0424 | Torch 原生 MoE | +5.12% | 39.40 / 43.71 |
+| Hyper FSDP＋原生 MoE | 开 | 4.8947 | Hyper 原生 MoE，ViT 融合关 | -2.93% | 39.44 / 43.71 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | Hyper 原生 MoE，ViT 融合开 | -1.81% | 39.40 / 43.50 |
+| Hyper FSDP＋MegaMoE | 关 | 4.3855 | Hyper 原生 MoE，ViT 融合关 | -13.03% | 39.04 / 44.00 |
+| Hyper FSDP＋MegaMoE | 开 | 4.2409 | Hyper MegaMoE，ViT 融合关 | -3.30% | 39.04 / 43.85 |
+| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | Hyper MegaMoE，ViT 融合开 | -4.83% | 38.68 / 43.68 |
 
 ### 5.2 Profiling 与配置建议
 
