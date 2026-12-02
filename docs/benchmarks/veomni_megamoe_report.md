@@ -19,7 +19,7 @@ source "$(command -v hyper_multicore_set_env.bash)"
 
 **启用 MegaMoE**
 
-在训练 YAML 中添加以下配置，再使用原有 VeOmni 训练入口。此接入支持 Ascend 上 EP > 1 的 BF16 SwiGLU 专家，要求 gate/up 权重合并，可搭配 Torch FSDP2 或 Hyper FSDP。
+在训练 YAML 中添加以下配置，再使用原有 VeOmni 训练入口。适用于 Ascend 上 EP > 1 的 BF16 MoE 训练，可搭配 Torch FSDP2 或 Hyper FSDP。
 
 ```yaml
 model:
