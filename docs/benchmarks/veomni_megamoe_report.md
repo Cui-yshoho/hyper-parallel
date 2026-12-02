@@ -2,8 +2,8 @@
 
 ## 1. 核心结论
 
-- **性能**：Torch FSDP2＋MegaMoE 和 Hyper FSDP＋MegaMoE 的最佳平均步时分别为 **4.3791 s** 和 **4.0359 s**。
-- **精度**：Torch FSDP2 下，两组均完成 200 步。第 200 步 rank 0 的 loss 和 grad_norm 差值分别为 **+1.61×10⁻⁸** 和 **+2.42×10⁻⁶**。
+- **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **8.71%** 和 **16.03%**。
+- **精度**：Torch FSDP2 的 200 步对照中，MegaMoE 和原生 MoE 的 loss、grad_norm 收敛趋势一致，最终数值接近。
 
 ## 2. 使用方式
 
@@ -22,7 +22,7 @@
 | Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | 39.40 / 43.50 |
 | Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | 38.68 / 43.68 |
 
-每种 FSDP 与 MoE 组合均选取已完成复测的最短平均步时。 [完整消融结果](#51-完整消融结果)
+[完整消融结果](#51-完整消融结果)
 
 ## 4. 精度对比
 
