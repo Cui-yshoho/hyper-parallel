@@ -9,29 +9,25 @@
 
 **Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
-各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper 组前向和反向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`。
+各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper 组前向和反向预取深度均为 1，全局 `comm_fusion=false`。
 
-### 2.1 MegaMoE 消融
+### 2.1 性能消融
 
-| 方案 | 中位步时（s） | 开启 MegaMoE 后步时下降 | 峰值 allocated / reserved（GiB） |
-| --- | ---: | ---: | ---: |
-| Torch FSDP2＋原生 MoE | 4.7965 | — | 39.85 / 44.35 |
-| Torch FSDP2＋MegaMoE | 4.3278 | **9.77%** | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE | 4.8648 | — | 39.44 / 43.71 |
-| Hyper FSDP＋MegaMoE | 4.1510 | **14.67%** | 39.04 / 43.85 |
+| 方案 | ViT 通信融合 | 中位步时（s） | 峰值 allocated / reserved（GiB） |
+| --- | --- | ---: | ---: |
+| Torch FSDP2＋原生 MoE | — | 4.7965 | 39.85 / 44.35 |
+| Torch FSDP2＋MegaMoE | — | 4.3278 | 38.75 / 44.39 |
+| Hyper FSDP＋原生 MoE | 关 | 4.9949 | 39.40 / 43.71 |
+| Hyper FSDP＋原生 MoE | 开 | 4.8648 | 39.44 / 43.71 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.7159 | 39.40 / 43.50 |
+| Hyper FSDP＋MegaMoE | 关 | 4.3872 | 39.04 / 44.00 |
+| Hyper FSDP＋MegaMoE | 开 | 4.1510 | 39.04 / 43.85 |
+| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | **4.0382** | 38.68 / 43.68 |
 
-四组使用相同的专家权重分片配置。与 Torch FSDP2 相比，Hyper FSDP 在原生 MoE 下步时高 1.42%，在 MegaMoE 下步时低 4.09%。
+- **ViT 通信融合**：Hyper FSDP 下，原生 MoE 和 MegaMoE 的中位步时分别下降 **2.60%** 和 **5.38%**。
+- **Expert FSDP `Shard(0)`**：固定 Hyper FSDP 并开启 ViT 通信融合，原生 MoE 和 MegaMoE 的中位步时分别下降 **3.06%** 和 **2.72%**。
 
-### 2.2 Expert FSDP 沿第 0 维切分
-
-| Hyper FSDP 方案 | 原配置步时（s） | `Shard(0)` 步时（s） | 步时下降 | `Shard(0)` 峰值 allocated / reserved（GiB） |
-| --- | ---: | ---: | ---: | ---: |
-| 原生 MoE | 4.8648 | 4.7159 | 3.06% | 39.40 / 43.50 |
-| MegaMoE | 4.1510 | **4.0382** | **2.72%** | 38.68 / 43.68 |
-
-Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` 的中位步时较 Torch FSDP2＋MegaMoE 低 **6.69%**。
-
-### 2.3 Profiling 分析
+### 2.2 Profiling 分析
 
 单独采集 rank 0 第 20–21 步的 CPU/NPU 时间线。
 
@@ -41,8 +37,6 @@ Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` 的中位步时较 Torch FSDP2＋M
 | Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 专家 FSDP 钩子中的 `aten::cat` **240 → 0 次/步**。AllGather 和 ReduceScatter 次数一致。 |
 
 `Shard(0)` 下，AllGather 按 rank 收到的专家权重已经是最终布局，省去复制重排；反向也省去 ReduceScatter 前的梯度重排。
-
-原生 MoE 的预取对照中，两版均开启 ViT 融合。将反向预取移到专家模块后，步时从旧版单轮的 4.8035 s 到新版三轮中位的 4.8648 s，采样中反向 16-rank AllGather 的未掩盖时间也从 84–86 ms 增至 235–245 ms。 [反向预取实现](https://github.com/mindspore-ai/hyper-parallel/pull/1796)
 
 ## 3. 精度对比
 
@@ -62,14 +56,16 @@ Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` 的中位步时较 Torch FSDP2＋M
 
 每组复测 3 次，每次 50 步，关闭 profiling。每次取第 11–50 步最慢 rank 的逐步耗时中位数，正文取 3 次结果的中位数。峰值显存取全部记录中的最大值。各组输入 token 哈希和学习率一致，部分 Torch 与 Hyper 组来自不同批次。
 
-| 方案 | 第 1 轮中位步时（s） | 第 2 轮中位步时（s） | 第 3 轮中位步时（s） |
-| --- | ---: | ---: | ---: |
-| Torch FSDP2＋原生 MoE | 4.7946 | 4.7965 | 4.8174 |
-| Torch FSDP2＋MegaMoE | 4.3149 | 4.3822 | 4.3278 |
-| Hyper FSDP＋原生 MoE | 4.8648 | 4.8585 | 4.8777 |
-| Hyper FSDP＋MegaMoE | 4.2187 | 4.1040 | 4.1510 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 4.9891 | 4.7159 | 4.6779 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 4.0311 | 4.0456 | 4.0382 |
+| 方案 | ViT 通信融合 | 第 1 轮中位步时（s） | 第 2 轮中位步时（s） | 第 3 轮中位步时（s） |
+| --- | --- | ---: | ---: | ---: |
+| Torch FSDP2＋原生 MoE | — | 4.7946 | 4.7965 | 4.8174 |
+| Torch FSDP2＋MegaMoE | — | 4.3149 | 4.3822 | 4.3278 |
+| Hyper FSDP＋原生 MoE | 关 | 4.9949 | 5.0251 | 4.9678 |
+| Hyper FSDP＋原生 MoE | 开 | 4.8648 | 4.8585 | 4.8777 |
+| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.9891 | 4.7159 | 4.6779 |
+| Hyper FSDP＋MegaMoE | 关 | 4.3817 | 4.3872 | 4.3967 |
+| Hyper FSDP＋MegaMoE | 开 | 4.2187 | 4.1040 | 4.1510 |
+| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0311 | 4.0456 | 4.0382 |
 
 ### 5.2 复现配置
 
