@@ -3,13 +3,13 @@
 ## 1. 核心结论
 
 - **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **8.71%** 和 **16.03%**。
-- **精度**：Torch FSDP2 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。第 200 步，rank 0 的 loss 均收敛到约 **10⁻⁸**，grad_norm 均降至 **10⁻⁶** 量级。
+- **精度**：Torch FSDP2 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。第 200 步，rank 0 的 loss 均收敛到约 **10⁻⁸**，grad_norm 均降至 **6×10⁻⁶** 以下。
 
 ## 2. 使用方式
 
 **安装算子包**
 
-MegaMoE 由独立的 `hyper-multicore` 包提供。在 VeOmni 的 Python 环境中装好运行依赖，选用与 Python、CPU 架构、Torch、torch_npu 和 CANN 匹配的 wheel。已有 wheel 可直接安装。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
+MegaMoE 由独立的 `hyper-multicore` 包提供。在 VeOmni 的 Python 环境中装好运行依赖，选用与 Python、CPU 架构、Torch、torch_npu 和 CANN 匹配的预编译 wheel。安装并激活后即可开始训练，MegaMoE 无需现场编译。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -29,7 +29,7 @@ model:
 
 ## 3. 性能和显存
 
-**Qwen3.5-35B-A3B，单机 16 个 NPU rank，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
+**Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
 各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。下表 Hyper FSDP 的前后向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`、`expert_fsdp_shard_dim=0`。
 
