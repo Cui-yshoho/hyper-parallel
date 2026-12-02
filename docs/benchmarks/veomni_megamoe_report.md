@@ -9,9 +9,7 @@
 
 **安装算子包**
 
-MegaMoE 由独立的 `hyper-multicore` 包提供。在 VeOmni 的 Python 环境中装好运行依赖，选用与 Python、CPU 架构、Torch、torch_npu 和 CANN 匹配的预编译 wheel。安装并激活后，MegaMoE 启动时无需现场编译。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
-
-本次三轮实测中，从启动命令到进入训练循环，原生 MoE 和 MegaMoE 的中位耗时均约为 47 秒。
+MegaMoE 由独立的 `hyper-multicore` 包提供。在 VeOmni 的 Python 环境中装好运行依赖，选用与 Python、CPU 架构、Torch、torch_npu 和 CANN 匹配的预编译 wheel。安装并激活后，MegaMoE 启动时无需额外编译。本次实测中，MegaMoE 与原生 MoE 从启动命令到进入训练循环的耗时接近。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
 
 ```bash
 source /path/to/cann/set_env.sh
