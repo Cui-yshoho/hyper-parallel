@@ -54,18 +54,16 @@ model:
 
 ### 5.1 完整消融结果
 
-每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存取全部记录的最大值。各组输入 token 哈希和学习率一致，部分配置来自不同批次。
+每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存为全部记录的最大 allocated / reserved。各组输入 token 哈希和学习率一致，部分配置来自不同批次。
 
-| 方案 | ViT 通信融合 | 平均步时（s） | 对照基线 | 步时变化 | 峰值 allocated / reserved（GiB） |
-| --- | --- | ---: | --- | ---: | ---: |
-| Torch FSDP2＋原生 MoE | — | 4.7968 | — | — | 39.85 / 44.35 |
-| Torch FSDP2＋MegaMoE | — | 4.3791 | Torch 原生 MoE | -8.71% | 38.75 / 44.39 |
-| Hyper FSDP＋原生 MoE | 关 | 5.0424 | Torch 原生 MoE | +5.12% | 39.40 / 43.71 |
-| Hyper FSDP＋原生 MoE | 开 | 4.8947 | Hyper 原生 MoE，ViT 融合关 | -2.93% | 39.44 / 43.71 |
-| Hyper FSDP＋原生 MoE＋Expert FSDP `Shard(0)` | 开 | 4.8063 | Hyper 原生 MoE，ViT 融合开 | -1.81% | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE | 关 | 4.3855 | Hyper 原生 MoE，ViT 融合关 | -13.03% | 39.04 / 44.00 |
-| Hyper FSDP＋MegaMoE | 开 | 4.2409 | Hyper MegaMoE，ViT 融合关 | -3.30% | 39.04 / 43.85 |
-| Hyper FSDP＋MegaMoE＋Expert FSDP `Shard(0)` | 开 | 4.0359 | Hyper MegaMoE，ViT 融合开 | -4.83% | 38.68 / 43.68 |
+| FSDP 配置 | 原生 MoE 步时（s） | MegaMoE 步时（s） | 开启 MegaMoE 后步时下降 | 原生 MoE 峰值显存（GiB） | MegaMoE 峰值显存（GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Torch FSDP2 | 4.7968 | 4.3791 | 8.71% | 39.85 / 44.35 | 38.75 / 44.39 |
+| Hyper FSDP | 5.0424 | 4.3855 | 13.03% | 39.40 / 43.71 | 39.04 / 44.00 |
+| Hyper FSDP＋ViT 通信融合 | 4.8947 | 4.2409 | 13.36% | 39.44 / 43.71 | 39.04 / 43.85 |
+| Hyper FSDP＋ViT 通信融合＋Expert FSDP `Shard(0)` | 4.8063 | 4.0359 | 16.03% | 39.40 / 43.50 | 38.68 / 43.68 |
+
+Hyper FSDP 开启 ViT 通信融合后，原生 MoE 和 MegaMoE 的步时分别缩短 **2.93%** 和 **3.30%**。再切换到 Expert FSDP `Shard(0)`，步时分别缩短 **1.81%** 和 **4.83%**。
 
 ### 5.2 Profiling 与配置建议
 
