@@ -54,7 +54,7 @@ model:
 
 ### 5.1 完整消融结果
 
-每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存为全部记录的最大 allocated / reserved。各组输入 token 哈希和学习率一致，部分配置来自不同批次。
+每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存为全部记录的最大 allocated / reserved。各组输入 token 哈希和学习率一致。
 
 | FSDP 配置 | 原生 MoE 步时（s） | MegaMoE 步时（s） | 开启 MegaMoE 后步时下降 | 原生 MoE 峰值显存（GiB） | MegaMoE 峰值显存（GiB） |
 | --- | ---: | ---: | ---: | ---: | ---: |
