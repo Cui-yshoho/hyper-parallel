@@ -44,9 +44,19 @@ model:
 
 ## 4. 精度对比
 
+### 4.1 Torch FSDP2
+
 **Torch FSDP2＋原生 `fused_npu` 对比 Torch FSDP2＋`fused_hyper_megamoe`，开启确定性与梯度裁剪，各跑 200 步。** 16 个 rank 的逐步输入哈希与学习率一致。
 
 ![200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_precision_rank0.png)
+
+第 200 步，rank 0 的 loss 均收敛至 **10⁻⁸ 量级**（原生 MoE 为 9.48×10⁻⁹，MegaMoE 为 2.56×10⁻⁸），grad_norm 均降至 **10⁻⁶ 量级**（分别为 3.20×10⁻⁶ 和 5.62×10⁻⁶）。
+
+### 4.2 Hyper FSDP
+
+**Hyper FSDP＋原生 `fused_npu` 对比 Hyper FSDP＋`fused_hyper_megamoe`，开启确定性与梯度裁剪，各跑 200 步。** 16 个 rank 的逐步输入哈希与学习率一致。
+
+![Hyper FSDP 200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_hyper_fsdp_precision_rank0.png)
 
 第 200 步，rank 0 的 loss 均收敛至 **10⁻⁸ 量级**（原生 MoE 为 9.48×10⁻⁹，MegaMoE 为 2.56×10⁻⁸），grad_norm 均降至 **10⁻⁶ 量级**（分别为 3.20×10⁻⁶ 和 5.62×10⁻⁶）。
 
