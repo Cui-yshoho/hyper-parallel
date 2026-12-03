@@ -48,7 +48,7 @@ model:
 
 ![200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_precision_rank0.png)
 
-第 200 步，rank 0 的 loss 收敛到 **9.48×10⁻⁹（原生 MoE）** 和 **2.56×10⁻⁸（MegaMoE）**，grad_norm 降至 **3.20×10⁻⁶** 和 **5.62×10⁻⁶**。
+第 200 步，rank 0 的 loss 均收敛至 **10⁻⁸ 量级**（原生 MoE 为 9.48×10⁻⁹，MegaMoE 为 2.56×10⁻⁸），grad_norm 均降至 **10⁻⁶ 量级**（分别为 3.20×10⁻⁶ 和 5.62×10⁻⁶）。
 
 ## 5. 附录
 
