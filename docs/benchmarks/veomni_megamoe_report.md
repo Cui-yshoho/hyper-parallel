@@ -9,7 +9,7 @@
 
 **安装算子包**
 
-使用 `hyper-multicore` 的预编译 wheel，MegaMoE 启动时无需现场编译。本次实测中，原生 MoE 和 MegaMoE 从启动命令到进入训练循环的耗时接近。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
+使用与训练环境匹配的 `hyper-multicore` 预编译 wheel，MegaMoE 启动时无需现场编译。本次实测中，原生 MoE 和 MegaMoE 从启动命令到进入训练循环的耗时接近。 [HyperMulticore 构建与安装指南](https://github.com/mindspore-ai/hyper-multicore/blob/master/docs/build.md)
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -19,7 +19,7 @@ source "$(command -v hyper_multicore_set_env.bash)"
 
 **启用 MegaMoE**
 
-使用包含 MegaMoE 适配的 VeOmni 版本，在训练 YAML 中添加以下配置，再按原来的方式启动训练。适用于 Ascend 上 EP > 1 的 BF16 MoE 训练，可搭配 Torch FSDP2 或 Hyper FSDP。 [VeOmni MegaMoE 适配说明](https://github.com/Cui-yshoho/VeOmni/blob/4d09d107df5b2f1b174b235ecee86c7a124d20e0/veomni/ops/README.md#hyper-megamoe)
+使用包含 MegaMoE 适配的 VeOmni 版本，在训练 YAML 中选择以下实现，再按原来的方式启动训练。适用于 Ascend 上使用合并 gate/up 权重、无 clamp 的 BF16 SwiGLU 专家，可搭配 Torch FSDP2 或 Hyper FSDP。多卡训练需在并行配置中设置 EP > 1。 [VeOmni MegaMoE 适配说明](https://github.com/Cui-yshoho/VeOmni/blob/6907ba9590356989cfc8bebedb6f189dce1ce9d6/veomni/ops/README.md#hyper-megamoe)
 
 ```yaml
 model:
