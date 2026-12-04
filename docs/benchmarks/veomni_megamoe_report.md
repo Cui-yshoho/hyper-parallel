@@ -3,7 +3,7 @@
 ## 1. 核心结论
 
 - **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **10.81%** 和 **12.23%**。原生 MoE 三轮复测中，Hyper FSDP 的平均步时比 Torch FSDP2 短 **2.14%**。
-- **精度**：Torch FSDP2 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。第 200 步，rank 0 的 loss 和 grad_norm 分别降至 **10⁻⁸** 和 **10⁻⁶** 量级。
+- **精度**：Torch FSDP2 和 Hyper FSDP 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。
 
 ## 2. 使用方式
 
@@ -50,7 +50,7 @@ model:
 
 ![200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_precision_rank0.png)
 
-第 200 步，rank 0 的 loss 均收敛至 **10⁻⁸ 量级**（原生 MoE 为 9.48×10⁻⁹，MegaMoE 为 2.56×10⁻⁸），grad_norm 均降至 **10⁻⁶ 量级**（分别为 3.20×10⁻⁶ 和 5.62×10⁻⁶）。
+第 200 步，rank 0 的 loss 和 grad_norm 差值分别为 **+1.61×10⁻⁸** 和 **+2.42×10⁻⁶**。
 
 ### 4.2 Hyper FSDP
 
@@ -58,7 +58,7 @@ model:
 
 ![Hyper FSDP 200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_hyper_fsdp_precision_rank0.png)
 
-第 200 步，rank 0 的 loss 均收敛至 **10⁻⁸ 量级**（原生 MoE 为 9.48×10⁻⁹，MegaMoE 为 2.56×10⁻⁸），grad_norm 均降至 **10⁻⁶ 量级**（分别为 3.20×10⁻⁶ 和 5.62×10⁻⁶）。
+第 200 步，rank 0 的 loss 和 grad_norm 差值分别为 **+1.61×10⁻⁸** 和 **+2.42×10⁻⁶**。
 
 ## 5. 附录
 
