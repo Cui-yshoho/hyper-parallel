@@ -56,14 +56,6 @@ model:
 
 ![Hyper FSDP 200 步精度对比，rank 0 的 loss、grad_norm 与差值](assets/megamoe_hyper_fsdp_precision_rank0.png)
 
-### 4.3 专家前反向逐位对照
-
-在 4 卡、EP=4、每 rank 128 token 的 Qwen3.5 专家级测试中，固定输入、专家权重、路由索引和上游梯度。VeOmni 沿用原生 EP 派发和专家计算，用 CANN `permute` 核对映射后，使用 `unpermute` 和 FP32 路由权重合并专家输出。
-
-图中每项取 4 个 rank 相对 MegaMoE 的最大绝对差。随机路由权重和全 1 路由权重下，使用 CANN 合并后，前向输出和四项梯度均逐位一致。
-
-![专家前反向最大绝对差，VeOmni 原生路径和 CANN 合并路径分别与 MegaMoE 对比](assets/megamoe_expert_cann_combine_precision.png)
-
 ## 5. 附录
 
 ### 5.1 完整消融结果
