@@ -2,7 +2,7 @@
 
 ## 1. 核心结论
 
-- **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **11.17%** 和 **16.03%**。
+- **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **10.81%** 和 **12.23%**。原生 MoE 三轮复测中，Hyper FSDP 的平均步时比 Torch FSDP2 短 **2.14%**。
 - **精度**：Torch FSDP2 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。第 200 步，rank 0 的 loss 和 grad_norm 分别降至 **10⁻⁸** 和 **10⁻⁶** 量级。
 
 ## 2. 使用方式
@@ -31,14 +31,14 @@ model:
 
 **Qwen3.5-35B-A3B，单机 16 卡，8K tokens/rank，SP=1、EP=4，FSDP shard=16、expert FSDP shard=4，GBS=16。**
 
-各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper FSDP 的前后向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`。
+各组使用完整预训练权重、平衡合成多模态数据、AdamW 和非重入完全重算。Hyper FSDP 的前后向预取深度均为 1，`comm_fusion=false`、`comm_fusion_vit=true`。原生 MoE 两组采用同批三轮复测结果。
 
 | 方案 | 平均步时（s） | 步时变化（较 Torch FSDP2＋原生 MoE） | 峰值 allocated / reserved（GiB） |
 | --- | ---: | ---: | ---: |
-| Torch FSDP2＋原生 MoE | 4.7183 | — | 39.84 / 44.41 |
-| Torch FSDP2＋MegaMoE | 4.1911 | -11.17% | 38.75 / 44.58 |
-| Hyper FSDP＋原生 MoE | 4.8063 | +1.87% | 39.40 / 43.50 |
-| Hyper FSDP＋MegaMoE | 4.0359 | -14.46% | 38.68 / 43.68 |
+| Torch FSDP2＋原生 MoE | 4.6990 | — | 39.87 / 44.51 |
+| Torch FSDP2＋MegaMoE | 4.1911 | -10.81% | 38.75 / 44.58 |
+| Hyper FSDP＋原生 MoE | 4.5985 | -2.14% | 39.43 / 43.58 |
+| Hyper FSDP＋MegaMoE | 4.0359 | -14.11% | 38.68 / 43.68 |
 
 [完整消融结果](#51-完整消融结果)
 
@@ -64,15 +64,15 @@ model:
 
 ### 5.1 完整消融结果
 
-每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存为全部记录的最大 allocated / reserved。各组输入 token 哈希和学习率一致。
+每组复测 3 次，每次 50 步，关闭 profiling。单轮步时为 rank 0 第 23–50 步平均耗时 `(T50 − T22) / 28`，T 取 CSV 的 `elapsed_seconds`。汇总取三轮均值，峰值显存为全部记录的最大 allocated / reserved。各组输入 token 哈希和学习率一致。未显式设置时，专家 FSDP 使用默认的 `Shard(1)`。
 
 | FSDP 配置 | 原生 MoE 步时（s） | MegaMoE 步时（s） | 开启 MegaMoE 后步时下降 | 原生 MoE 峰值显存（GiB） | MegaMoE 峰值显存（GiB） |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Torch FSDP2 | 4.7968 | 4.3791 | 8.71% | 39.85 / 44.35 | 38.75 / 44.39 |
-| Torch FSDP2＋Expert FSDP `Shard(0)` | 4.7183 | 4.1911 | 11.17% | 39.84 / 44.41 | 38.75 / 44.58 |
+| Torch FSDP2 | 4.9486 | 4.3791 | 11.51% | 39.83 / 44.27 | 38.75 / 44.39 |
+| Torch FSDP2＋Expert FSDP `Shard(0)` | 4.6990 | 4.1911 | 10.81% | 39.87 / 44.51 | 38.75 / 44.58 |
 | Hyper FSDP | 5.0424 | 4.3855 | 13.03% | 39.40 / 43.71 | 39.04 / 44.00 |
-| Hyper FSDP＋ViT 通信融合 | 4.8947 | 4.2409 | 13.36% | 39.44 / 43.71 | 39.04 / 43.85 |
-| Hyper FSDP＋ViT 通信融合＋Expert FSDP `Shard(0)` | 4.8063 | 4.0359 | 16.03% | 39.40 / 43.50 | 38.68 / 43.68 |
+| Hyper FSDP＋ViT 通信融合 | 4.9647 | 4.2409 | 14.58% | 39.43 / 44.01 | 39.04 / 43.85 |
+| Hyper FSDP＋ViT 通信融合＋Expert FSDP `Shard(0)` | 4.5985 | 4.0359 | 12.23% | 39.43 / 43.58 | 38.68 / 43.68 |
 
 ### 5.2 配置建议
 
