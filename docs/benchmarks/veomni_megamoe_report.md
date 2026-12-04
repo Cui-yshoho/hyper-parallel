@@ -2,7 +2,7 @@
 
 ## 1. 核心结论
 
-- **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **10.81%** 和 **12.23%**。原生 MoE 使用专家 FSDP `Shard(0)` 时，Hyper FSDP 的平均步时比 Torch FSDP2 短 **2.14%**。
+- **性能**：固定分片与通信融合配置，开启 MegaMoE 后，Torch FSDP2 和 Hyper FSDP 的平均步时分别缩短 **10.81%** 和 **12.23%**。
 - **精度**：Torch FSDP2 和 Hyper FSDP 的 200 步确定性对照中，MegaMoE 与原生 MoE 的收敛趋势一致。
 
 ## 2. 使用方式
