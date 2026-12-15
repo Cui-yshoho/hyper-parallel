@@ -1,0 +1,63 @@
+# 动态参考库 · 模型、训练框架与 RSI
+
+初始整理 2026-12-15 · 当前 P1 · [研究问题](RESEARCH_QUESTIONS.md) · [任务](TASKS.md) · [进度](STATUS.md)
+
+本表按当前研究问题安排阅读和复现顺序。**优先级决定先看什么，证据状态决定结论可以写到哪里。** 初始记录沿用已有技术报告和配方，未对全部外部项目重跑实验。编号稳定，调整优先级不改编号。
+
+## 先读哪几份
+
+第一遍沿 M01 → F01 → M02 追踪一次样本如何变成训练目标。第二遍对照 R01 与 R02，区分“Agent 做了什么”和“程序验证了什么”。再用 F03 检查拟议贡献是否已有同类工作。读完一项写出一个可核查结论、一个未知点和一个可执行的验证。
+
+| 优先级 | 纳入依据 | 调整条件 |
+|---|---|---|
+| P0 本轮必读 | 直接影响当前题的输入、判题、基线或创新性 | 完成验证并写入协议后可降为 P1。新增强对照即使尚未复现也应优先核查 |
+| P1 下一步对照 | 高度相关，但依赖数据、设备或前置实验 | 瓶颈吻合、进入对应阶段、上游修复影响基线时升 P0 |
+| P2 持续跟踪 | 跨领域启发或当前任务暂未覆盖 | 有可迁移机制及对照设计时升 P1。失效来源保留历史并标明替代项 |
+
+证据分为「线索」「原文」「代码」「复现」「独立复核」。代码可说明接口或算法路径，不能证明本地性能。仓库快照或论文引用需要记录对应版本。独立复核须能从干净环境复跑。影响力只作同等条件下的排序参考，优先考虑实际采用范围、是否有独立复现和是否覆盖新的架构类型。
+
+## 模型与数据语义
+
+| 编号 | 级别 | 一手资料 | 当前证据与用途 | 下一次调整触发点 |
+|---|---|---|---|---|
+| M01 | P0 | [OpenWAM](https://github.com/OpenWAM-Official/OpenWAM) · [论文](https://arxiv.org/abs/2609.07398) | 分支代码 · E01 核对窗口、相机、视频动作损失 | 窗口口径固定后转入基线跟踪 |
+| M02 | P0 | [GR00T N1.7](https://github.com/NVIDIA/Isaac-GR00T) · [本地配方记录](groot-n17-recipe.md) | 分支代码 · E02 核对动作 mask 与归约分母 | 负例覆盖通过后降级 |
+| M03 | P1 | [FastWAM](https://github.com/yuantianyuan01/FastWAM) · [论文](https://arxiv.org/abs/2603.16666) | 分支代码 · E03 关注视频监督与动作预测 | P6 由评测端核查，不向开发端输入留出优化方案 |
+| M04 | P1 | [π0.5](https://arxiv.org/abs/2504.16054) · [openpi](https://github.com/Physical-Intelligence/openpi) | 分支代码 · E04 关注动作块与随机时间步 | P6 核对版本，隔离优化经验 |
+| M05 | P2 | [Cosmos](https://github.com/nvidia-cosmos) | 线索 · 世界模型训练的外部对照 | 需要分离视频训练与动作训练开销时 |
+| M06 | P2 | [V-JEPA 2](https://github.com/facebookresearch/vjepa2) | 线索 · 表征预测的训练目标不同 | 纳入非生成式世界模型时 |
+
+## 训练框架与系统
+
+| 编号 | 级别 | 一手资料 | 当前证据与用途 | 下一次调整触发点 |
+|---|---|---|---|---|
+| F01 | P0 | [LeRobot 数据规范](https://github.com/huggingface/lerobot/blob/main/docs/source/lerobot-dataset-v3.mdx) · [数据入口](../../../hyper_parallel/data/embodied/dataset.py) | 代码 · 时间戳、视频读取和 episode 边界 | Reader 或解码后端变化立即复核 |
+| F02 | P0 | [HyperParallel 训练方案](hyper-embodied-training-plan.md) · [原始提交](https://github.com/Cui-yshoho/hyper-parallel/commit/8dc93d2a1135e72cb8dcd53a1950386ae74c95bc) | 分支代码 · 确定已有能力、训练入口与复跑范围 | Trainer、损失或配方改变时重建基线 |
+| F03 | P0 | [LoongForge-Embodied](https://arxiv.org/abs/2611.25460) | 原文摘要 · VLA/WAM 工程优化的相关工作，待核配置和可复现性 | P2 前核验是否能作为同任务对照 |
+| F04 | P1 | [MegaScale-Data](https://i2.cs.hku.hk/~cwu/papers/jtzhao-eurosys26.pdf) | 原文 · 混合并行数据分发与负载均衡 | 发现跨 rank 冗余或负载偏斜时 |
+| F05 | P1 | [LongVILA](https://arxiv.org/abs/2408.10188) | 原文 · 视觉编码与序列并行 | 视频长度或两阶段负载差异主导时 |
+| F06 | P1 | [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) | 分支代码 · 闭环任务与仿真条件 | 训练语义变化或开始验证策略质量时 |
+| F07 | P2 | [RLinf](https://github.com/RLinf/RLinf) | 线索 · 训练与环境交互调度 | 研究范围扩展到在线强化学习时 |
+
+## RSI 与实验评测
+
+| 编号 | 级别 | 一手资料 | 当前证据与用途 | 下一次调整触发点 |
+|---|---|---|---|---|
+| R01 | P0 | [HyperInfraRSI](https://arxiv.org/abs/2612.05885) · [控制器快照](https://github.com/mindspore-ai/hyper-parallel/tree/654449c7e/.agent/skills/mfu-riser) | 原文与上游代码 · 证据、计时和经验更新，独立于本分支 | P3 前核对可复用检查和适配成本 |
+| R02 | P0 | [ResearchBoost-Agent 与 RSI-Infra Bench](https://github.com/DAGroup-PKU/ResearchBoost-Agent) | 项目说明 · 冻结判题器与错误注入 | 判题器设计或基准任务更新时 |
+| R03 | P1 | [AutoResearch](https://github.com/karpathy/autoresearch) | 项目说明 · 最小实验循环 | P4 做简化对照时 |
+| R04 | P1 | [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 原文与项目说明 · 实验排队、热更新和工作流复盘 | 启动和排队占主要预算时。推理收益不可外推到训练 |
+| R05 | P2 | [Ultrafast-Bench 项目发布](https://x.com/A_Suozhang98/status/2131437319861477815) | 线索 · 限制可修改区域与独立评测 | 获得可重放任务后重新评级 |
+| R06 | P2 | [Evolving Infra](https://arxiv.org/abs/2611.12304) | 原文 · 运行时自适应调度 | 引入在线服务场景时，单列于训练 RSI 之外 |
+
+## 持续更新流程
+
+1. 每周研究例会及 P1、P3、P5、P6 结束前，按模型、框架、RSI 三组扫描论文修订、官方仓库 releases、训练脚本与评测协议。出现推翻当前假设的新结果立即复核。没有变更也记检查范围和日期。
+2. 新条目先写关联 RQ、可检验结论、来源版本、适用条件及限制。优先追到论文或官方代码。缺少可验证证据先记线索。新版本不得覆盖旧实验引用的快照。
+3. 每次复核回答三个问题。它会改变哪项实验？证据是否足够？如果升为 P0，本轮哪些工作可以暂缓？调整理由和下次检查条件写入下表；改变研究范围则追加[决策记录](DECISIONS.md)。
+4. 每轮评测前将资料库 commit、允许 Agent 阅读的条目、论文版本、代码 SHA 和经验包版本写入实验清单。已开始的对照组保持同一快照。发现数据或判题错误时作废受影响结果，另起版本重跑。
+5. 更新 [STATUS](STATUS.md) 中的下一复核日。由当轮负责研究的成员或获授权的 Agent 执行，不会自动联网或改写仓库。
+
+| 日期 | 条目与变化 | 原因及影响 | 下次复核 |
+|---|---|---|---|
+| 2026-12-15 | 建库，M01/M02、F01/F02/F03、R01/R02 为 P0 | 优先核对训练语义、现有工作及可信评测。保留 M03/M04 用于独立测试 | 2026-12-22 或 P1 结束，取较早者 |
