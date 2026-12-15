@@ -38,6 +38,11 @@
 | F05 | P1 | [LongVILA](https://arxiv.org/abs/2408.10188) | 原文 · 视觉编码与序列并行 | 视频长度或两阶段负载差异主导时 |
 | F06 | P1 | [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) | 分支代码 · 闭环任务与仿真条件 | 训练语义变化或开始验证策略质量时 |
 | F07 | P2 | [RLinf](https://github.com/RLinf/RLinf) | 线索 · 训练与环境交互调度 | 研究范围扩展到在线强化学习时 |
+| F08 | P0 | [OpenWAM LIBERO](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/libero.py) · [V3 Reader](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/bases/lerobot_v3_reader.py) | 代码 · 追踪窗口与多相机读取 | D5 核对同样本回放 |
+| F09 | P0 | [GR00T 加载配置](https://github.com/NVIDIA/Isaac-GR00T/blob/83485ee431d67abd90f3d7032e917df368bef05f/gr00t/configs/finetune_config.py) · [快速分片实现](https://github.com/NVIDIA/Isaac-GR00T/blob/83485ee431d67abd90f3d7032e917df368bef05f/gr00t/data/dataset/fast_sharded_dataset.py) | 代码 · fast 与 stock 的采样、解码和分片差异 | 能否固定样本清单决定对照层级 |
+| F10 | P1 | [FastWAM 仓内 Dataset](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/datasets/lerobot3/lerobot_dataset.py) | 代码 · 只登记接口 | E03 的评测端复核 |
+| F11 | P1 | [openpi 数据入口](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/data_loader.py) | 代码 · LeRobot 与 RLDS 路径 | E04 的评测端复核 |
+| F12 | P0 | [RLDS 规范](https://github.com/google-research/rlds) | 待读 · 对照 episode、step 及终止语义 | D1 字段映射完成后降为 P1 |
 
 ## RSI 与实验评测
 
@@ -61,3 +66,4 @@
 | 日期 | 条目与变化 | 原因及影响 | 下次复核 |
 |---|---|---|---|
 | 2026-12-15 | 建库，M01/M02、F01/F02/F03、R01/R02 为 P0 | 优先核对训练语义、现有工作及可信评测。保留 M03/M04 用于独立测试 | 2026-12-22 或 P1 结束，取较早者 |
+| 2026-12-15 | 新增 F08～F12，F08、F09、F12 列入 P0 | 支撑 B-02/D1～D5 的格式与官方实现对照。F10、F11 限于接口登记 | D1 结束复核格式，D5 结束复核读取后端 |

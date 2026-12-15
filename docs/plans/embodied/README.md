@@ -2,6 +2,8 @@
 
 我们想知道，面对新的机器人模型，Agent 能否用更少的实验找到可信的训练加速方法。先定位实际瓶颈，再验证方法，最后检验经验能否迁移。
 
+**首个专题**　[B-02 数据处理专题](DATA_PIPELINE.md) · 从一条机器人轨迹到分布式训练，对照 LeRobot Reader、Official Reader 和 Hyper Reader。
+
 **首次阅读**　[总体计划](MASTER_PLAN.md) → [研究问题](RESEARCH_QUESTIONS.md) → [路线图](ROADMAP.md)
 
 **换机器或接手任务**　[当前进度](STATUS.md) → [任务清单](TASKS.md) → [动态参考库](REFERENCES.md) → [决策记录](DECISIONS.md)
