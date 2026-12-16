@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>具身模型架构图解 · 从观察到动作</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#172f40;font:16px/1.8 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main,nav,header{width:min(1060px,92%);margin:auto}nav,header,.row,.tabs{display:flex;align-items:center;justify-content:space-between;gap:14px}
+nav{padding:16px 0;border-bottom:1px solid #cfd8d6;font-size:14px;flex-wrap:wrap}nav b{margin-right:auto;letter-spacing:1px}a{color:#126966;text-underline-offset:4px}nav a{text-decoration:none}
+header{padding:44px 0 30px}header div{flex:1}header svg{width:38%}small,.tag{color:#126966;font:bold 13px/1.6 ui-monospace,monospace;letter-spacing:1px}
+h1,h2,h3{line-height:1.35;margin:10px 0 16px;letter-spacing:-.03em}h1{font-size:clamp(32px,4.2vw,55px)}h2{font-size:29px}h3{font-size:23px}
+p{margin:10px 0}header p{max-width:590px}section{padding:30px 0;border-top:1px solid #cfd8d6}
+article,.paper{background:white;border:1px solid #d9e0de;border-radius:16px;padding:26px;margin:18px 0 30px;break-inside:avoid}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}.cols p{margin:0}.cols b{display:block;color:#11655e}
+button{cursor:pointer;border:1px solid #b5c8c7;color:#234353;font:inherit;font-size:14px;border-radius:7px;background:white;padding:6px 14px}
+button[aria-pressed=true]{background:#193f51;color:white;border-color:#193f51}.tabs{gap:5px}.row{flex-wrap:wrap}
+svg{display:block;width:100%;font-family:inherit}.scroll{overflow:auto}.scroll svg{min-width:750px}.hint{color:#526878;font-size:14px}
+.explain{border-left:3px solid #168578;padding-left:14px;margin:12px 0 16px}article a{font-size:14px}
+table{border-collapse:collapse;width:100%;min-width:710px;text-align:left;font-size:15px}td,th{padding:13px 10px;border-bottom:1px solid #ccd6d5}th{background:#e4eeea}td:first-child{font-weight:bold;white-space:nowrap}
+footer{padding:16px 0 44px}summary{cursor:pointer;font-weight:bold}details{padding:12px 0;border-bottom:1px solid #d9e0de}
+@media(max-width:720px){header{display:block;padding:24px 0}header svg{width:85%;margin:auto}nav b{width:100%}.cols{grid-template-columns:1fr;gap:14px}article,.paper{padding:16px}.scroll:before{content:"左右滑动查看全图";font-size:12px;color:#60737c}h2{font-size:24px}}
+@media print{body{background:white;font-size:12px}nav,.tabs{display:none}.scroll svg,table{min-width:0}article{padding:12px}section{padding:10px 0}h2{break-after:avoid}}
+</style>
+<nav><b>具身智能　/　架构图解</b><a href="#loop">控制闭环</a><a href="#vla">VLA</a><a href="#wam">WAM</a><a href="#compare">四模型对照</a></nav>
+<header><div><small>ROBOT LEARNING　 /　 01</small>
+<h1>机器人如何把一句话<br>变成一连串动作？</h1>
+<p>“把橙色杯子放到右边的托盘上。”</p>
+<p>机器人得先找出杯子和托盘，再根据夹爪的位置决定往哪儿移动。假如杯子滑了一下，它还得根据新画面调整动作。</p></div>
+<svg viewBox="0 0 410 270" role="img" aria-label="机械臂伸向橙色杯子，虚线表示移动到右侧托盘的目标路径">
+<defs><pattern id="grid" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#bdcdce"/></pattern></defs>
+<rect width="410" height="270" rx="20" fill="url(#grid)"/>
+<path d="M15 216H394" stroke="#59737b" stroke-width="2"/>
+<path d="M66 196V138L140 55L213 105V128" stroke="#193f51" fill="none" stroke-width="34" stroke-linejoin="round"/>
+<path d="M66 187V138L140 55L213 105" stroke="#85c9b8" fill="none" stroke-width="20" stroke-linejoin="round"/>
+<g fill="#f6f6f1" stroke="#193f51" stroke-width="7"><circle cx="66" cy="138" r="16"/><circle cx="140" cy="55" r="16"/><path d="M191 159V130H235V159" fill="none"/></g>
+<path fill="#193f51" d="M30 216L40 187H92L102 216Z"/><path d="M191 168H235L231 215H195Z" fill="#e87840"/><path d="M233 177Q260 177 232 198" stroke="#e87840" stroke-width="6" fill="none"/>
+<path d="M290 202H386L378 215H298Z" fill="#18887c"/><path d="M255 153Q307 66 338 175" fill="none" stroke="#168578" stroke-dasharray="6 5" stroke-width="3"/><path d="M328 170L340 182L344 165" fill="#168578"/>
+<g font-size="14" text-anchor="middle" fill="#193f51"><text x="66" y="243">机械臂</text><text x="213" y="243">目标物体</text><text x="337" y="243">放置位置</text></g></svg></header>
+<main><section id="loop"><small>01　/　共用逻辑</small><h2>先看一次抓取是怎样完成的</h2>
+<p>具身模型要在环境中感知、决策或行动。这里聚焦机械臂操作，先看部署时的控制闭环。策略模型负责给出动作，底层控制器负责执行。</p>
+<div class="paper scroll" id="overview"></div>
+<div class="cols"><p><b>策略模型回答「下一步怎么做？」</b>视觉、语言、动作模型（VLA）把相机画面、指令和机器人自身状态联系起来。它可以一次预测多步动作，称为动作块。控制器可以先执行其中几步，再重新观察。</p>
+<p><b>世界模型回答「接下来会怎样？」</b>例如，夹爪合拢后，杯子会随手抬起还是留在桌上？预测可以用画面或内部特征表示。本文的世界动作模型（WAM）把未来视觉预测和动作学习放在一起。</p></div>
+<p class="hint">多模态描述模型能处理哪些信息，世界建模描述模型学习预测什么。两者可以同时成立。下文按训练目标分组，四例取自项目配方。</p></section>
+<section id="vla"><small>02　/　VISION–LANGUAGE–ACTION</small><h2>两种 VLA，机器人状态从哪里进入？</h2>
+<p>相机拍到杯子，关节传感器告诉模型手臂弯了多少。观察下图中的状态信息，看看它在何处与视觉和语言汇合。</p>
+<div id="modelsA"></div></section>
+<section id="wam"><small>03　/　WORLD ACTION MODEL</small><h2>训练时学预测画面，执行时也要生成视频吗？</h2>
+<p>示范录像里同时记录了机械臂怎么动、杯子怎么移动。训练时可以把后续画面当作学习目标。部署时还没有这些画面，模型是否需要自己推演，要看动作分支依赖哪些信息。</p>
+<div id="modelsB"></div></section>
+<section id="compare"><small>04　/　架构对照</small><h2>同一个抓杯任务，四种计算路径</h2>
+<div class="scroll"><table><thead><tr><th>模型与所选路径</th><th>动作怎么生成</th><th>未来视频监督</th><th>值得测量的训练开销</th></tr></thead><tbody>
+<tr><td>π0.5</td><td>动作专家读取图文和状态前缀</td><td>无</td><td>多视角编码、前缀与动作序列的注意力</td></tr>
+<tr><td>GR00T N1.7</td><td>动作头融合视觉语言特征与状态</td><td>无</td><td>视觉语言骨干与动作头各自的耗时和显存</td></tr>
+<tr><td>OpenWAM 双分支</td><td>视频与动作逐层交换信息</td><td>有</td><td>视频编码、联合注意力和跨卡通信</td></tr>
+<tr><td>FastWAM 首帧模式</td><td>动作分支读取当前帧特征</td><td>有</td><td>视频解码与训练期视频分支开销</td></tr></tbody></table></div>
+<p>例如，项目中的一份 OpenWAM 配方取 32 步动作，视频取第 0、4、8、…、32 帧，共 9 帧。第 0 帧是当前观测。若视频起点错开，模型可能把抓取动作和抓取前的画面配在一起。即使读取更快，训练目标也变了。</p>
+<p class="hint">表中列出待测项。判断瓶颈需要在同一配置下分别测量数据等待、前向、反向与通信，并检查它们是否重叠。<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/feat/embodied-training/hyper_parallel/models/openwam_alpha/recipes/libero.yaml">查看示例配方 ↗</a></p>
+<h3>读图时常遇到的三个词</h3>
+<details><summary>为什么训练图中有“加噪动作”？</summary><p>以流匹配为例，训练时把示范动作和随机噪声按不同程度混合，让模型学习沿哪一个方向改变这组数值。推理时从噪声出发，按学到的方向多次更新，得到可执行的动作序列。图里的时间步表示混合程度，和机械臂执行到第几步是两回事。</p></details>
+<details><summary>视频潜变量（latent）和 DiT 是什么？</summary><p>视频编码器把画面压缩成一组数值特征，称为潜变量。DiT 是用于扩散等生成过程的 Transformer。视频 DiT 可以在这些特征上工作。预测未来特征和把特征解码成肉眼可见的视频是两个步骤。</p></details>
+<details><summary>注意力掩码为什么会影响推理成本？</summary><p>掩码规定每个位置能读取哪些位置。若动作计算全程只依赖当前画面、指令、状态和动作自身，就能在推理时省去未来画面分支。若动作逐层读取未来视频特征，直接删除这条分支就会改变输入。</p></details>
+</section><footer class="hint">具身训练架构图解　·　2026.12　·　按所列实现简化，省略归一化、投影及部分时间条件。图中连线表示信息依赖。</footer></main>
+<script>
+const colors=[['#eaf1f7','#234f72'],['#e0f3ec','#10675b'],['#fff0df','#984b1c'],['#eeeafa','#584691']]
+function box(x,y,t,s,c=0,w=250){
+ const [bg,ink]=colors[c]
+ return `<rect x="${x}" y="${y}" width="${w}" height="76" rx="11" fill="${bg}" stroke="${ink}" stroke-opacity=".24"/>
+ <g text-anchor="middle" fill="${ink}"><text x="${x+w/2}" y="${y+32}" font-size="18" font-weight="650">${t}</text>
+ <text x="${x+w/2}" y="${y+56}" font-size="14">${s}</text></g>`
+}
+let id=0
+function arrow(d){return `<path d="${d}" stroke="#506f7b" stroke-width="2" fill="none" marker-end="url(#a${id})"/>`}
+function svg(title,h,draw){
+ id++
+ return `<svg viewBox="0 0 960 ${h}" role="img" aria-label="${title}"><defs><marker id="a${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#506f7b" d="M0 0L10 5L0 10Z"/></marker></defs>${draw()}</svg>`
+}
+document.querySelector('#overview').innerHTML=svg('观察、预测动作、执行、重新观察',158,()=>
+ box(4,5,'观察与目标','图像 · 指令 · 关节状态',0,208)+arrow('M212 43H251')+
+ box(254,5,'策略模型','结合目标和当前场景',1,202)+arrow('M456 43H497')+
+ box(500,5,'动作块','靠近 → 合拢 → 抬起',2,204)+arrow('M704 43H745')+
+ box(748,5,'控制器与机械臂','执行后环境发生变化',0,208)+arrow('M852 81V117H108V84')+
+ '<text x="480" y="146" text-anchor="middle" fill="#345467" font-size="16">相机和传感器重新观测，检查杯子是否被夹住</text>')
+const models=[
+ ['π0.5','Physical Intelligence · openpi 连续动作路径','Physical-Intelligence/openpi/blob/main/src/openpi/models/pi0.py',
+ 'π0.5 把关节位置等状态离散化，和指令一起编码。动作专家在预测动作变化方向时可以读取这些前缀信息。这里展示连续动作训练，省略预训练中的其他文字和离散动作任务。',
+ '图像、指令和状态先编码一次。动作专家反复读取缓存的上下文，逐步把噪声变成一段连续动作。例如相机看到同一个杯子，手臂起点变化后，移动方向也要跟着变。'],
+ ['GR00T N1.7','NVIDIA · 通用机器人策略','NVIDIA/Isaac-GR00T',
+ '视觉语言骨干负责理解画面与指令。机器人状态经过独立编码后进入动作头。不同机器人可以用各自的状态编码器和动作解码器，适配不同关节与夹爪。',
+ '动作头结合视觉语言特征和当前状态，迭代更新动作。最后通过对应机器人的动作解码器，把内部特征映射到这台机器人的控制维度。'],
+ ['OpenWAM','双分支配置 · joint_self_attn','OpenWAM-Official/OpenWAM',
+ '视频和动作各有一套 Transformer 参数。每层把两路信息放进联合注意力中，按掩码交换信息，再回到各自分支。训练同时检查未来画面的变化和手臂的运动。OpenWAM 也支持其他架构。',
+ '这里展示联合采样。未来视频和动作都从噪声开始更新，动作分支可以利用模型推演的视觉特征。控制器只需动作，预测的视频特征可以不解码成可播放的画面。'],
+ ['FastWAM','Fast-WAM · 首帧模式','yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/models/wan22/fastwam.py',
+ '训练时仍有视频预测损失。但动作分支读取视频信息时，掩码只允许它看当前帧。这样，未来画面参与训练，动作预测却不需要直接读取未来画面的特征。',
+ '首帧模式保留当前画面的编码和动作迭代，跳过未来视频生成。这里的首帧指本次决策窗口的当前帧。下一次决策会重新观察。另有 Optional IDM 变体可选择先推演视频。']
+]
+function graph(i,run){
+ const flow=run?'随机噪声 → 迭代更新':'示范动作加噪 · 时间步'
+ const act=run?['连续动作块','送给控制器执行',2]:['动作训练目标','预测动作变化方向',2]
+ const video=run?['未来视频特征','可选择解码成画面',3]:['视频训练目标','预测未来视觉变化',3]
+ const inputs=run?'当前帧 + 未来视频噪声':'当前帧 + 加噪未来帧'
+ let nodes,edges=['M260 72H352','M260 218H352','M605 218H697']
+ if(i<2){
+   nodes=[[i?'相机画面 + 指令':'图像 + 指令 + 状态',i?'杯子在哪，要放到哪':'状态离散化后并入提示'],
+   [i?'视觉语言骨干':'视觉语言前缀',i?'Cosmos-Reason2-2B':'PaliGemma 编码上下文',1],
+   [i?'机器人自身状态':'动作输入',i?'关节位置 · 夹爪开合':flow],
+   [i?'动作 DiT':'动作专家',i?'融合状态与图文信息':'读取前缀 · 流匹配',1],
+   [i?'状态编码器':'',i?'适配机器人形态':'',1],act]
+   if(i){nodes[2]=['动作输入',flow];nodes[4]=['状态编码器','关节和夹爪状态 → 特征',1];edges.push('M700 72H650V161H550V177')}
+   edges.push('M456 110V177')
+ }else if(i===3 && run){
+   nodes=[['当前画面','重新观测杯子的位置'],['首帧视觉特征','只计算当前帧',1],['动作输入',flow],['动作 DiT','读取首帧与任务条件',1],['省去的计算','无需生成未来视频',3],act]
+   edges.push('M480 110V177')
+ }else{
+   nodes=[[inputs,'视频先编码为潜变量'],['视频 DiT',i===2?'每层参与联合注意力':'保留首帧独立信息',1],['动作输入',flow],['动作 DiT',i===2?'每层参与联合注意力':'只读取首帧视觉信息',1],video,act]
+   edges.push('M605 72H697','M440 110V177')
+   if(i===2)edges.push('M466 180V113')
+ }
+ return svg(models[i][0]+(run?'推理':'训练')+'信息流',282,()=>{
+   const xy=[[10,34],[355,34],[10,180],[355,180],[700,34],[700,180]]
+   const label=i===2?'联合注意力':i===3?'首帧特征':i===1?'图文特征':'前缀信息'
+   return nodes.map((n,j)=>n[0]?box(...xy[j],...n):'').join('')+edges.map(arrow).join('')+
+   `<text x="490" y="151" fill="#426072" font-size="15">${label}</text>`+
+   (i>=2?'<text x="10" y="21" fill="#526878" font-size="14">共同条件包括任务指令，图中省略条件投影</text>':'')+
+   (i===0?'<text x="825" y="78" fill="#526878" font-size="16" text-anchor="middle">状态已进入上方前缀</text>':'')
+ })
+}
+models.forEach(([name,sub,url,train,infer],i)=>{
+ const card=document.createElement('article')
+ card.innerHTML=`<div class="row"><div><small>0${i+1}　/　${sub}</small><h3>${name}</h3></div>
+ <div class="tabs" role="group" aria-label="${name} 阶段"><button>训练</button><button>推理</button></div></div>
+ <div class="scroll"></div><p class="explain" aria-live="polite"></p><a href="https://github.com/${url}">官方实现 ↗</a>`
+ const buttons=card.querySelectorAll('button')
+ function show(run){
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===run)))
+  card.querySelector('.scroll').innerHTML=graph(i,run)
+  card.querySelector('.explain').textContent=run?infer:train
+ }
+ buttons.forEach((b,j)=>b.onclick=()=>show(j))
+ show(0)
+ document.querySelector(i<2?'#modelsA':'#modelsB').append(card)
+})
+</script></html>
