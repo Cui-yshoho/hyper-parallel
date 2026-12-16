@@ -2,6 +2,8 @@
 
 我们想知道，面对新的机器人模型，Agent 能否用更少的实验找到可信的训练加速方法。先定位实际瓶颈，再验证方法，最后检验经验能否迁移。
 
+**当前优先项**　[基线与验收协议](ACCEPTANCE.md) · 确认 GR00T 能学到可用策略后，按等价训练吞吐加速比计分。
+
 **出题与判题**　[RSI 题目参考库](rsi-tasks/README.md) · [GR00T 待标定草案](rsi-tasks/GR00T-DRAFT.md)
 
 **首个专题**　[B-02 数据处理专题](DATA_PIPELINE.md) · 从一条机器人轨迹到分布式训练，对照 LeRobot Reader、Official Reader 和 Hyper Reader。

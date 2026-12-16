@@ -4,6 +4,8 @@
 
 ## 当前进展
 
+以下是历史链路与短程对照记录。正式基线须按[基线与验收协议](ACCEPTANCE.md)补齐独立训练、收敛和闭环证据。
+
 GR00T N1.7 已接入现有 VLM Trainer。用单卡重放同一份 LIBERO batch 和 LeRobot 基线的 RNG，两个 AdamW 参数组、loss、梯度范数、采样的裁剪后梯度及参数更新量均已对齐。
 
 双卡 FSDP 完成了有效动作数不等和梯度累积的单步对照。从第 1 步 checkpoint 重启后，第 2 步与连续训练的数据位置、RNG、loss、梯度范数和采样的参数更新、AdamW 状态一致。第 2 步策略已导出并由 LeRobot 离线严格重载。在 Ascend 单卡和 OSMesa 软件渲染环境中完成了 LIBERO Spatial 任务 0 的一条 280 步闭环，成功数为 0/1。
