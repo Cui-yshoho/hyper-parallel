@@ -58,6 +58,7 @@
 | R04 | P1 | [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 原文与项目说明 · 实验排队、热更新和工作流复盘 | 启动和排队占主要预算时。推理收益不可外推到训练 |
 | R05 | P2 | [Ultrafast-Bench 项目发布](https://x.com/A_Suozhang98/status/2131437319861477815) | 线索 · 限制可修改区域与独立评测 | 获得可重放任务后重新评级 |
 | R06 | P2 | [Evolving Infra](https://arxiv.org/abs/2611.12304) | 原文 · 运行时自适应调度 | 引入在线服务场景时，单列于训练 RSI 之外 |
+| R07 | P1 | [OpenBMB ForgeTrain](https://github.com/OpenBMB/ForgeTrain) · [分阶段验收说明](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/README.md) · [训练入口](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/exports/train_engine_0.5B/src/training_engine_tensor/__main__.py) · [技术报告](https://arxiv.org/abs/2609.13645) | RQ2、RQ3 · v0.1.0 项目说明与代码静态核对。参考先对齐前反向和多步更新、再筛选算子、合入后回跑长训的流程。已公开 MiniCPM4 训练引擎，配套 Harness 仍标注待发布 | P3 复核或 Harness 发布时，检查局部提速但端到端退化的候选能否被拦截。H100 的 MFU 和误差阈值不沿用 |
 
 ## 持续更新流程
 
@@ -71,3 +72,4 @@
 |---|---|---|---|
 | 2026-12-15 | 建库，M01/M02、F01/F02/F03、R01/R02 为 P0 | 优先核对训练语义、现有工作及可信评测。保留 M03/M04 用于独立测试 | 2026-12-22 或 P1 结束，取较早者 |
 | 2026-12-15 | 新增 F08～F12，F08、F09、F12 列入 P0 | 支撑 B-02/D1～D5 的格式与官方实现对照。F10、F11 限于接口登记 | D1 结束复核格式，D5 结束复核读取后端 |
+| 2026-12-16 | 新增 R07 ForgeTrain，列入 P1 | 用于设计候选合入后的回归验证。尚未复现，具身任务仍按 B2 等价训练吞吐计分，执行原有精度与策略验收 | 2026-12-22 或 P1 结束时检查发布状态，P3 复核流程 |
