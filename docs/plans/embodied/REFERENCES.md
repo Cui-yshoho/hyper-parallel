@@ -44,6 +44,10 @@
 | F11 | P1 | [openpi 数据入口](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/data_loader.py) | 代码 · LeRobot 与 RLDS 路径 | E04 的评测端复核 |
 | F12 | P0 | [RLDS 规范](https://github.com/google-research/rlds) | 待读 · 对照 episode、step 及终止语义 | D1 字段映射完成后降为 P1 |
 
+## 题目级证据
+
+[RSI 题目参考库](rsi-tasks/README.md)按具体题目记录工作量、可改范围、评分实现和迁移边界，和这里的项目级资料同步复核。
+
 ## RSI 与实验评测
 
 | 编号 | 级别 | 一手资料 | 当前证据与用途 | 下一次调整触发点 |
