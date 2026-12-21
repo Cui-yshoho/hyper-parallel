@@ -28,6 +28,8 @@
 | M06 | P2 | [V-JEPA 2](https://github.com/facebookresearch/vjepa2) | 线索 · 表征预测的训练目标不同 | 纳入非生成式世界模型时 |
 | M07 | P0 | [π₁ 技术报告](https://www.pi.website/download/pi1.pdf#page=4) · [官方介绍](https://www.pi.website/blog/pi1) | 原文 · 图 3、§3.1–3.4、图 17。动作与视频联合训练、非对称注意力、生成与价值专家共享主干 K/V。RQ4 的依赖分析参考 | 设计分支调度前核对梯度路径，未复现并行性能 |
 | M08 | P0 | [Knowledge Insulating Vision-Language-Action Models](https://www.pi.website/download/pi05_KI.pdf) · [作者说明](https://www.pi.website/research/knowledge_insulation) | 原文 · π₁ 文献 [30]。离散动作监督主干，连续动作专家读取停止梯度的 K/V。RQ2 检查是否意外改变梯度路径 | 对照原模型逐项检查专家损失与主干损失的梯度，不能擅自为其他模型增删梯度隔离 |
+| M09 | P1 | [通义 Qwen-Robot Suite](https://qwen.ai/blog?id=qwen-robotsuite) · [RobotManip](https://github.com/QwenLM/Qwen-RobotManip) | 模型与数据表示参考。未确认完整训练实现 | 发布可训练版本后复核 |
+| M10 | P1 | [LeanWAM](https://arxiv.org/abs/2612.02077) | FastWAM 视频分支深度消融，属于算法改变 | 分析分支计算占比时核对 |
 
 ## 训练框架与系统
 
@@ -35,7 +37,7 @@
 |---|---|---|---|---|
 | F01 | P0 | [LeRobot 数据规范](https://github.com/huggingface/lerobot/blob/main/docs/source/lerobot-dataset-v3.mdx) · [数据入口](../../../hyper_parallel/data/embodied/dataset.py) | 代码 · 时间戳、视频读取和 episode 边界 | Reader 或解码后端变化立即复核 |
 | F02 | P0 | [HyperParallel 训练方案](hyper-embodied-training-plan.md) · [原始提交](https://github.com/Cui-yshoho/hyper-parallel/commit/8dc93d2a1135e72cb8dcd53a1950386ae74c95bc) | 分支代码 · 确定已有能力、训练入口与复跑范围 | Trainer、损失或配方改变时重建基线 |
-| F03 | P0 | [LoongForge-Embodied](https://arxiv.org/abs/2611.25460) | 原文摘要 · VLA/WAM 工程优化的相关工作，待核配置和可复现性 | P2 前核验是否能作为同任务对照 |
+| F03 | P0 | [LoongForge-Embodied](https://arxiv.org/abs/2611.25460) | [官方实现](https://github.com/baidu-baige/LoongForge/blob/master/README_zh.md) · 已核原生并行后端与冻结特征缓存，未复现性能 | P2 前核验是否能作为同任务对照 |
 | F04 | P1 | [MegaScale-Data](https://i2.cs.hku.hk/~cwu/papers/jtzhao-eurosys26.pdf) | 原文 · 混合并行数据分发与负载均衡 | 发现跨 rank 冗余或负载偏斜时 |
 | F05 | P1 | [LongVILA](https://arxiv.org/abs/2408.10188) | 原文 · 视觉编码与序列并行 | 视频长度或两阶段负载差异主导时 |
 | F06 | P1 | [LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) | 分支代码 · 闭环任务与仿真条件 | 训练语义变化或开始验证策略质量时 |
@@ -45,6 +47,8 @@
 | F10 | P1 | [FastWAM 仓内 Dataset](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/datasets/lerobot3/lerobot_dataset.py) | 代码 · 只登记接口 | E03 的评测端复核 |
 | F11 | P1 | [openpi 数据入口](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/data_loader.py) | 代码 · LeRobot 与 RLDS 路径 | E04 的评测端复核 |
 | F12 | P0 | [RLDS 规范](https://github.com/google-research/rlds) | 待读 · 对照 episode、step 及终止语义 | D1 字段映射完成后降为 P1 |
+| F13 | P1 | [逐际动力 FluxVLA](https://github.com/FluxVLA/FluxVLA) | 核对统一配置与模块接口，未复现实机部署 | 训练接口评审 |
+| F14 | P1 | [NVIDIA GR00T 2 技术报告 K.4](https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf#page=130) | 批次准备与设备等待口径不同，非本项目基线 | 视频数据路径分析 |
 
 ## 题目级证据
 
@@ -62,6 +66,13 @@
 | R06 | P2 | [Evolving Infra](https://arxiv.org/abs/2611.12304) | 原文 · 运行时自适应调度 | 引入在线服务场景时，单列于训练 RSI 之外 |
 | R07 | P1 | [OpenBMB ForgeTrain](https://github.com/OpenBMB/ForgeTrain) · [分阶段验收说明](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/README.md) · [训练入口](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/exports/train_engine_0.5B/src/training_engine_tensor/__main__.py) · [技术报告](https://arxiv.org/abs/2609.13645) | RQ2、RQ3 · v0.1.0 项目说明与代码静态核对。参考先对齐前反向和多步更新、再筛选算子、合入后回跑长训的流程。已公开 MiniCPM4 训练引擎，配套 Harness 仍标注待发布 | P3 复核或 Harness 发布时，检查局部提速但端到端退化的候选能否被拦截。H100 的 MFU 和误差阈值不沿用 |
 | R08 | P1 | [MineBrew 训练闭环](https://github.com/NVlabs/MineBrew/blob/724df45927c74d1f267b32d0d43f3f4ad60851c2/docs/concepts.md) · [示例配置](https://github.com/NVlabs/MineBrew/blob/724df45927c74d1f267b32d0d43f3f4ad60851c2/examples/skill2env/README.md) · [Skill2Env](https://github.com/NVlabs/Skill2Env/blob/a99ad513b438021ed384c60b0a6bdf650afe0a2a/README.md) | RQ2、RQ3 · 已核官方文档与配置，未复现。参考按任务分组记录尝试、轨迹与评分。Lite 的 1,508 题包含在全集 7,496 题内 | 设计轨迹记录与留出评测时复核。终端任务得分不代表具身训练吞吐 |
+| R09 | P0 | [LARK-AI-Lab Recurva](https://github.com/LARK-AI-Lab/Recurva) · [嵌套循环](https://github.com/LARK-AI-Lab/Recurva/blob/main/docs/source_en/guides/nested-layers.md) | 区分改写程序与改写优化方法，未复现 | 工作流版本对照设计时 |
+| R10 | P1 | [MiniMax M2.7](https://www.minimax.io/blog/minimax-m27) · [M4](https://www.minimax.io/blog/m4) | 官方研究说明。失败轨迹复盘、工作流改写与训练监控 | 评估工作流演进时 |
+| R11 | P1 | [OpenAI × Etched](https://openai.com/index/faster-inference-with-etched/) | Kimi-K3 Gated MLA 的估算性能上限，限目标推理算子 | 设备算子生成时 |
+| R12 | P1 | [Han Xiao 低成本实验配置](https://github.com/hanxiao/low-budget-high-performance) | 硬件选型与小规模初筛经验，不设统一显存占用率门槛 | 排查实验资源开销时 |
+| R13 | P2 | [Anthropic 研究工具使用范围公告](https://www.anthropic.com/news/expanding-safeguards-ai-research) | 工具可用性背景，非 RSI 效果证据 | 选定模型与版本时以最新条款核对 |
+| R14 | P2 | [SuJinYan123 原帖](https://x.com/SuJinYan123/status/2134317441354506363) | 未能读取正文，不据此作技术归因 | 取得原文后复核 |
+| R15 | P2 | 讨论摘录 · PyTorch is the language to say “what you want”, but not necessarily the production language. | 观点，原始出处未核实，不归因于特定作者或团队 | 仅供框架设计讨论 |
 
 ## 持续更新流程
 
@@ -80,3 +91,4 @@
 | 2026-12-18 | M07 π₁、M08 Knowledge Insulation 列为 P0 阅读资料 | 补齐联合生成的前向与反向依赖依据，先核对模型语义，暂缓新增模型复现。GR00T 候选题保持不变 | 2026-12-22 或分支调度验证前，取较早者 |
 | 2026-12-21 | 新增 R08 MineBrew 与 Skill2Env，列入 P1 | 用于区分任务采样、评分和模型更新。当前具身优化仍按原协议验收 | 2026-12-22 或轨迹格式确定前复核 |
 | 2026-12-21 | M05 从 P2 调至 P1 | 视频方向已有具体配方，优先做可行性核对。保留 GR00T 基线计划 | 视频候选题首次选型评审 |
+| 2026-12-21 | 增补 M09～10、F13～14、R09～15 | 形成具身框架与 RSI 技术对照，区分实验、观点和工具政策 | 六周实验设计评审前 |
