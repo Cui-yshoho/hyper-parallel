@@ -1,6 +1,6 @@
 # VeOmni + Hyper MegaMoE 实验报告
 
-2026 年 12 月 21 日，在单机 16 个 Ascend A3 rank 上使用 Hyper FSDP 和 EP=4 训练 Qwen3.5-35B-A3B。原生 MoE 平均每步 4.0274 秒，MegaMoE 使用 VeOmni 默认的 Push 128 时为 **3.5992 秒，步时降低 10.63%**。
+在单机 16 个 Ascend A3 rank 上使用 Hyper FSDP 和 EP=4 训练 Qwen3.5-35B-A3B。原生 MoE 平均每步 4.0274 秒，MegaMoE 使用 VeOmni 默认的 Push 128 时为 **3.5992 秒，步时降低 10.63%**。
 
 另行进行的 200 步整模确定性对照中，16 个 rank 共 3,200 对记录的 Loss 和 Grad Norm 逐项相等，最大绝对差均为 0。
 
