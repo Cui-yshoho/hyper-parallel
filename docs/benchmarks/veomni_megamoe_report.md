@@ -22,7 +22,7 @@ model:
     moe_implementation: fused_hyper_megamoe
 ```
 
-VeOmni 的 NPU 默认后端仍为 `fused_npu`。选择 `fused_hyper_megamoe` 后，[适配代码 dfac1ab7](https://github.com/Cui-yshoho/VeOmni/blob/dfac1ab75778aeac91ad07ac7758dba14905e288/veomni/ops/kernels/moe_experts/standard/hyper_megamoe.py) 显式使用 Push，dispatch 和 combine 分块均为 128 行。复现默认配置时保持 `VEOMNI_MEGAMOE_SPLIT` 未设置。要调整分块，在所有 rank 上将该变量设为相同的 128 正整数倍，例如 `VEOMNI_MEGAMOE_SPLIT=256`。通信模式仍为 Push。
+VeOmni 的 NPU 默认后端仍为 `fused_npu`。选择 `fused_hyper_megamoe` 后，[适配代码 dfac1ab7](https://github.com/Cui-yshoho/VeOmni/blob/dfac1ab75778aeac91ad07ac7758dba14905e288/veomni/ops/kernels/moe_experts/standard/hyper_megamoe.py) 显式使用 Push，dispatch 和 combine 分块均为 128 行。复现默认配置时保持 `VEOMNI_MEGAMOE_SPLIT` 未设置。
 
 ## 2. 性能和显存
 
@@ -30,19 +30,8 @@ VeOmni 的 NPU 默认后端仍为 `fused_npu`。选择 `fused_hyper_megamoe` 后
 | --- | ---: | ---: | ---: | ---: |
 | 原生 MoE | 4.0274 | 4.0261 | 基线 | 38.77 / 44.04 |
 | MegaMoE，VeOmni 默认 Push 128 | 3.5992 | 3.5933 | -10.63% | 38.83 / 44.05 |
-| MegaMoE，PyPI 0.5.0 默认 Pull 4096 | 4.1951 | 4.1876 | +4.17% | 39.10 / 43.99 |
 
-每组运行 20 步，关闭 profiling。每步取 16 个 rank 中的最大耗时，统计第 11–20 步。显存取所有步骤和 rank 的峰值。新默认配置直接使用 VeOmni 适配代码，10 个计时步都快于对应的原生步骤。每个配置只跑了一轮，结果仅覆盖本次硬件、并行策略和数据分布。
-
-### 分块对照
-
-| 调度配置 | 平均秒/步 | 相对原生步时 |
-| --- | ---: | ---: |
-| Pull 256 | 4.0818 | +1.35% |
-| Push 256 | 4.0102 | -0.43% |
-| Push 128，临时脚本 | 3.5943 | -10.75% |
-
-分块均为 256 行时，Push 较 Pull 每步少用约 72 毫秒。保持 Push，将分块从 256 行降至 128 行后，每步再减少约 416 毫秒。新默认配置与临时 Push 128 对照的平均步时相差 0.14%。上述结果反映端到端步时变化，不能单独量化各通信或计算内核的贡献。
+每组运行 20 步，关闭 profiling。每步取 16 个 rank 中的最大耗时，统计第 11–20 步。显存取所有步骤和 rank 的峰值。Push 128 在 10 个计时步中均快于原生 MoE。每个配置只跑了一轮，结果仅覆盖本次硬件、并行策略和数据分布。
 
 性能测试使用 320 条不同的 8,192 token 序列，来自 640 条 LLaVA 中英图文记录、10 条循环使用的 LLaVA-Video 和 3,258 段去重 Tulu-3 SFT 对话。每条序列含两张图片和 20 帧视频，多段对话共用上下文。各组逐步逐 rank 的 token ID 哈希、长度和学习率一致，首步 40 层的专家路由计数逐项一致。
 
@@ -76,7 +65,7 @@ VeOmni 的 NPU 默认后端仍为 `fused_npu`。选择 `fused_hyper_megamoe` 后
 | 项目 | 设置 |
 | --- | --- |
 | 训练环境 | Python 3.12，Torch 2.10.0，torch-npu 2.10.0.post7，CANN 9.2.0，Transformers 5.24.1，HyperMulticore 0.5.0 |
-| 代码版本 | HyperParallel `f5700466`，VeOmni 基于 `85623c83`。性能基线和 Pull 4096 使用 `79b221de`，分块对照使用 `2f32329d`，新默认复测使用 `abc6b3d8`，最终提交 `dfac1ab7` 仅补充测试跳过条件 |
+| 代码版本 | HyperParallel `f5700466`，VeOmni 基于 `85623c83`。原生基线使用 `79b221de`，Push 128 使用 `abc6b3d8`，最终提交 `dfac1ab7` 仅补充测试跳过条件 |
 | 并行与分片 | Hyper FSDP，SP=1，EP=4，普通参数分片数 16，专家分片数 4，`expert_fsdp_shard_dim=1` |
 | 通信 | 前后向预取深度均为 1，`comm_fusion=false`，`comm_fusion_vit=true` |
 | 批量与精度 | 全局批量 16，微批量 1，梯度累加 1，BF16 参数，FP32 归约，非重入完全重算 |
