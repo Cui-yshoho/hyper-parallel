@@ -1,12 +1,49 @@
 # VeOmni + Hyper MegaMoE 实验报告
 
-在单机 16 个 Ascend A3 rank 上使用 Hyper FSDP 和 EP=4 训练 Qwen3.5-35B-A3B。原生 MoE 平均每步 4.0274 秒，MegaMoE 使用 VeOmni 默认的 Push 128 时为 **3.5992 秒，步时降低 10.63%**。
+## 1. 核心结论
 
-另行进行的 200 步整模确定性对照中，16 个 rank 共 3,200 对记录的 Loss 和 Grad Norm 逐项相等，最大绝对差均为 0。
+- **性能**　在 Hyper FSDP 下训练 Qwen3.5-35B-A3B，使用 MegaMoE 后，平均步时从 4.0274 秒降至 3.5992 秒，**缩短 10.63%**。
+- **精度**　在 200 步整模确定性训练中，MegaMoE 与原生 MoE 的 **Loss 和 Grad Norm 每一步都相同**。
 
-## 1. 安装和启用
+## 2. 实验环境与配置
 
-在已有的 VeOmni Ascend 环境中激活 CANN，安装 [PyPI 上的 HyperMulticore 0.5.0](https://pypi.org/project/hyper-multicore/0.5.0/)，在启动训练前加载算子环境。
+| 项目 | 设置 |
+| --- | --- |
+| 硬件与模型 | 单机 16 卡 Ascend A3，Qwen3.5-35B-A3B |
+| 软件环境 | Python 3.12，PyTorch 2.10.0，torch-npu 2.10.0.post7，CANN 9.2.0，Transformers 5.24.1，HyperMulticore 0.5.0 |
+| 并行策略 | Hyper FSDP，EP=4，SP=1，普通参数分片数 16，专家参数分片数 4，`expert_fsdp_shard_dim=1` |
+| 通信 | 前后向预取深度均为 1，`comm_fusion=false`，`comm_fusion_vit=true` |
+| 训练配置 | 序列长度 8,192，全局批量 16，微批量 1，BF16 参数，FP32 归约，非重入完全重算 |
+| 优化器 | AdamW，学习率从 1e-5 按余弦调度降至 1e-7，最大梯度范数 1.0 |
+
+精度测试额外开启确定性训练，设置 `train.enable_full_determinism=true`、`train.seed=42`，并在启动前配置以下环境变量。
+
+```bash
+export HCCL_DETERMINISTIC=strict
+export NPU_DETERMINISTIC=1
+export PYTHONHASHSEED=42
+```
+
+两组从相同的预训练权重开始，按相同顺序读取数据。训练样本由 LLaVA 图文、LLaVA-Video 视频和 Tulu-3 SFT 对话拼接而成，每条包含两张图片和 20 帧视频。性能测试使用 320 条序列，精度测试使用 3,200 条序列，部分图像和视频重复使用。
+
+## 3. 训练性能与显存
+
+| 实现 | 平均步时（秒） | 中位步时（秒） | 峰值已分配显存（GiB） | 峰值预留显存（GiB） |
+| --- | ---: | ---: | ---: | ---: |
+| 原生 MoE | 4.0274 | 4.0261 | 38.77 | 44.04 |
+| MegaMoE | **3.5992** | **3.5933** | 38.83 | 44.05 |
+
+每组训练 20 步，前 10 步用于预热。第 11–20 步以每步最慢的 rank 为准，计算平均步时和中位步时。显存取所有 rank 在整个训练过程中的峰值。
+
+## 4. 整模训练精度
+
+原生 MoE 与 MegaMoE 的 Loss 和 Grad Norm 曲线在 200 步内完全重合。下方的差值曲线显示，两个指标的最大绝对差均为 **0**。
+
+![原生 MoE 与 MegaMoE 的 200 步 Loss 和 Grad Norm 曲线及逐步差值](assets/megamoe_hyper_fsdp_precision.png)
+
+## 5. 如何启用 MegaMoE
+
+在已集成 [VeOmni PR #1545](https://github.com/ByteDance-Seed/VeOmni/pull/1545) 的 Ascend 环境中，激活 CANN 并从 [PyPI](https://pypi.org/project/hyper-multicore/0.5.0/) 安装 HyperMulticore。
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -14,7 +51,7 @@ python -m pip install hyper-multicore==0.5.0
 source "$(command -v hyper_multicore_set_env.bash)"
 ```
 
-使用包含 [VeOmni PR #1545](https://github.com/ByteDance-Seed/VeOmni/pull/1545) 的代码，在训练 YAML 中选择 MegaMoE。适配要求 EP > 1，专家使用 BF16 SwiGLU、合并的 gate/up 权重且不启用激活截断。
+在启用专家并行（EP > 1）的训练配置中，将原生 MoE 的 `fused_npu` 改为 `fused_hyper_megamoe`。
 
 ```yaml
 model:
@@ -22,53 +59,7 @@ model:
     moe_implementation: fused_hyper_megamoe
 ```
 
-VeOmni 的 NPU 默认后端仍为 `fused_npu`。选择 `fused_hyper_megamoe` 后，[适配代码 dfac1ab7](https://github.com/Cui-yshoho/VeOmni/blob/dfac1ab75778aeac91ad07ac7758dba14905e288/veomni/ops/kernels/moe_experts/standard/hyper_megamoe.py) 显式使用 Push，dispatch 和 combine 分块均为 128 行。复现默认配置时保持 `VEOMNI_MEGAMOE_SPLIT` 未设置。
+## 附录　实验数据
 
-## 2. 性能和显存
-
-| Hyper FSDP 方案 | 平均秒/步 | 中位秒/步 | 相对原生步时 | 峰值 allocated / reserved（GiB） |
-| --- | ---: | ---: | ---: | ---: |
-| 原生 MoE | 4.0274 | 4.0261 | 基线 | 38.77 / 44.04 |
-| MegaMoE，VeOmni 默认 Push 128 | 3.5992 | 3.5933 | -10.63% | 38.83 / 44.05 |
-
-每组运行 20 步，关闭 profiling。每步取 16 个 rank 中的最大耗时，统计第 11–20 步。显存取所有步骤和 rank 的峰值。Push 128 在 10 个计时步中均快于原生 MoE。每个配置只跑了一轮，结果仅覆盖本次硬件、并行策略和数据分布。
-
-性能测试使用 320 条不同的 8,192 token 序列，来自 640 条 LLaVA 中英图文记录、10 条循环使用的 LLaVA-Video 和 3,258 段去重 Tulu-3 SFT 对话。每条序列含两张图片和 20 帧视频，多段对话共用上下文。各组逐步逐 rank 的 token ID 哈希、长度和学习率一致，首步 40 层的专家路由计数逐项一致。
-
-[下载 20 步耗时 CSV](assets/csv/megamoe_hyper_fsdp_step_time.csv)
-
-## 3. 整模训练精度
-
-在提交 `dfac1ab7` 上，原生 MoE 和 MegaMoE Push 128 分别从同一份预训练权重开始，各训练 200 步。随机种子为 42，启用 `enable_full_determinism`、`HCCL_DETERMINISTIC=strict` 和 `NPU_DETERMINISTIC=1`。两份解析配置仅 MoE 实现和输出目录不同。
-
-精度测试独立构造了 3,200 条不同的 8,192 token 序列，使用 31,923 段去重 Tulu-3 SFT 对话、1,800 条 LLaVA 中英图文记录和 10 条 LLaVA-Video。图文与视频素材复用。每组训练一遍，共处理 26,214,400 个输入 token。
-
-| 指标 | 原生 MoE | MegaMoE Push 128 |
-| --- | ---: | ---: |
-| Loss 全程均值 | 0.63074785 | 0.63074785 |
-| Loss 最后 20 步均值 | 0.60666934 | 0.60666934 |
-| Loss 第 200 步 | 0.61769433 | 0.61769433 |
-| Grad Norm 全程均值 | 0.62330716 | 0.62330716 |
-| Grad Norm 最后 20 步均值 | 0.55706687 | 0.55706687 |
-| Grad Norm 第 200 步 | 0.53634757 | 0.53634757 |
-
-训练器按有效监督 token 数加权每个 rank 的 Loss，表中各步指标取 16 个 rank 的均值。逐 rank 对比原始记录，3,200 对完整微批次哈希、token ID 哈希、序列长度和学习率均匹配。完整哈希包含标签、图像和视频张量。Loss 与 Grad Norm 均为有限值，在汇总和四舍五入前已逐项相等。
-
-![200 步 Loss 和 Grad Norm 曲线重合，右侧为逐步差值](assets/megamoe_hyper_fsdp_precision.png)
-
-[下载 200 步精度 CSV](assets/csv/megamoe_hyper_fsdp_precision.csv)
-
-这次整模验证覆盖 200 步记录的两个指标，未逐元素对比全部参数、梯度或优化器状态。另行进行的 EP=2 算子测试与 FP32 参考对比，输出、输入梯度、路由权重梯度和两组专家权重梯度的相对 L2 误差均小于 3%，空专家权重梯度为零。
-
-## 4. 复现配置
-
-| 项目 | 设置 |
-| --- | --- |
-| 训练环境 | Python 3.12，Torch 2.10.0，torch-npu 2.10.0.post7，CANN 9.2.0，Transformers 5.24.1，HyperMulticore 0.5.0 |
-| 代码版本 | HyperParallel `f5700466`，VeOmni 基于 `85623c83`。原生基线使用 `79b221de`，Push 128 使用 `abc6b3d8`，最终提交 `dfac1ab7` 仅补充测试跳过条件 |
-| 并行与分片 | Hyper FSDP，SP=1，EP=4，普通参数分片数 16，专家分片数 4，`expert_fsdp_shard_dim=1` |
-| 通信 | 前后向预取深度均为 1，`comm_fusion=false`，`comm_fusion_vit=true` |
-| 批量与精度 | 全局批量 16，微批量 1，梯度累加 1，BF16 参数，FP32 归约，非重入完全重算 |
-| 优化器 | AdamW，学习率从 1e-5 按余弦调度降至 1e-7，最大梯度范数 1.0 |
-
-[VeOmni 算子使用说明](https://github.com/Cui-yshoho/VeOmni/blob/dfac1ab75778aeac91ad07ac7758dba14905e288/docs/usage/ops.md#hyper-megamoe)
+- [20 步训练耗时（CSV）](assets/csv/megamoe_hyper_fsdp_step_time.csv)
+- [200 步 Loss、Grad Norm 及逐步差值（CSV）](assets/csv/megamoe_hyper_fsdp_precision.csv)
