@@ -58,9 +58,10 @@
 | R02 | P0 | [ResearchBoost-Agent 与 RSI-Infra Bench](https://github.com/DAGroup-PKU/ResearchBoost-Agent) | 项目说明 · 冻结判题器与错误注入 | 判题器设计或基准任务更新时 |
 | R03 | P1 | [AutoResearch](https://github.com/karpathy/autoresearch) | 项目说明 · 最小实验循环 | P4 做简化对照时 |
 | R04 | P1 | [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 原文与项目说明 · 实验排队、热更新和工作流复盘 | 启动和排队占主要预算时。推理收益不可外推到训练 |
-|| R05 | P0 | [Ultrafast-Bench](https://github.com/ultrafast-bench/ultrafast-bench) · [T06 固定版本与判题分析](rsi-tasks/T06-ULTRAFAST.md) · [原发布帖](https://x.com/A_Suozhang98/status/2131437319861477815) | 已核源码，未复现 · RQ2 修改范围、独立计时与隐藏评测 | E02 负例标定前复核，不引用推理提速作为训练目标 |
+| R05 | P0 | [Ultrafast-Bench](https://github.com/ultrafast-bench/ultrafast-bench) · [T06 固定版本与判题分析](rsi-tasks/T06-ULTRAFAST.md) · [原发布帖](https://x.com/A_Suozhang98/status/2131437319861477815) | 已核源码，未复现 · RQ2 修改范围、独立计时与隐藏评测 | E02 负例标定前复核，不引用推理提速作为训练目标 |
 | R06 | P2 | [Evolving Infra](https://arxiv.org/abs/2611.12304) | 原文 · 运行时自适应调度 | 引入在线服务场景时，单列于训练 RSI 之外 |
 | R07 | P1 | [OpenBMB ForgeTrain](https://github.com/OpenBMB/ForgeTrain) · [分阶段验收说明](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/README.md) · [训练入口](https://github.com/OpenBMB/ForgeTrain/blob/e3aa406ac565ae45832666ffcf90fcf75969f8bb/exports/train_engine_0.5B/src/training_engine_tensor/__main__.py) · [技术报告](https://arxiv.org/abs/2609.13645) | RQ2、RQ3 · v0.1.0 项目说明与代码静态核对。参考先对齐前反向和多步更新、再筛选算子、合入后回跑长训的流程。已公开 MiniCPM4 训练引擎，配套 Harness 仍标注待发布 | P3 复核或 Harness 发布时，检查局部提速但端到端退化的候选能否被拦截。H100 的 MFU 和误差阈值不沿用 |
+| R08 | P1 | [MineBrew 训练闭环](https://github.com/NVlabs/MineBrew/blob/724df45927c74d1f267b32d0d43f3f4ad60851c2/docs/concepts.md) · [示例配置](https://github.com/NVlabs/MineBrew/blob/724df45927c74d1f267b32d0d43f3f4ad60851c2/examples/skill2env/README.md) · [Skill2Env](https://github.com/NVlabs/Skill2Env/blob/a99ad513b438021ed384c60b0a6bdf650afe0a2a/README.md) | RQ2、RQ3 · 已核官方文档与配置，未复现。参考按任务分组记录尝试、轨迹与评分。Lite 的 1,508 题包含在全集 7,496 题内 | 设计轨迹记录与留出评测时复核。终端任务得分不代表具身训练吞吐 |
 
 ## 持续更新流程
 
@@ -77,3 +78,4 @@
 | 2026-12-16 | 新增 R07 ForgeTrain，列入 P1 | 用于设计候选合入后的回归验证。尚未复现，具身任务仍按 B2 等价训练吞吐计分，执行原有精度与策略验收 | 2026-12-22 或 P1 结束时检查发布状态，P3 复核流程 |
 | 2026-12-18 | R05 由 P2 升至 P0，新增 T06 | 已取得公开题面和评分源码，优先核对受保护文件与独立验收，暂缓推理榜单复测 | 2026-12-22 或 E02 标定前，取较早者 |
 | 2026-12-18 | M07 π₁、M08 Knowledge Insulation 列为 P0 阅读资料 | 补齐联合生成的前向与反向依赖依据，先核对模型语义，暂缓新增模型复现。GR00T 候选题保持不变 | 2026-12-22 或分支调度验证前，取较早者 |
+| 2026-12-21 | 新增 R08 MineBrew 与 Skill2Env，列入 P1 | 用于区分任务采样、评分和模型更新。当前具身优化仍按原协议验收 | 2026-12-22 或轨迹格式确定前复核 |
