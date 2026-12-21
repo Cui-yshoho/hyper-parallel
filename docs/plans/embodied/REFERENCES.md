@@ -60,7 +60,7 @@
 |---|---|---|---|---|
 | R01 | P0 | [HyperInfraRSI](https://arxiv.org/abs/2612.05885) · [控制器快照](https://github.com/mindspore-ai/hyper-parallel/tree/654449c7e/.agent/skills/mfu-riser) | 原文与上游代码 · 证据、计时和经验更新，独立于本分支 | P3 前核对可复用检查和适配成本 |
 | R02 | P0 | [ResearchBoost-Agent 与 RSI-Infra Bench](https://github.com/DAGroup-PKU/ResearchBoost-Agent) | 项目说明 · 冻结判题器与错误注入 | 判题器设计或基准任务更新时 |
-| R03 | P1 | [AutoResearch](https://github.com/karpathy/autoresearch) | 项目说明 · 最小实验循环 | P4 做简化对照时 |
+| R03 | P0 | [AutoResearch](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/README.md) · [试验规则](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md) · [数据与评测](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/prepare.py) · [可编辑实现](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/train.py) | 已核源码，未复现。借鉴单智能体保留与回滚，固定训练工作量后比较吞吐 | 第 2 周验证试验循环，第 4～5 周作为单智能体对照 |
 | R04 | P1 | [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 原文与项目说明 · 实验排队、热更新和工作流复盘 | 启动和排队占主要预算时。推理收益不可外推到训练 |
 | R05 | P0 | [Ultrafast-Bench](https://github.com/ultrafast-bench/ultrafast-bench) · [T06 固定版本与判题分析](rsi-tasks/T06-ULTRAFAST.md) · [原发布帖](https://x.com/A_Suozhang98/status/2131437319861477815) | 已核源码，未复现 · RQ2 修改范围、独立计时与隐藏评测 | E02 负例标定前复核，不引用推理提速作为训练目标 |
 | R06 | P2 | [Evolving Infra](https://arxiv.org/abs/2611.12304) | 原文 · 运行时自适应调度 | 引入在线服务场景时，单列于训练 RSI 之外 |
@@ -92,3 +92,4 @@
 | 2026-12-21 | 新增 R08 MineBrew 与 Skill2Env，列入 P1 | 用于区分任务采样、评分和模型更新。当前具身优化仍按原协议验收 | 2026-12-22 或轨迹格式确定前复核 |
 | 2026-12-21 | M05 从 P2 调至 P1 | 视频方向已有具体配方，优先做可行性核对。保留 GR00T 基线计划 | 视频候选题首次选型评审 |
 | 2026-12-21 | 增补 M09～10、F13～14、R09～15 | 形成具身框架与 RSI 技术对照，区分实验、观点和工具政策 | 六周实验设计评审前 |
+| 2026-12-21 | R03 从 P1 调至 P0 | 增加可独立运行的单智能体对照设计，区分单轮训练时间与总搜索预算 | 第 2 周联调前 |
