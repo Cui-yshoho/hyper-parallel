@@ -3,7 +3,7 @@
 ## 1. 核心结论
 
 - **性能**　在 Hyper FSDP 下训练 Qwen3.5-35B-A3B，使用 MegaMoE 后，平均步时从 4.0274 秒降至 3.5992 秒，**缩短 10.63%**。
-- **精度**　200 步整模确定性训练中，MegaMoE 与原生 MoE 的 Loss 和 Grad Norm 逐步对齐，**最大绝对差均为 0**。
+- **精度**　200 步整模确定性训练中，MegaMoE 与原生 MoE 的 Loss 和 Grad Norm 逐步对齐。
 
 ## 2. 启用方式
 
@@ -55,7 +55,7 @@ export PYTHONHASHSEED=42
 
 ## 5. 精度
 
-原生 MoE 与 MegaMoE 的 Loss 和 Grad Norm 曲线在 200 步内完全重合。下方的差值曲线显示，两个指标的最大绝对差均为 **0**。
+下图展示两组训练的 Loss、Grad Norm 及逐步差值。
 
 ![原生 MoE 与 MegaMoE 的 200 步 Loss 和 Grad Norm 曲线及逐步差值](assets/megamoe_hyper_fsdp_precision.png)
 
