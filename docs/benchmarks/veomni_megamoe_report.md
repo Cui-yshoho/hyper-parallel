@@ -5,7 +5,25 @@
 - **性能**　在 Hyper FSDP 下训练 Qwen3.5-35B-A3B，使用 MegaMoE 后，平均步时从 4.0274 秒降至 3.5992 秒，**缩短 10.63%**。
 - **精度**　在 200 步整模确定性训练中，MegaMoE 与原生 MoE 的 **Loss 和 Grad Norm 每一步都相同**。
 
-## 2. 实验环境与配置
+## 2. 启用方式
+
+在已集成 [VeOmni PR #1545](https://github.com/ByteDance-Seed/VeOmni/pull/1545) 的 Ascend 环境中，激活 CANN 并从 [PyPI](https://pypi.org/project/hyper-multicore/0.5.0/) 安装 HyperMulticore。
+
+```bash
+source /path/to/cann/set_env.sh
+python -m pip install hyper-multicore==0.5.0
+source "$(command -v hyper_multicore_set_env.bash)"
+```
+
+在启用专家并行（EP > 1）的训练配置中，将原生 MoE 的 `fused_npu` 改为 `fused_hyper_megamoe`。
+
+```yaml
+model:
+  ops_implementation:
+    moe_implementation: fused_hyper_megamoe
+```
+
+## 3. 实验配置
 
 | 项目 | 设置 |
 | --- | --- |
@@ -26,7 +44,7 @@ export PYTHONHASHSEED=42
 
 两组从相同的预训练权重开始，按相同顺序读取数据。训练样本由 LLaVA 图文、LLaVA-Video 视频和 Tulu-3 SFT 对话拼接而成，每条包含两张图片和 20 帧视频。性能测试使用 320 条序列，精度测试使用 3,200 条序列，部分图像和视频重复使用。
 
-## 3. 训练性能与显存
+## 4. 性能
 
 | 实现 | 平均步时（秒） | 中位步时（秒） | 峰值已分配显存（GiB） | 峰值预留显存（GiB） |
 | --- | ---: | ---: | ---: | ---: |
@@ -35,31 +53,13 @@ export PYTHONHASHSEED=42
 
 每组训练 20 步，前 10 步用于预热。第 11–20 步以每步最慢的 rank 为准，计算平均步时和中位步时。显存取所有 rank 在整个训练过程中的峰值。
 
-## 4. 整模训练精度
+## 5. 精度
 
 原生 MoE 与 MegaMoE 的 Loss 和 Grad Norm 曲线在 200 步内完全重合。下方的差值曲线显示，两个指标的最大绝对差均为 **0**。
 
 ![原生 MoE 与 MegaMoE 的 200 步 Loss 和 Grad Norm 曲线及逐步差值](assets/megamoe_hyper_fsdp_precision.png)
 
-## 5. 如何启用 MegaMoE
-
-在已集成 [VeOmni PR #1545](https://github.com/ByteDance-Seed/VeOmni/pull/1545) 的 Ascend 环境中，激活 CANN 并从 [PyPI](https://pypi.org/project/hyper-multicore/0.5.0/) 安装 HyperMulticore。
-
-```bash
-source /path/to/cann/set_env.sh
-python -m pip install hyper-multicore==0.5.0
-source "$(command -v hyper_multicore_set_env.bash)"
-```
-
-在启用专家并行（EP > 1）的训练配置中，将原生 MoE 的 `fused_npu` 改为 `fused_hyper_megamoe`。
-
-```yaml
-model:
-  ops_implementation:
-    moe_implementation: fused_hyper_megamoe
-```
-
-## 附录　实验数据
+## 附录
 
 - [20 步训练耗时（CSV）](assets/csv/megamoe_hyper_fsdp_step_time.csv)
 - [200 步 Loss、Grad Norm 及逐步差值（CSV）](assets/csv/megamoe_hyper_fsdp_precision.csv)
