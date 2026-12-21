@@ -24,7 +24,7 @@
 | M02 | P0 | [GR00T N1.7](https://github.com/NVIDIA/Isaac-GR00T) · [本地配方记录](groot-n17-recipe.md) | 分支代码 · E02 核对动作 mask 与归约分母 | 负例覆盖通过后降级 |
 | M03 | P1 | [FastWAM](https://github.com/yuantianyuan01/FastWAM) · [论文](https://arxiv.org/abs/2603.16666) | 分支代码 · E03 关注视频监督与动作预测 | P6 由评测端核查，不向开发端输入留出优化方案 |
 | M04 | P1 | [π0.5](https://arxiv.org/abs/2504.16054) · [openpi](https://github.com/Physical-Intelligence/openpi) | 分支代码 · E04 关注动作块与随机时间步 | P6 核对版本，隔离优化经验 |
-| M05 | P2 | [Cosmos](https://github.com/nvidia-cosmos) | 线索 · 世界模型训练的外部对照 | 需要分离视频训练与动作训练开销时 |
+| M05 | P1 | [Cosmos Bridge 动作条件训练](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md) · [Cosmos 3 配方](https://github.com/NVIDIA/Cosmos/blob/main/COOKBOOK.md) | 已核公开指南，未在昇腾复现。供[视频候选题](DESIGN.md)核对动作时间对齐与训练入口 | 首轮复现时核对权重版本、训练步时与视频质量 |
 | M06 | P2 | [V-JEPA 2](https://github.com/facebookresearch/vjepa2) | 线索 · 表征预测的训练目标不同 | 纳入非生成式世界模型时 |
 | M07 | P0 | [π₁ 技术报告](https://www.pi.website/download/pi1.pdf#page=4) · [官方介绍](https://www.pi.website/blog/pi1) | 原文 · 图 3、§3.1–3.4、图 17。动作与视频联合训练、非对称注意力、生成与价值专家共享主干 K/V。RQ4 的依赖分析参考 | 设计分支调度前核对梯度路径，未复现并行性能 |
 | M08 | P0 | [Knowledge Insulating Vision-Language-Action Models](https://www.pi.website/download/pi05_KI.pdf) · [作者说明](https://www.pi.website/research/knowledge_insulation) | 原文 · π₁ 文献 [30]。离散动作监督主干，连续动作专家读取停止梯度的 K/V。RQ2 检查是否意外改变梯度路径 | 对照原模型逐项检查专家损失与主干损失的梯度，不能擅自为其他模型增删梯度隔离 |
@@ -79,3 +79,4 @@
 | 2026-12-18 | R05 由 P2 升至 P0，新增 T06 | 已取得公开题面和评分源码，优先核对受保护文件与独立验收，暂缓推理榜单复测 | 2026-12-22 或 E02 标定前，取较早者 |
 | 2026-12-18 | M07 π₁、M08 Knowledge Insulation 列为 P0 阅读资料 | 补齐联合生成的前向与反向依赖依据，先核对模型语义，暂缓新增模型复现。GR00T 候选题保持不变 | 2026-12-22 或分支调度验证前，取较早者 |
 | 2026-12-21 | 新增 R08 MineBrew 与 Skill2Env，列入 P1 | 用于区分任务采样、评分和模型更新。当前具身优化仍按原协议验收 | 2026-12-22 或轨迹格式确定前复核 |
+| 2026-12-21 | M05 从 P2 调至 P1 | 视频方向已有具体配方，优先做可行性核对。保留 GR00T 基线计划 | 视频候选题首次选型评审 |
