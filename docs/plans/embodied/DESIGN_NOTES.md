@@ -222,9 +222,19 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 **Cosmos-Predict2.5** 的 [Bridge 训练任务](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md)用首帧和 12 步已知动作预测后续画面。每步动作对应相邻两帧之间的变化。训练时只计算视频去噪损失。
 
-**Cosmos 3** 在同一网络中支持[三种配置](https://arxiv.org/html/2606.02800v4#S2.SS2)。前向动力学用动作预测视频，逆动力学从视频推断动作，策略模式联合生成视频和动作。这里的 WM 对应前向动力学。
+**Cosmos 3** 在同一网络中支持[三种训练模式](https://arxiv.org/html/2606.02800v4#S2.SS2)，区别在于对未来画面、动作或两者同时加噪。
 
-[论文图 5](https://arxiv.org/html/2606.02800v4#S2.SS3)展示了 Cosmos 3 的 Mixture-of-Transformers 结构。自回归序列和扩散序列分别经过独立的归一化层与前馈网络，通过共享自注意力交换信息。
+![Cosmos 3 前向动力学、逆动力学与策略模式中的视频和动作序列](figures/cosmos3-fig4.png)
+
+*图 8　[Cosmos 3，论文图 4（v4，第 10 页）](https://arxiv.org/pdf/2606.02800v4#page=10)　实线框表示已知条件，虚线框表示需要去噪的目标。*
+
+左侧的**前向动力学**对应本节的动作条件世界模型。给定当前画面和后续动作，模型预测未来画面。中间的逆动力学从画面变化推断动作，右侧的策略模式联合预测未来画面和动作。
+
+![Cosmos 3 自回归序列与扩散序列的处理分支、共享注意力及可见范围](figures/cosmos3-fig5.png)
+
+*图 9　[Cosmos 3，论文图 5（v4，第 11 页）](https://arxiv.org/pdf/2606.02800v4#page=11)　左侧为网络结构，右侧为注意力掩码。两张图均保留完整图例，裁去论文正文和原图注。*
+
+在 [Mixture-of-Transformers（MoT）架构](https://arxiv.org/html/2606.02800v4#S2.SS3)中，自回归序列和扩散序列各用独立的归一化层与前馈网络，共享多模态自注意力层。右图每行代表查询位置。自回归部分只能读取自身及之前的自回归位置，扩散部分可以读取两段序列的全部位置。
 
 <a name="视频与动作联合训练的跨设备通信"></a>
 
@@ -234,15 +244,15 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ![Fast-WAM 的视频与动作编码器、双 DiT 及训练注意力掩码](figures/fastwam-fig2.png)
 
-*图 8　[Fast-WAM，论文图 2，训练部分](https://arxiv.org/pdf/2603.16666v1#page=5)　蓝色表示视频特征，黄色表示动作特征。*
+*图 10　[Fast-WAM，论文图 2，训练部分](https://arxiv.org/pdf/2603.16666v1#page=5)　蓝色表示视频特征，黄色表示动作特征。*
 
-在图 8 的首帧模式下，动作查询只能读取当前观测 `f₀` 和动作序列。未来帧参与视频训练，动作预测无需等待未来帧的去噪结果。
+在图 10 的首帧模式下，动作查询只能读取当前观测 `f₀` 和动作序列。未来帧参与视频训练，动作预测无需等待未来帧的去噪结果。
 
 **OpenWAM** 支持视频与动作共用网络、各用独立分支，以及额外接入视觉语言分支。同一种网络结构可以配置不同的注意力掩码。
 
 ![OpenWAM 视觉编码器、主干网络组合和四种注意力可见模式](figures/openwam-fig2.png)
 
-*图 9　[OpenWAM，论文图 2](https://arxiv.org/pdf/2609.07398v1#page=5)　下方为网络结构，右上方为四种注意力掩码。*
+*图 11　[OpenWAM，论文图 2](https://arxiv.org/pdf/2609.07398v1#page=5)　下方为网络结构，右上方为四种注意力掩码。*
 
 以双分支为例，Mutual 允许未来视频与动作相互读取。切换到 Isolated 后，两侧仍能读取当前观测，但无法直接读取对方的预测特征。
 
@@ -252,7 +262,7 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ![三类训练任务的输入与监督目标对照](figures/tasks.svg)
 
-*图 10　同一轨迹在三类训练任务中的输入与监督目标*
+*图 12　同一轨迹在三类训练任务中的输入与监督目标*
 
 一条轨迹可以切出多个训练窗口。每个窗口按同一参考时刻选取各路画面、机器人状态和动作。[Praxis-1](https://arxiv.org/html/2612.04352v1#S2.SS5) 在每个动作块内，以块起点的机械臂位姿为基准表示位置和旋转，夹爪指令则保留绝对值。起点错一帧，动作标签的参照系也可能随之改变。
 
@@ -286,7 +296,7 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ![具身训练框架总体架构，覆盖模型任务、模型适配、四类并行策略、HyperParallel 通用能力与 RSI 自动优化](figures/embodied-training-architecture.svg)
 
-*图 11　具身训练框架总体架构（设计方案） · [查看原图](figures/embodied-training-architecture.svg)*
+*图 13　具身训练框架总体架构（设计方案） · [查看原图](figures/embodied-training-architecture.svg)*
 
 ### 3.1 四套具身配方的并行现状
 
@@ -368,7 +378,7 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ![AutoResearch 单智能体修改训练代码、评测、记录和回滚的流程](figures/autoresearch-loop.svg)
 
-*图 12　根据官方仓库 [program.md](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md#L92-L110)、[train.py](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/train.py#L603-L622) 和 [prepare.py](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/prepare.py#L31) 绘制（228791f） · [查看大图](figures/autoresearch-loop.svg)*
+*图 14　根据官方仓库 [program.md](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md#L92-L110)、[train.py](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/train.py#L603-L622) 和 [prepare.py](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/prepare.py#L31) 绘制（228791f） · [查看大图](figures/autoresearch-loop.svg)*
 
 研究者固定实验规则，智能体只改 `train.py`。每轮训练 5 分钟，按验证集每字节比特数（`val_bpb`）决定保留或回滚。[示例记录](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md#L83-L104)同时保留了成功和失败的尝试。
 
@@ -376,7 +386,7 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ![AlphaEvolve 从程序库抽样，由模型生成修改，评估后写回程序库](figures/alphaevolve-fig2.png)
 
-*图 13　[Google DeepMind，AlphaEvolve，图 2（v1，第 4 页）](https://arxiv.org/pdf/2506.13131v1#page=4)，仅裁去页眉与原图注*
+*图 15　[Google DeepMind，AlphaEvolve，图 2（v1，第 4 页）](https://arxiv.org/pdf/2506.13131v1#page=4)，仅裁去页眉与原图注*
 
 AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。评估器为新程序打分并写回程序库，后续搜索可以从不同版本继续。
 
@@ -384,7 +394,7 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 
 ![AIDE² 左侧为研究智能体版本树，中间为多任务优化，右侧为具体任务代码](figures/aide2-fig1.png)
 
-*图 14　[Weco AI，AIDE²，图 1（v1，第 2 页）](https://arxiv.org/pdf/2609.26457v1#page=2)，仅裁去页眉与原图注*
+*图 16　[Weco AI，AIDE²，图 1（v1，第 2 页）](https://arxiv.org/pdf/2609.26457v1#page=2)，仅裁去页眉与原图注*
 
 内层用公开分数筛选任务代码，外层用留出任务的独立评分筛选智能体。入选的智能体可以继续修改自身代码，改变下一代解决问题的方法。
 
@@ -398,9 +408,9 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 
 ![HyperInfraRSI 上层依次进行性能分析、规划、试验与验收，下层审查并复用试验记录](figures/hyperinfrarsi-fig1.png)
 
-*图 15　[HyperInfraRSI，图 1（v1，第 2 页）](https://arxiv.org/pdf/2612.05885v1#page=2)，仅裁去页眉与原图注*
+*图 17　[HyperInfraRSI，图 1（v1，第 2 页）](https://arxiv.org/pdf/2612.05885v1#page=2)，仅裁去页眉与原图注*
 
-**单任务优化**　 以图 15 的因果掩码为例，智能体提议用隐式掩码省去显式构造。组件控制器核对输出和梯度，训练控制器确认新路径生效，再关闭性能采集，测量完整训练步耗时。
+**单任务优化**　 以图 17 的因果掩码为例，智能体提议用隐式掩码省去显式构造。组件控制器核对输出和梯度，训练控制器确认新路径生效，再关闭性能采集，测量完整训练步耗时。
 
 **跨任务复用**　 系统记录每次试验及验收结果，经审查、去重后，将可复用的操作步骤、检查规则和测试写入版本库。
 
@@ -435,13 +445,13 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 <a name="视频序列长度的计算口径"></a>
 
 <details>
-<summary>图 16 · Cosmos 的动作条件视频预测示例</summary>
+<summary>图 18 · Cosmos 的动作条件视频预测示例</summary>
 
 [Bridge 示例](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md)将 13 帧 256 × 320 画面与 12 步七维动作配对。[第 3.4 节](#视频序列并行)估算的 81 帧长窗口需单独建题，序列长度以实际分块结果为准。
 
 ![视频帧、动作和噪声构成一次训练更新](figures/video-step.svg)
 
-*图 16　动作条件视频预测的训练过程示意*
+*图 18　动作条件视频预测的训练过程示意*
 
 </details>
 
@@ -453,7 +463,7 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 
 ![任务定义、智能体、集群和独立评测](figures/system.svg)
 
-*图 17　拟议的具身调优流程。单智能体和多智能体共用评测端。*
+*图 19　拟议的具身调优流程。单智能体和多智能体共用评测端。*
 
 <a name="独立复测与对照实验"></a>
 <a name="评测条件与质量门槛"></a>
@@ -465,11 +475,11 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 例如，OpenWAM-α 可复用相邻窗口的重叠帧。若少读一路相机或漏算视频损失，即使训练更快也不计分。策略模型还需检查 LIBERO 任务成功率，视频模型需检查预测误差和动作条件是否生效。
 
 <details>
-<summary>图 18 · 独立验收与性能复测</summary>
+<summary>图 20 · 独立验收与性能复测</summary>
 
 ![只读评测环境、候选验收和独立复测](figures/grading.svg)
 
-*图 18　候选通过质量检查后，在独立环境中复测性能*
+*图 20　候选通过质量检查后，在独立环境中复测性能*
 
 GR00T 的[现有冒烟脚本](../../../scripts/smoke_groot_n17.py)和[单步配方](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml)尚不足以建立正式基线。完整训练、收敛和闭环效果按[具身训练验收协议](ACCEPTANCE.md)检查，计时规则与 [HyperInfraRSI 上游实现](https://github.com/mindspore-ai/hyper-infrarsi/blob/057828e2e5abec6e42b70ea00c04fbdf964933f6/infrarsi/harness/measurement.py#L114-L125)有所不同。
 
@@ -493,11 +503,11 @@ Fast-WAM 和 π0.5 留作经验迁移评测，待优化流程和经验库固定�
 <a name="训练框架与调优系统的联调接口"></a>
 
 <details>
-<summary>图 19 · 训练框架与 RSI 的联调安排</summary>
+<summary>图 21 · 训练框架与 RSI 的联调安排</summary>
 
 ![具身训练框架与 RSI 共用任务定义、启动接口与评测记录](figures/tracks.svg)
 
-*图 19　训练框架与 RSI 的并行开发及联调节点*
+*图 21　训练框架与 RSI 的并行开发及联调节点*
 
 [当前工作](STATUS.md)集中在建立 GR00T 训练基线、检查评测程序和核对 OpenWAM-α 的轨迹窗口，尚无正式加速成绩或递归改进结论。
 
