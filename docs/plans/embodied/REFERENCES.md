@@ -32,6 +32,8 @@
 | M08 | P0 | [Knowledge Insulating Vision-Language-Action Models](https://www.pi.website/download/pi05_KI.pdf) · [作者说明](https://www.pi.website/research/knowledge_insulation) | 原文 · π₁ 文献 [30]。离散动作监督主干，连续动作专家读取停止梯度的 K/V。RQ2 检查是否意外改变梯度路径 | 对照原模型逐项检查专家损失与主干损失的梯度，不能擅自为其他模型增删梯度隔离 |
 | M09 | P1 | [通义 Qwen-Robot Suite](https://qwen.ai/blog?id=qwen-robotsuite) · [RobotManip](https://github.com/QwenLM/Qwen-RobotManip) | 模型与数据表示参考。未确认完整训练实现 | 发布可训练版本后复核 |
 | M10 | P1 | [LeanWAM](https://arxiv.org/abs/2612.02077) | FastWAM 视频分支深度消融，属于算法改变 | 分析分支计算占比时核对 |
+| M11 | P0 | [Bridge 实验配置](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/102f0328d5269c12a177c557b72983e28ade8569/cosmos_predict2/experiments/base/action.py) · [数据读取](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/102f0328d5269c12a177c557b72983e28ade8569/cosmos_predict2/_src/predict2/action/datasets/dataset_local.py) · [动作编码](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/102f0328d5269c12a177c557b72983e28ade8569/cosmos_predict2/_src/predict2/action/networks/action_conditioned_minimal_v1_lvg_dit.py) | 核对窗口、动作构造与每组 4 步动作的重排 | 训练输入验收 |
+| M12 | P1 | [视频编码器](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/102f0328d5269c12a177c557b72983e28ade8569/cosmos_predict2/_src/predict2/tokenizers/wan2pt1.py) · [分块配置](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/102f0328d5269c12a177c557b72983e28ade8569/cosmos_predict2/_src/predict2/action/configs/action_conditioned/net.py) | 序列长度推算，需用实际输入复核 | 切换分辨率、相机布局或编码器时 |
 
 ## 训练框架与系统
 
@@ -51,6 +53,7 @@
 | F12 | P0 | [RLDS 规范](https://github.com/google-research/rlds) | 待读 · 对照 episode、step 及终止语义 | D1 字段映射完成后降为 P1 |
 | F13 | P1 | [逐际动力 FluxVLA](https://github.com/FluxVLA/FluxVLA) | 核对统一配置与模块接口，未复现实机部署 | 训练接口评审 |
 | F14 | P1 | [NVIDIA GR00T 2 技术报告 K.4](https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf#page=130) | 批次准备与设备等待口径不同，非本项目基线 | 视频数据路径分析 |
+| F15 | P1 | [DSV 视频 DiT 训练实验](https://arxiv.org/html/2502.07590v1) | 32 卡 CP=4、64 卡 CP=8 的长序列实验，稀疏算法收益不能直接套用到 Cosmos | 长序列扩展评测 |
 
 ## 题目级证据
 
@@ -95,3 +98,4 @@
 | 2026-12-21 | M05 从 P2 调至 P1 | 视频方向已有具体配方，优先做可行性核对。保留 GR00T 基线计划 | 视频候选题首次选型评审 |
 | 2026-12-21 | 增补 M09～10、F13～14、R09～15 | 形成具身框架与 RSI 技术对照，区分实验、观点和工具政策 | 六周实验设计评审前 |
 | 2026-12-21 | R03 从 P1 调至 P0 | 增加可独立运行的单智能体对照设计，区分单轮训练时间与总搜索预算 | 第 2 周联调前 |
+| 2026-12-22 | 补充 M11、M12、F15 | 区分 Bridge 短窗口配置、长序列推算与公开实测 | 首次复跑时核对输入形状 |
