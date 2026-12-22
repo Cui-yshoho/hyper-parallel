@@ -85,46 +85,30 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 
 *图 4　动作专家通过蓝色箭头所示的连接读取视频编码器中 8 层的特征 · [Praxis-1，图 1](https://arxiv.org/pdf/2612.04352v1#page=5)*
 
-**训练负载**　Runway 报告中，动作专家占两个模块总参数量的 **1.15%**，占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)（0.9 秒 / 6.9 秒）。视频主干采用混合专家架构（MoE），每个 token 只激活约 2.82B 参数。
-
-**已有实践 · π₀ 按张量大小分片**　启用多卡分片时，[openpi 训练代码](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/scripts/train.py#L117)默认在每张卡上保留小于 4 MiB 的完整张量，较大矩阵则沿可整除的维度[切分](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100)。同一个动作专家内部也可以同时存在复制和分片的参数。
-
-**技术洞察 · 分支级并行（待验证）**　当单卡能容纳动作专家的全部训练状态时，可让视觉语言主干跨卡分片（FSDP），动作专家在各卡保留完整副本并同步梯度（DDP）。与两个分支都用 FSDP 相比，需验证减少参数聚合能否提升训练吞吐，以及额外显存开销是否可接受。
+**训练负载**　Praxis-1 的动作专家仅占两分支总参数量的 **1.15%**，却占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)。按参数量比例分卡，容易低估动作分支的计算负载。
 
 <a name="分片边界与参数预取"></a>
 <a name="梯度累积与同步频率"></a>
 <a name="参数分片与通信调度"></a>
 
-#### 1.2.2 基于 FSDP 的分片与通信优化
+#### 1.2.2 已有实践：参数分片与通信优化
 
-Praxis-1 的视频主干与动作专家参数量相差约 86 倍。Runway 在改造后的 SimpleFSDP 中分别管理两个模块的参数分片，并调整跨层通信顺序。相比 FSDP2，[这组优化](https://arxiv.org/pdf/2612.04352v1#page=32)使每个训练进程节省 **5.7 GB** 显存。
+- **π₀ · 按张量大小分片**　[openpi](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100) 默认复制小于 4 MiB 的张量，较大矩阵沿可整除的维度切分。
+- **LingBot-VLA 2.0 · 按层分片**　[RoboTwin 微调配置](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/configs/vla/robotwin/robotwin.yaml#L29-L54)对[主干的语言解码层](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L340-L366)和[动作专家的解码层](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L262-L291)分别采用 FSDP2 分片。两者均[在前向后保留完整层参数](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L203-L237)，用额外显存换取反向时少一次参数聚合。
+- **Praxis-1 · 跨层通信调度**　Runway 独立管理视频主干与动作专家的分片，并调整跨层通信顺序。[组合优化](https://arxiv.org/pdf/2612.04352v1#page=32)相比 FSDP2 每个训练进程节省 **5.7 GB** 显存。
 
 ![Praxis-1 表 11 第二阶段，末行为延迟跨副本梯度同步的独立对照](figures/praxis-1-table11-stage2.png)
 
-*[Praxis-1，表 11 节选](https://arxiv.org/html/2612.04352v1#S10.T11)　末行是另一项独立实验。在 32 张 H100、两个副本的配置下，延迟跨副本梯度同步使训练吞吐提高 **6%**。*
-
-**结论**　大小脑联合训练可基于 FSDP 按子模型调整分片与通信策略，兼顾显存占用和训练吞吐。
+*图 5　[Praxis-1，表 11 节选](https://arxiv.org/html/2612.04352v1#S10.T11)末行是独立实验。32 张 H100 上，两个副本每次参数更新前只同步一次梯度，训练吞吐提高 **6%**。*
 
 <a name="异构设备分配"></a>
 
-#### 1.2.3 异构设备分配
+#### 1.2.3 技术洞察：大小脑协同并行（待验证）
 
-XMimic 和 XSoma 都用四张 H100 训练人形机器人。图中上排是单卡串行时间线，下排是四卡分工。上排红色条带越宽，策略更新占用的时间越多。
+- **共享设备组**　主干跨卡分片（FSDP），较小的动作专家在每卡保留完整副本并同步梯度（DDP），减少动作分支的参数聚合。
+- **独立设备组（MPMD）**　按实测耗时为主干和动作专家分配不同卡组。前向传递特征，反向回传梯度，用不同微批次重叠两组计算。
 
-![XMimic 与 XSoma 图 2，左右分别展示两种任务从单卡串行到四卡并行的实测时间线](figures/xmimic-xsoma-fig2.png)
-
-*图 5　两类机器人任务的单卡与四卡时间线 · [XMimic 与 XSoma，图 2](https://arxiv.org/pdf/2611.20452v1#page=2)*
-
-| 任务 | 单卡耗时分布 | 四卡分工 |
-| --- | --- | --- |
-| XMimic（左） | 采集、世界模型更新、策略更新耗时接近 | 三个阶段各用一卡，第四卡评估 |
-| XSoma（右） | 策略更新占步时约 70% | 1 卡学习动作后果，3 卡训练行走策略 |
-
-XMimic 四卡每秒迭代次数约为单卡的 **3 倍**。并发执行使用较早的模型参数，达到目标所需的迭代次数增加约 10%。
-
-**[XSoma](https://arxiv.org/pdf/2611.20452v1#page=2)**　第 1 张卡记录仿真机器人执行动作前后的状态，训练世界模型预测动作后果。另 3 张卡各从不同的初始状态出发，用上一轮世界模型推演行走过程，各算出一份策略梯度。三卡交换梯度后，按相同顺序更新策略三次。
-
-**结论：具身模型的大小脑在参数规模、计算负载和梯度依赖上存在差异，训练系统需要支持差异化分片、跨模块通信调度与按负载分配设备。**
+**结论：具身训练需要支持按子模型配置分片和通信策略。以双分支均用 FSDP 为对照，在卡数、全局批量和训练质量相同的条件下比较吞吐、峰值显存与通信等待。**
 
 <a name="世界模型的训练窗口与序列规模"></a>
 
