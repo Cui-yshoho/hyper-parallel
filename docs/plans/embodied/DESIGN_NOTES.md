@@ -69,61 +69,65 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 
 <a name="异构子模型的分片与设备分配"></a>
 
-### 1.2 异构子模型的分片与设备分配
+<a name="12-异构子模型的分片与设备分配"></a>
+
+### 1.2 异构子模型协同并行
 
 <a name="大小脑架构与计算负载差异"></a>
 
-#### 1.2.1 大小脑架构与计算负载差异
+#### 1.2.1 训练特点：分支负载与跨层依赖
 
-在双分支模型中，“大脑”负责理解场景或预测画面，“小脑”根据主干特征生成动作。两者的参数量可相差一个数量级以上。
+“大脑”理解场景或预测画面，“小脑”根据主干特征生成动作。两者的参数量相差很大，训练耗时却未必相差同样的倍数。
 
 | 模型 | 主干（大脑） | 动作专家（小脑） | 主干与动作专家参数量之比 |
 | --- | --- | --- | ---: |
 | [π₀，第 5 页](https://arxiv.org/pdf/2410.24164#page=5) | 视觉语言模型 3B | 300M | 约 10 倍 |
 | [Praxis-1，表 14](https://arxiv.org/html/2612.04352v1#A2.T14) | 视频主干 26.9B | 314M | 约 86 倍 |
 
+Praxis-1 的动作专家只占两分支总参数量的 **1.15%**，却占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)。按参数量比例分卡会低估动作分支的负载。
+
 ![Praxis-1 图 1，视频编码器与动作专家之间的特征连接](figures/praxis-1-fig1.png)
 
-*图 4　大小脑跨层交互。分卡训练时，需协调 8 处跨层连接的特征传递与梯度回传，减少计算等待。 · [Praxis-1，图 1](https://arxiv.org/pdf/2612.04352v1#page=5)*
-
-**训练负载**　Praxis-1 的动作专家仅占两分支总参数量的 **1.15%**，却占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)。按参数量比例分卡，容易低估动作分支的计算负载。
+*图 4　[Praxis-1](https://arxiv.org/pdf/2612.04352v1#page=5) 的动作专家读取视频编码器中 8 层的特征。分卡后，前向要传递特征，反向要回传梯度。*
 
 <a name="分片边界与参数预取"></a>
 <a name="梯度累积与同步频率"></a>
 <a name="参数分片与通信调度"></a>
 
-#### 1.2.2 已有实践：参数分片与通信优化
+#### 1.2.2 公开实践：参数分片与通信调度
 
-| 模型 | 训练时如何分片 | 对显存与通信的影响 |
+| 训练案例 | 并行策略 | 显存与通信开销 |
 | --- | --- | --- |
-| [π₀](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100) | 视觉语言主干和动作专家共用一套规则。每卡保留小于 4 MiB 的完整参数张量，可均分的大矩阵由多卡分摊。 | 大矩阵分片节省显存，小张量保留副本，计算前无需跨卡拼回。 |
-| [LingBot-VLA 2.0](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/configs/vla/robotwin/robotwin.yaml#L29-L54) | RoboTwin 微调时，视觉语言主干中的[语言模型](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L340-L366)和[动作专家](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L262-L291)都用 FSDP2，逐层切分参数。 | 两个分支都[保留前向计算时聚合的完整参数](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L203-L237)，反向计算可直接复用，代价是占用更多显存。 |
-| [Praxis-1](https://arxiv.org/pdf/2612.04352v1#page=32) | 视频主干采用混合分片数据并行（HSDP）。动作专家由 SimpleFSDP 单独管理分片，论文未披露其分片规模。 | 独立分片与跨层通信重排等优化合计使每个训练进程比 FSDP2 基线少用 **5.7 GB** 显存。 |
+| [π₀](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100) | 两个分支按同一规则切分大矩阵，小于 4 MiB 的张量在各卡保留副本 | 小张量无需跨卡聚合 |
+| [LingBot-VLA 2.0](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/configs/vla/robotwin/robotwin.yaml#L29-L54) | [语言模型](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L340-L366)和[动作专家](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L262-L291)均采用全分片数据并行（FSDP2），按层分片 | [前向后保留完整参数](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L203-L237)，占用更多显存，反向时省去一次聚合 |
+| [Praxis-1](https://arxiv.org/pdf/2612.04352v1#page=32) | 视频主干采用混合分片数据并行（HSDP），动作专家单独分片，规模未披露 | 结合跨层通信重排等优化，每个训练进程比 FSDP2 基线少用 **5.7 GB** 显存 |
 
 ![Praxis-1 表 11 第二阶段，末行为延迟跨副本梯度同步的独立对照](figures/praxis-1-table11-stage2.png)
 
-*图 5　[Praxis-1，表 11 节选](https://arxiv.org/html/2612.04352v1#S10.T11)末行是独立实验。32 张 H100 上，两个副本每次参数更新前只同步一次梯度，训练吞吐提高 **6%**。*
+*图 5　[Praxis-1 表 11](https://arxiv.org/html/2612.04352v1#S10.T11)末行单独测试梯度同步。32 张 H100 上，两个副本每次参数更新前只同步一次梯度，训练吞吐提高 **6%**。*
+
+[视频生成模型 MUG-V 10B](https://what-makes-good-video.github.io/assets/5_MUG_V_10B_High_efficiency_Tr.pdf#page=8) 采用层间流水线并行（PP），让不同节点同时处理不同微批次。[NeMo 的 Praxis-1 实现](https://github.com/NVIDIA-NeMo/Automodel/blob/8e41fdd247a779db3da81de14fe3afb3b42a0877/nemo_automodel/components/models/praxis/model.py#L305-L319)在同一微批次内依次执行视频主干和动作专家。
 
 <a name="异构设备分配"></a>
 
-#### 1.2.3 流水线并行与分支调度
+#### 1.2.3 待验证方案：大小脑协同调度
 
-**层间流水线并行（PP）**　[视频生成模型 MUG-V 10B，第 5.1 节](https://what-makes-good-video.github.io/assets/5_MUG_V_10B_High_efficiency_Tr.pdf#page=8) 将视频网络按层分到不同节点。前一阶段处理下一个微批次时，后一阶段继续计算上一个微批次，从而让多组设备同时工作。
+以两个分支均用 FSDP 为对照，固定卡数和全局批量，先校验梯度，再比较训练吞吐。
 
-**大小脑的调度空间**　图 4 中，动作专家读取视频编码器的中间特征，无需等待视频解码结果。[NeMo 的联合训练前向](https://github.com/NVIDIA-NeMo/Automodel/blob/8e41fdd247a779db3da81de14fe3afb3b42a0877/nemo_automodel/components/models/praxis/model.py#L305-L319)依次调用视频主干和动作专家。以下方案均待验证。
+- **共享设备组**　主干继续分片，动作专家改用多卡复制、同步梯度（DDP），比较参数聚合耗时和峰值显存。
+- **独立设备组（MPMD）**　动作专家收到所需特征后，与视频解码器并发计算，检验节省的时间能否覆盖跨组通信与等待。
 
-| 方案 | 设备分工 | 主要代价 |
-| --- | --- | --- |
-| 共享设备组 | 主干用 FSDP 分片，动作专家在各卡保留副本并同步梯度（DDP） | 减少动作参数聚合，增加每卡显存占用 |
-| 独立设备组（MPMD） | 一组运行视频主干，另一组收到所需特征后开始动作计算，与视频解码重叠 | 前向传特征、反向传梯度，跨组等待可能抵消收益 |
-
-**结论：具身训练需要按分支配置分片策略，按跨层依赖安排计算。以同卡数、同全局批量的双分支 FSDP 为对照，先校验梯度，再比较吞吐、峰值显存和通信等待。**
+**结论：具身训练需要按子模型配置分片策略，按实际负载分配算力，并根据跨层依赖调度计算与通信。**
 
 <a name="世界模型的训练窗口与序列规模"></a>
 
-### 1.3 世界模型的训练窗口与序列规模
+<a name="13-世界模型的训练窗口与序列规模"></a>
 
-序列长度以 token 为单位。单样本长度和多片段打包预算分别统计。
+### 1.3 时空长序列并行
+
+#### 1.3.1 训练特点：多视角与多传感器输入
+
+延长时间窗口会增加帧数，多路相机和雷达还会增加同一时刻的观测量。下表对比机器人操作和驾驶训练的序列规模。
 
 | 训练任务 | 输入窗口 | 规模与统计口径 |
 | --- | --- | --- |
@@ -131,33 +135,43 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 | [Cosmos 3 视频预训练](https://arxiv.org/pdf/2606.02800v4#page=28) | 256p、480p 最长 400 帧，720p 最长 300 帧 | 多片段打包预算 **74K** |
 | [Cosmos3-Nano-Sim-Auto](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=48) | 7 路 720p 视频各 397 帧、133 次雷达扫描及控制信息 | [单片段约 13.2 秒](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)，加入文本前约 **1.53M** |
 
-[双臂操作](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)的训练窗口最长 901 帧，帧数不直接折算为 token 数。多传感器驾驶训练采用[32 路上下文并行（CP）](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)切分同一条序列，64 路全分片数据并行（FSDP）分摊参数、梯度与优化器状态。两组设备有重叠，不能将并行度直接相乘。
+长度以 token 为单位，单样本长度和打包预算分开统计。[双臂操作训练](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)的窗口最长 901 帧，编码方式不同，不能直接按帧数换算序列长度。
 
-**结论：具身模型训练已呈现 10K～1M 级长序列需求，多视角、多传感器联合建模进一步推动百万级超长序列并行需求。**
+#### 1.3.2 公开实践：序列切分与参数分片
+
+Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)同时使用两种切分方式。32 路上下文并行（CP）将一个长样本拆到多卡计算，64 路 FSDP 分摊参数、梯度与优化器状态。两组设备有重叠。
+
+#### 1.3.3 待验证方案：长序列的切分规模
+
+固定模型和总卡数，在每种窗口长度下用同一批样本逐档调整 CP 并行度。比较峰值显存、跨卡通信耗时和训练吞吐，找出满足显存约束且吞吐最高的配置。
+
+**结论：具身训练的单样本长度覆盖 10K～1M 级，训练系统需要支持上下文并行与参数分片协同。**
 
 <a name="混合注意力并行"></a>
 
-### 1.4 视频与动作的混合注意力并行
+<a name="14-视频与动作的混合注意力并行"></a>
 
-#### 1.4.1 跨分支依赖与计算负载
+### 1.4 混合注意力并行
 
-同样长度的视频，动作分支需要读取的内容可能相差很大。[FastWAM 首帧模式](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/models/wan22/fastwam.py#L405-L418)只需从视频侧读取首帧特征。[OpenWAM 双向模式](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/configs/model/dual_system.yaml#L27-L31)允许视频和动作相互读取（见图 7、8）。即使各卡分到相同数量的位置，需要计算的注意力分数和交换的特征量也可能不同。
+#### 1.4.1 训练特点：视频与动作的可见范围
 
-#### 1.4.2 已有实践：按注意力结构优化计算
+[FastWAM 首帧模式](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/models/wan22/fastwam.py#L405-L418)下，动作分支只读取首帧的视频特征。[OpenWAM 双向模式](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/configs/model/dual_system.yaml#L27-L31)允许动作与视频相互读取（图 7、8）。即使各卡分到的序列等长，需要计算和传输的特征量也可能不同。
 
-[Praxis-1 表 11](https://arxiv.org/html/2612.04352v1#S10.T11) 在 64 张 H100 上分别测试了两项优化。视频侧减少可见性判断，动作侧减少重复调用。
+#### 1.4.2 公开实践：注意力掩码与合批计算
+
+[Praxis-1 表 11](https://arxiv.org/html/2612.04352v1#S10.T11)在 64 张 H100 上分别测试了两项优化。两项数据衡量各自训练阶段的吞吐变化，不能直接相乘。
 
 | 训练阶段 | 优化方式 | 训练吞吐相对各自基线 |
 | --- | --- | ---: |
 | 视频训练 | 需要计算的注意力块中约 90% 完全可见，直接跳过块内逐项掩码判断 | **1.57 倍** |
 | 视频与动作联合训练 | 将多组动作的注意力计算合并到一次 FlexAttention 调用，动作专家单次耗时从约 480 ms 降至 72 ms | **1.48 倍** |
 
-#### 1.4.3 技术洞察：长短序列协同并行（待验证）
+#### 1.4.3 待验证方案：按有效计算量切分
 
-- **按计算量切分**　以等长切分为对照，按每段实际需要计算的注意力块数分配任务，观察最慢卡耗时。
-- **按依赖传输**　以 FastWAM 为例，长视频跨卡切分，各卡保留短动作序列的副本。仅向动作分支传递首帧特征，检查节省的通信时间能否覆盖重复计算。
+- **计算均衡**　按实际参与计算的注意力块数分配任务，与等长切分比较最慢卡耗时。
+- **按需通信**　在 FastWAM 首帧模式下，跨卡切分视频，各卡保留动作序列，仅向动作分支传递首帧特征，比较通信量和整步耗时。
 
-**结论：混合注意力并行需要同时考虑序列长度和特征可见范围。保持原有掩码及梯度语义，比较跨卡通信量与整步耗时。**
+**结论：混合注意力并行需要在保持原有掩码语义的前提下，按有效计算量均衡负载，按跨分支可见范围传输特征。**
 
 <a name="具身模型与并行依赖"></a>
 
