@@ -130,7 +130,9 @@ Praxis-1 的动作专家仅占两分支总参数量的 **1.15%**。在第二阶�
 
 #### 1.3.2 公开实践：序列切分与参数分片
 
-Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)在 GB200 上采用 32 路上下文并行（CP），将同一个长样本拆到多卡计算。同时采用 64 路 FSDP，分摊参数、梯度与优化器状态。两组设备有重叠，不能将并行度相乘来推算卡数。
+Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)在 GB200 上采用 32 路上下文并行（CP）切分长序列，结合 64 路 FSDP 分摊参数、梯度与优化器状态。
+
+**时空长序列并行**　具身训练的单样本序列长度覆盖万级到百万级 token。训练框架需协同配置上下文并行与参数分片，降低激活和模型状态的单卡显存占用。
 
 <a name="混合注意力并行"></a>
 
