@@ -87,14 +87,9 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 
 **训练负载**　Runway 报告中，动作专家占两个模块总参数量的 **1.15%**，占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)（0.9 秒 / 6.9 秒）。视频主干采用混合专家架构（MoE），每个 token 只激活约 2.82B 参数。
 
-**并行策略**　NVIDIA NeMo 在 [LIBERO-Spatial 全量微调](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/tutorials/praxis-1-libero/README.md#L138-L146)中，让两个分支共享 8 张 GPU，按网络结构选择不同的并行方式。
+**已有实践 · π₀ 按张量大小分片**　启用多卡分片时，[openpi 训练代码](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/scripts/train.py#L117)默认在每张卡上保留小于 4 MiB 的完整张量，较大矩阵则沿可整除的维度[切分](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100)。同一个动作专家内部也可以同时存在复制和分片的参数。
 
-| 分支 | [并行配置](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/examples/wam/praxis/praxis_1_libero.yaml#L81-L87) | [参数分布](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/nemo_automodel/components/models/praxis/parallelize.py#L130-L182) |
-| --- | --- | --- |
-| 视频主干（大脑） | 专家并行（EP）+ FSDP2 | 每个 MoE 层的 128 个路由专家分到 8 卡，每卡 16 个。其余参数由 FSDP2 分片 |
-| 动作专家（小脑） | FSDP2 | 稠密网络按层在同一组 8 卡上分片 |
-
-**结论**　网络结构决定哪些分支适用专家并行。分配算力还需看实测耗时，不能直接按参数量比例分卡。
+**技术洞察 · 分支级并行（待验证）**　当单卡能容纳动作专家的全部训练状态时，可让视觉语言主干跨卡分片（FSDP），动作专家在各卡保留完整副本并同步梯度（DDP）。与两个分支都用 FSDP 相比，需验证减少参数聚合能否提升训练吞吐，以及额外显存开销是否可接受。
 
 <a name="分片边界与参数预取"></a>
 <a name="梯度累积与同步频率"></a>
@@ -123,11 +118,11 @@ XMimic 和 XSoma 都用四张 H100 训练人形机器人。图中上排是单卡
 | 任务 | 单卡耗时分布 | 四卡分工 |
 | --- | --- | --- |
 | XMimic（左） | 采集、世界模型更新、策略更新耗时接近 | 三个阶段各用一卡，第四卡评估 |
-| XSoma（右） | 策略更新占步时约 70% | 一卡采集并更新世界模型，三卡并行计算策略梯度 |
+| XSoma（右） | 策略更新占步时约 70% | 1 卡学习动作后果，3 卡训练行走策略 |
 
 XMimic 四卡每秒迭代次数约为单卡的 **3 倍**。并发执行使用较早的模型参数，达到目标所需的迭代次数增加约 10%。
 
-**设备分配**　对允许跨轮并发的任务，按实测耗时为各阶段分配设备，并以达到相同训练目标的总时间衡量收益。
+**[XSoma](https://arxiv.org/pdf/2611.20452v1#page=2)**　第 1 张卡记录仿真机器人执行动作前后的状态，训练世界模型预测动作后果。另 3 张卡各从不同的初始状态出发，用上一轮世界模型推演行走过程，各算出一份策略梯度。三卡交换梯度后，按相同顺序更新策略三次。
 
 **结论：具身模型的大小脑在参数规模、计算负载和梯度依赖上存在差异，训练系统需要支持差异化分片、跨模块通信调度与按负载分配设备。**
 
