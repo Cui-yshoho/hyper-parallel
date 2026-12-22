@@ -260,21 +260,43 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ### 2.2 轨迹数据与训练样本
 
+#### 2.2.1 LeRobotDataset v3 的数据组成
+
+[LeRobotDataset v3](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) 是机器人学习中常用的多模态时序数据格式。一次任务执行过程记录为一条轨迹（episode）。轨迹中的每个时间步将相机画面、机器人状态和控制动作关联起来，任务指令描述机器人要完成的目标。
+
+| 数据类型 | 典型字段 | 记录内容 |
+| --- | --- | --- |
+| 视觉观测 | `observation.images.*` | 外部相机、腕部相机等不同视角的画面 |
+| 机器人状态 | `observation.state` | 关节角度、末端位姿、夹爪开合状态等实测值 |
+| 控制动作 | `action` | 目标关节位置、末端位姿增量、夹爪控制指令等 |
+| 任务指令 | `task_index`、`task` | 任务编号及其对应的自然语言描述 |
+| 轨迹与时间索引 | `episode_index`、`frame_index`、`timestamp` | 所属轨迹、轨迹内的帧序号和采样时间 |
+
+具体字段名、维度和含义由数据集定义。v3 常用的[文件布局](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/lerobotdataset-v3/asset1datasetv3.png)将数据分为三部分。
+
+- **表格数据（`data/`）**　用 Parquet 逐帧保存状态、动作、时间戳和索引。
+- **视觉数据（`videos/`）**　按相机分别保存 MP4 视频。
+- **元数据（`meta/`）**　记录字段定义、帧率、归一化统计量、任务描述和轨迹边界。
+
+多条轨迹可以共用同一个 Parquet 或 MP4 文件。读取时，LeRobot 根据元数据定位每条轨迹在表格和各路视频中的起止位置。
+
+#### 2.2.2 开源框架的数据接入与处理
+
+同一条轨迹中的动作，在策略训练中是预测目标，在动作条件视频预测中是已知输入，在视频与动作联合训练中则与未来画面一起作为预测目标。
+
 ![三类训练任务的输入与监督目标对照](figures/tasks.svg)
 
 *图 12　同一轨迹在三类训练任务中的输入与监督目标*
 
-一条轨迹可以切出多个训练窗口。每个窗口按同一参考时刻选取各路画面、机器人状态和动作。[Praxis-1](https://arxiv.org/html/2612.04352v1#S2.SS5) 在每个动作块内，以块起点的机械臂位姿为基准表示位置和旋转，夹爪指令则保留绝对值。起点错一帧，动作标签的参照系也可能随之改变。
+多种开源框架支持 LeRobot 格式，但对 v3 的支持方式因版本而异。下表对比各项目公开实现中的读取和处理流程。
 
-| 训练配置 | 观测与动作窗口 | 监督范围 |
+| 开源框架 | LeRobot 数据接入方式 | 框架自身的数据处理 |
 | --- | --- | --- |
-| [GR00T N1.7](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml) | 按策略配置选取观测与动作 | 统计 `action_mask` 中的非零元素 |
-| [π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml) | 将连续动作组成定长动作块 | 按批大小 × 动作步数计数 |
-| [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml) | 每路相机取 9 帧，帧间隔为 4 个动作步 | 视频与动作分别计算损失 |
-| [Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml) | 首帧、未来视频与动作联合输入 | 视频与动作分别监督，首帧提供条件 |
-| Cosmos Bridge | 13 帧视频对应 12 步动作 | 首帧提供条件，后续视频特征参与监督 |
+| Physical Intelligence · [openpi](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/data_loader.py#L125-L191) | 调用 `LeRobotDataset`，也支持从 RLDS 读取 DROID 数据 | 将原始字段映射到模型输入，按数据集统计量归一化状态和动作，再执行模型专用变换 |
+| [OpenWAM](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/libero.py) | 自行实现 [LeRobot v3 读取器](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/bases/lerobot_v3_reader.py)，直接读取轨迹文件 | 在 LIBERO 任务中组织多路相机画面，分别对机械臂状态和动作做归一化 |
+| NVIDIA · [Isaac-GR00T](https://github.com/NVIDIA/Isaac-GR00T/blob/83485ee431d67abd90f3d7032e917df368bef05f/README.md#L312-L348) | 该版本的官方训练流程提供 v3 转 v2 工具 | 通过 `meta/modality.json` 描述各路相机、状态和动作字段的对应关系 |
 
-**样本数相同，有效监督量也可能不同。** 以[按掩码计数](../../../hyper_parallel/components/losses/model_output.py#L100-L125)的任务为例，两个微批分别有 2 个和 6 个有效动作元素，平均损失为 1 和 3。直接平均得到 2，相当于给第一个微批一半权重。按有效元素求均值时，它只占四分之一，结果为 **(2 × 1 + 6 × 3) ÷ 8 = 2.5**。
+**框架可以复用轨迹索引、时间戳查询和视频读取能力，同时保留各模型的视角组合、动作表示和归一化逻辑。**
 
 <a name="行业方案对照"></a>
 
