@@ -296,16 +296,20 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 HyperParallel 提供[设备网格与参数分片](../../../hyper_parallel/__init__.py)、[上下文并行](../../../hyper_parallel/core/context_parallel/context_parallel.py)等通用能力。RSI 负责在多轮训练试验之间生成和筛选候选策略，评测方法见[第四章](#任务配置与调优流程)。
 
-**通用 AutoModel 与具身配方的并行路径**
+**四套具身配方的并行策略**
 
-[Trainer](../../../hyper_parallel/trainer/base.py#L389-L405)将分布式配置传给配方指定的模型构建函数。判断模型可用的并行方式，需要同时核对构建函数、运行时设备网格和模块分片边界。
+本分支四套 LIBERO 示例默认单卡运行，全局批量、微批量和分片度均为 1。多卡训练采用**全分片数据并行（FSDP2）**。各卡处理不同样本，在根模块前向时收集参与分片的参数，反向时归约梯度。四套配方均设置 `root_only: true`，主干与动作分支共用一个分片边界，未分别分配设备，也未启用张量并行（TP）、上下文并行（CP）或流水线并行（PP）。
 
-| 构建路径 | 并行策略如何生效 | 适用范围 |
+| 模型与配方 | 多卡并行策略与参数范围 | 分支已有验证记录 |
 | --- | --- | --- |
-| [HyperAutoModel](../../../hyper_parallel/models/_transformers/auto_model.py#L479-L501) | [分片规划器](../../../hyper_parallel/models/_transformers/model_builder.py#L252-L295)按 TP、CP、EP 配置生成布局，再按配置[应用 FSDP2](../../../hyper_parallel/models/_transformers/model_builder.py#L727-L747)。 | 支持在模型适配和网格约束允许时组合多维并行。FSDP2 负责模型状态分片，是否切分序列由 CP 配置和注意力实现决定。 |
-| [具身配方的原生构建函数](../../../hyper_parallel/models/embodied.py#L269-L331) | `build_embodied_model` 调用 `build_data_parallel_model`，检查 `dp_size == dp_shard_size == world_size`。多进程时调用 `FSDP2Manager.parallelize`。 | 本分支 [GR00T](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L5)、[π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml#L1-L6)、[Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml#L1-L7) 和 [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L8) 示例选择此路径。该检查限制这些配方直接启用 CP、TP 或 PP，但保留了多卡 FSDP2 分片能力。 |
+| [GR00T N1.7](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L26) | 策略模型整体采用 FSDP2。原生策略直接调用内部模型的 `forward`，在外层统一收集参数，覆盖视觉语言主干与动作头。 | [双卡对照](groot-n17-recipe.md#L9-L11)覆盖有效动作数不等、梯度累积和断点恢复。[当前根模块分片配置](groot-n17-recipe.md#L55-L59)的数值与显存仍需复测。 |
+| [π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml#L1-L20) | 仅训练动作专家及相关投影，采用 FSDP2 分片。冻结的主干在各卡保留副本，两路特征在本卡完成联合注意力。 | [双卡断点恢复](hyper-embodied-training-plan.md#L145-L147)对照了连续训练和恢复训练，动作头参数分片逐步一致。 |
+| [Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml#L1-L36) | 视频与动作专家及本体状态投影在同一根模块内参与 FSDP2 分片。冻结的视频编码器（VAE）排除在分片之外。 | [昇腾缩小模型验证](hyper-embodied-training-plan.md#L197-L201)覆盖前反向和一次参数更新，完整模型多卡训练待验证。 |
+| [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L39) | 按上游配置冻结指定模块，其余可训练参数由 FSDP2 统一分片。视频与动作分支在同一根模块内计算联合损失。 | [历史回归](hyper-embodied-training-plan.md#L78-L88)包含双卡 FSDP。组件调整后，完整权重下的多卡训练仍需复测。 |
 
-以 8 卡为例，按[网格计算规则](../../../hyper_parallel/distributed/mesh.py#L104-L128)，TP=PP=1、CP=2 时 DP=4，FSDP 分片度可取 8。该组合满足通用拓扑的整除条件，但在上述原生构建函数中，DP=4 不满足全局进程数为 8 的检查。接入时应复用通用并行规划，补齐模型分片规则和输入布局，不能仅修改分片度。
+**多卡配置与扩展条件**　[具身构建函数](../../../hyper_parallel/models/embodied.py#L295-L331)要求数据并行度和分片度均等于训练进程数。例如 [GR00T 双卡配置](groot-n17-recipe.md#L55-L59)使用两个进程，分片度为 2，每卡微批量为 1。每卡累积两个微批时，全局批量为 4，分片度仍为 2。
+
+[通用 HyperAutoModel](../../../hyper_parallel/models/_transformers/model_builder.py#L252-L295)可先规划 TP、CP 和专家并行（EP）布局，再按配置[应用 FSDP2](../../../hyper_parallel/models/_transformers/model_builder.py#L727-L747)。四套配方如需组合这些策略，还需接入相应的模型分片规则、设备网格和输入布局。
 
 <a name="视频帧与动作序列的时序校验"></a>
 <a name="重叠窗口的数据复用"></a>
@@ -342,7 +346,7 @@ HyperParallel 已支持在数据并行（DP）组内按样本计算成本分配�
 
 ### 3.4 异构子模型协同并行
 
-[GR00T N1.7 配方](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)将主干和动作头封装为一次策略调用。上游策略直接调用内部模型的 `forward`，因此配方设置 `root_only: true`，指定 FSDP2 在根模块统一收集参数。该选项决定收集边界。[配方默认分片度为 1](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L67-L74)，只有运行时启用多卡分片才会发生跨卡参数收集。若要让主干和动作头独立分片，首先要确认两者的调用能触发各自的参数收集与释放。
+第 3.1 节中的 GR00T 主干与动作头共用一个分片边界。若改为独立分片，需先确认两个模块的实际调用都能触发各自的参数收集与释放，再评估跨设备传输特征的代价。
 
 | 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
 | --- | --- | --- |
