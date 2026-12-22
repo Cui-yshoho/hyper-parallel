@@ -175,13 +175,14 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 #### 1.5.2 AI Infra 自动优化实践
 
-| 公开项目 | 优化对象与验证方法 | 对具身训练的启发 |
-| --- | --- | --- |
-| [AutoResearch](https://github.com/karpathy/autoresearch) | 智能体改写训练代码，固定单次训练时间，按验证集每字节比特数筛选 | 沿用试验、记录和回滚流程。评测训练系统时固定模型目标与训练量 |
-| [ForgeTrain](https://github.com/OpenBMB/ForgeTrain) | 项目公开了智能体生成的预训练框架，README 将生成框架所用的工具链列为待发布 | 可以让智能体生成模型专用实现，先逐层核对结果，再验证完整更新 |
-| [ResearchBoost-Agent · RSI-Infra Bench](https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench) | 公开分支列出八道训练加速题，由冻结的判题器检查正确性并计时 | 逐项核验相机覆盖范围、分支执行记录与训练工作量 |
-| [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 在推理服务中通过热更新缩短候选验证周期 | 训练环境可复用，正式复测须重置权重、优化器与随机状态 |
-| [Recurva](https://github.com/LARK-AI-Lab/Recurva) | 内层优化训练程序，外层依据多次内层试验的结果评价优化方法 | 将候选训练代码和提出候选的工作流分别版本化，在留出任务上检验改进 |
+| 公开项目 | 发布团队 | 公开内容与验证方法 | 对具身训练的启发 |
+| --- | --- | --- | --- |
+| [AutoResearch](https://github.com/karpathy/autoresearch) | Andrej Karpathy（个人项目） | 公开训练脚本与智能体实验规则。每次训练 5 分钟，按验证集每字节比特数筛选改动 | 复用实验记录与回滚流程。评测系统加速时固定训练目标和工作量 |
+| [ForgeTrain](https://github.com/OpenBMB/ForgeTrain) | [面壁智能](https://openbmb.cn/newsroom/forgetrain-ai-written-training-framework)（OpenBMB 社区发布） | 已开源智能体生成的预训练框架，生成框架所用的工具链仍列为待发布 | 对生成的模型专用实现先逐层核对数值，再验证完整参数更新 |
+| [ResearchBoost-Agent · RSI-Infra Bench](https://github.com/DAGroup-PKU/ResearchBoost-Agent/tree/bench) | [北京大学 DAGroup](https://github.com/DAGroup-PKU) · ResearchBoost-Agent 团队 | 公开 8 道训练加速题，由固定判题器检查正确性并计时。MiniMax M4 是参评模型之一 | 逐项核验相机覆盖范围、分支执行记录与训练工作量 |
+| [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 小红书 [RAI Studio · RedRSI 团队](https://arxiv.org/pdf/2612.18163) | 公开推理服务优化系统，通过热更新缩短候选验证周期 | 复用训练环境，正式复测前重置权重、优化器和随机状态 |
+| [Recurva](https://github.com/LARK-AI-Lab/Recurva) | [香港科技大学（广州）LARK 实验室](https://github.com/LARK-AI-Lab)等 | 公开嵌套优化框架。外层提出新的优化方法，运行内层实验评估该方法的收益 | 分别管理训练代码与优化流程的版本，在留出任务上检验改进 |
+| [MiniMax M2.7 自改进实践](https://www.minimax.io/blog/minimax-m27) | MiniMax | [模型仓库](https://github.com/MiniMax-AI/MiniMax-M2.7)与技术文章公开了实验方法。内部系统收集反馈、构建评测集并更新技能与记忆，未见完整实验工具链源码 | 将取数诊断、通信分析等经验写成可复测的技能，独立验证技能更新能否减少后续实验成本 |
 
 <a name="自动调优与自进化的技术路线"></a>
 
