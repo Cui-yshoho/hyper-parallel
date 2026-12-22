@@ -6,48 +6,63 @@
 
 ### 公开实验与性能瓶颈
 
-#### 多视角视频预处理
+#### 异构数据处理与跨卡负载均衡
 
-多路相机画面需要同步增强、缩放与拼接。百度 LoongForge 团队在 Cosmos 3 训练中发现，CPU 预处理使 GPU 等待输入，取批阶段占单步训练时间的 **45%**。将计算密集的预处理迁移到 GPU 后，该占比降至 **5%**。
+**同一条轨迹，各模态分别处理，按时间对齐。** [Praxis-1 §2.5](https://arxiv.org/html/2612.04352v1#S2.SS5) 将多路画面等比例缩放后拼接，对机器人起始位姿逐维标准化，将机械臂运动转换为相对起始位姿的变化量，夹爪指令则保留绝对值。
+
+![相机与激光雷达采用不同时间采样率，橙色虚线标出共同时间点](figures/cosmos3-sensors-fig19.png)
+
+[Cosmos Sim 图 19](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=45) 展示了为什么不能按帧号配对。相机视频从每秒 30 帧压缩到每秒 7.5 个特征时间点，激光雷达保留每秒 10 次扫描。图中 **0.4 秒**对应相机特征 C₃ 和雷达扫描 L₄。切分训练窗口时，两路数据共用时间边界，各自计算采样范围。
+
+**同一步训练，各卡协调选择数据。** Cosmos 3 的视频样本常比图像样本多出两个数量级的序列位置。若各卡独立抽样，处理短样本的卡会在梯度同步时等待。
+
+![Cosmos 3 图 12，图像、视频、动作或音频独立预取，各卡同步选择数据流](figures/cosmos3-loader-fig12.png)
+
+[Cosmos 3 图 12 与 §5.2.1](https://arxiv.org/pdf/2606.02800v4#page=38) 左侧按数据流独立读取和预取，中间统一选择本步的模态和分辨率，右侧各卡从本地缓冲区取不同样本组批。相比各卡独立选择数据流，端到端训练吞吐提高 **54%**。
+
+**多视角视频预处理。** 即使各卡负载接近，画面增强、缩放和拼接仍可能让训练等待输入。
 
 ![LoongForge 图 A16：取批阶段占训练步时的比例从 45% 降至 5%](https://arxiv.org/html/2611.25460v1/fig_cosmos3_preprocessing.svg)
 
-*来源：[LoongForge-Embodied，附录 A.8，图 A16](https://arxiv.org/html/2611.25460v1#A1.F16) · [三视角预处理实现](https://github.com/baidu-baige/LoongForge/blob/22cf0d11b63ae96597d90f76de46afcb9b30f35b/loongforge/data/embodied/cosmos3/transforms/cosmos3_preprocessor.py#L85-L98)。图中比较的是耗时占比，端到端提速需另行测量。*
+[LoongForge 图 A16](https://arxiv.org/html/2611.25460v1#A1.F16) 中，Cosmos 3 将计算密集的[三视角预处理](https://github.com/baidu-baige/LoongForge/blob/22cf0d11b63ae96597d90f76de46afcb9b30f35b/loongforge/data/embodied/cosmos3/transforms/cosmos3_preprocessor.py#L85-L98)从 CPU 移至 GPU 后，取批占训练步时的比例从 **45% 降到 5%**。该图衡量取批耗时占比，不能据此换算吞吐增幅。
 
-#### 异构子模型的参数分片与设备分配
+#### 异构子模型的分片与设备分配
 
-**Praxis-1 · 跨分支通信。** 动作专家读取视频编码器中 8 层的输出，动作损失沿这些连接回传。Runway 将两个模块独立分片并重排通信顺序，组合优化后，每个训练进程比 FSDP2 基线少用 **5.7 GB** 显存。
+**Praxis-1 按模块安排参数通信。** 动作专家读取视频编码器中 8 层的输出，动作损失沿相同路径回传。训练时需要决定哪些层一起收集参数、何时提前发起通信。
 
 ![Praxis-1 图 1，视频编码器与动作专家之间的特征连接](figures/praxis-1-fig1.png)
 
-*[Praxis-1 图 1](https://arxiv.org/pdf/2612.04352v1#page=5) 中的蓝色箭头表示特征依赖。[独立分片](https://arxiv.org/pdf/2612.04352v1#page=32)不代表两个分支使用不同设备组。*
+[图 1](https://arxiv.org/pdf/2612.04352v1#page=5) 的蓝色箭头表示特征依赖，未标示设备分组。Runway 在改造的 SimpleFSDP 中分别管理主干和动作专家的分片，并重排跨层通信。相比 FSDP2，[组合优化](https://arxiv.org/pdf/2612.04352v1#page=32)每个训练进程节省 **5.7 GB** 显存。
+
+对应到 HyperParallel，可先用 [fully_shard](https://github.com/Cui-yshoho/hyper-parallel/blob/e959f1f2fea01546fdf4c5ba00ed2fe750f2db7c/hyper_parallel/core/fully_shard/api.py#L697) 设置分片边界（wrap），再用[前向和反向预取](https://github.com/Cui-yshoho/hyper-parallel/blob/e959f1f2fea01546fdf4c5ba00ed2fe750f2db7c/hyper_parallel/core/fully_shard/api.py#L202-L223)安排下一组参数的收集时机。原报告还使用了自定义通信重排，以上两项配置能复现多少收益需单独验证。
 
 ![Praxis-1 表 11 第二阶段，末行为延迟跨副本梯度同步的独立对照](figures/praxis-1-table11-stage2.png)
 
-*[表 11 末行](https://arxiv.org/html/2612.04352v1#S10.T11) 是另一项实验。32 张 H100 上，两个副本在每次参数更新前只同步一次梯度，训练吞吐提升 **6%**。*
+[表 11 末行](https://arxiv.org/html/2612.04352v1#S10.T11) 说明**梯度累积期间可以减少跨副本同步**。32 张 H100 分为两个副本，组内仍逐小批次归并梯度，跨副本仅在更新参数前同步一次，吞吐提高 **6%**。这项实验改变的是[同步频率](https://github.com/Cui-yshoho/hyper-parallel/blob/e959f1f2fea01546fdf4c5ba00ed2fe750f2db7c/hyper_parallel/core/fully_shard/api.py#L387-L396)，与参数预取分开评估。
 
-**XMimic 与 XSoma · 按负载分配设备。** 人形机器人强化学习中，数据采集、世界模型更新和策略更新可以分卡并行。两项任务的耗时分布不同，适合的分工也不同。
+**XMimic 与 XSoma 按阶段耗时分配设备。** 两项人形机器人训练实验都使用四张 H100，但最耗时的环节不同。
 
 ![XMimic 与 XSoma 图 2，左右分别展示两种任务从单卡串行到四卡并行的实测时间线](figures/xmimic-xsoma-fig2.png)
 
-*[原论文图 2](https://arxiv.org/pdf/2611.20452v1#page=2) ｜ 上排为单卡，下排为四卡。蓝色表示世界模型更新，红色表示策略更新。*
+[图 2](https://arxiv.org/pdf/2611.20452v1#page=2) 上排显示单卡串行耗时，下排显示四卡并行时间线。比较上排各色条带的宽度，就能看出两种分工的依据。
 
-- **XMimic（左）** 的三个阶段耗时接近，各用一张卡，第四张卡负责评估。四卡每秒迭代次数约为单卡的 **3 倍**，但达到目标所需的迭代次数增加约 **10%**。
-- **XSoma（右）** 的策略更新占单卡迭代时间约 **70%**，因此用一张卡采集数据并更新世界模型，另外三张卡并行计算策略梯度。
+- **左图 XMimic** 的采集、世界模型更新和策略更新耗时接近，三项各占一卡并发执行，第四卡评估。四卡每秒迭代次数约为单卡的 **3 倍**，但使用旧参数使达标所需迭代增加约 **10%**。
+- **右图 XSoma** 的策略更新（红色）占单卡步时约 **70%**。单独分给它一张卡仍会拖慢整轮训练，因此用三卡并行算策略梯度，余下一卡负责采集与世界模型更新。
 
-**本项目验证方向。** 上述强化学习任务允许使用前几轮的模型参数。视频与动作联合训练应先确认跨分支梯度一致，再在相同卡数下比较共享设备与分组执行的通信等待和训练吞吐。
+**分卡训练的前提。** 这两项强化学习任务能用上一轮或更早的模型参数换取并发。Praxis-1 的动作专家依赖本轮视频特征。若拆到不同设备组，前向要传特征，反向要传梯度。固定卡数并对齐梯度后，只有并发节省的时间超过传输与等待成本，分组才有收益。
 
-#### 时空长序列与计算负载
+#### 世界模型的训练窗口与序列规模
 
-多视角视频增加空间信息，连续观测拉长时间跨度。[GR00T 2 多视角预训练](https://research.nvidia.com/labs/gear/gr00t-2/assets/gr00t2_whitepaper.pdf#page=131)将多个窗口打包到 32,768 个序列位置中。[Cosmos 3 视频预训练](https://arxiv.org/html/2606.02800v4#S4.SS2.SSS1)混合 256p 至 720p 视频，每条打包序列预算为 74,000 个位置。单个样本实际参与注意力计算的长度还取决于视频压缩方式和注意力掩码。
+**长序列既来自更长的动作历史，也来自同一时刻的多路传感器。** 下表区分单样本长度、打包预算和数据集规模。序列位置（token）指编码后送入模型的计算单元。
 
-下图每组左柱为前向、右柱为反向，蓝色表示自注意力耗时。3B 视频扩散模型的单条视频序列从 20K 增至 200K 时，**自注意力占前向计算时间的比例从 56% 升至 93%，占反向计算时间的比例从 52% 升至 91%**。
+| 训练任务 | 数据与训练窗口 | 模型实际处理的规模 |
+|---|---|---|
+| [Praxis-1 机器人操作](https://arxiv.org/html/2612.04352v1#S2.SS2) | [DROID、ABC-130K 等](https://arxiv.org/html/2612.04352v1#S3.SS2)，[每个窗口 93 帧](https://arxiv.org/html/2612.04352v1#A2.T14)，分 4 段预测 | 同时保留干净历史与加噪目标，主干每个样本约 **1.24 万**个位置 |
+| [Cosmos 3 视频预训练](https://arxiv.org/pdf/2606.02800v4#page=28) | 256p、480p 最长 400 帧，720p 最长 300 帧 | 多个片段可拼成一条序列，**7.4 万**是打包预算 |
+| [Cosmos3-Nano-Sim-Bimanual](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=22) | AgiBot、YAM 机器人示范，人手操作和仿真轨迹 | [最长 901 帧](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)，每 4 步动作对应一个压缩后的视频时间段 |
+| [Cosmos3-Nano-Sim-Auto](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=48) | MADS 约 98.8 万条原始记录。长窗口示例为 7 路 720p 相机各 397 帧、133 次雷达扫描和对应控制信息 | 约 13.2 秒的[单个片段](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)在加入文本前已占 **153 万**个位置 |
 
-![DSV 图 2：两种视频模型在不同序列长度下的前向和反向耗时构成](https://arxiv.org/html/2502.07590v1/attention_bottleneck.svg)
-
-*来源：[香港中文大学、阶跃星辰等，DSV 图 2](https://arxiv.org/html/2502.07590v1#S2.F2)。图中为视频全局注意力实验，200K 是压力测试长度。*
-
-[Cosmos 3 技术报告 §5.2.4](https://arxiv.org/html/2606.02800v4#S5.SS2.SSS4)给出了一种优化方法。显存允许时，保留注意力输出，减少反向传播时的重复计算。在 74,000 个位置的预算下，Cosmos3‑Nano 端到端训练吞吐提升 **13%**。
+**如何切分。** [驾驶世界模型训练](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)用 32 路上下文并行（CP）切分同一条序列，同时用 64 路全分片数据并行（FSDP）分摊参数、梯度和优化器状态，两组设备有重叠。评估 Hyper 时，应分别测试长时间窗口与多传感器输入，按编码后的实际长度选择切分度。
 
 ### 通用训练框架与模型专用实现
 
