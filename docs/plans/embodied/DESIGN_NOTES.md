@@ -93,9 +93,11 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 
 #### 1.2.2 已有实践：参数分片与通信优化
 
-- **π₀ · 按张量大小分片**　[openpi](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100) 默认复制小于 4 MiB 的张量，较大矩阵沿可整除的维度切分。
-- **LingBot-VLA 2.0 · 按层分片**　[RoboTwin 微调配置](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/configs/vla/robotwin/robotwin.yaml#L29-L54)对[主干的语言解码层](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L340-L366)和[动作专家的解码层](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L262-L291)分别采用 FSDP2 分片。两者均[在前向后保留完整层参数](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L203-L237)，用额外显存换取反向时少一次参数聚合。
-- **Praxis-1 · 跨层通信调度**　Runway 独立管理视频主干与动作专家的分片，并调整跨层通信顺序。[组合优化](https://arxiv.org/pdf/2612.04352v1#page=32)相比 FSDP2 每个训练进程节省 **5.7 GB** 显存。
+| 模型 | 训练时如何分片 | 对显存与通信的影响 |
+| --- | --- | --- |
+| [π₀](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/sharding.py#L49-L100) | 视觉语言主干和动作专家共用一套规则。每卡保留小于 4 MiB 的完整参数张量，可均分的大矩阵由多卡分摊。 | 大矩阵分片节省显存，小张量保留副本，计算前无需跨卡拼回。 |
+| [LingBot-VLA 2.0](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/configs/vla/robotwin/robotwin.yaml#L29-L54) | RoboTwin 微调时，视觉语言主干中的[语言模型](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L340-L366)和[动作专家](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L262-L291)都用 FSDP2，逐层切分参数。 | 两个分支都[保留前向计算时聚合的完整参数](https://github.com/Robbyant/lingbot-vla-v2/blob/be969b8fd117fb70550c5d4bf4bc328211b5b1b6/lingbotvla/distributed/torch_parallelize.py#L203-L237)，反向计算可直接复用，代价是占用更多显存。 |
+| [Praxis-1](https://arxiv.org/pdf/2612.04352v1#page=32) | 视频主干和动作专家各自分片。主干参数分摊到 64 张卡上，组间复制，并按层调整通信顺序。 | 多项优化合计比 FSDP2 基线每个训练进程少用 **5.7 GB** 显存。 |
 
 ![Praxis-1 表 11 第二阶段，末行为延迟跨副本梯度同步的独立对照](figures/praxis-1-table11-stage2.png)
 
