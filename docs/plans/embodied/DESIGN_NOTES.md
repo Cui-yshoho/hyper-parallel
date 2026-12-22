@@ -364,13 +364,23 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 ### 4.1 从程序搜索到研究智能体的递归自改进
 
+<a name="autoresearch-单智能体实验闭环"></a>
+
+**Andrej Karpathy · AutoResearch 的单智能体实验流程**
+
+[AutoResearch](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/README.md#L7-L17) 由研究者在 `program.md` 中规定实验目标和修改范围。智能体先运行原始配置建立基线，随后只修改 `train.py` 中的模型结构、优化器或训练参数。`prepare.py` 固定数据准备和评测方法。每轮在单张 GPU 上训练 5 分钟，以验证集每字节比特数（`val_bpb`）衡量预测效果，数值越低越好。
+
+[仓库的示例记录](https://github.com/karpathy/autoresearch/blob/228791fb499afffb54b46200aca536f79142f117/program.md#L83-L104)展示了连续两次修改。智能体将学习率提高到 0.04 后，`val_bpb` 从 0.9979 降至 0.9932，保留该提交。随后改用 GeLU 激活函数，指标升至 1.0050，智能体撤销这次修改，保留上轮的学习率设置。两次结果都写入 `results.tsv`，供后续选取实验方向。
+
+AutoResearch 由智能体逐轮改进训练程序，研究者维护实验规则。本文的具身训练 Benchmark 复用这套记录和回滚机制，固定训练工作量与质量门槛，比较完成相同参数更新所需的时间。
+
 **Google DeepMind · AlphaEvolve 的程序搜索架构**
 
 ![AlphaEvolve 从程序库抽样，由模型生成修改，评估后写回程序库](figures/alphaevolve-fig2.png)
 
 *图 12　[Google DeepMind，AlphaEvolve，图 2（v1，第 4 页）](https://arxiv.org/pdf/2506.13131v1#page=4) · 保留完整架构图，裁去页眉和原图注。*
 
-AlphaEvolve 从程序库中选取已有实现，由语言模型生成代码修改，评估器执行修改后的程序并打分。控制器将新程序和分数写回程序库，供下一轮搜索使用。图 12 右侧输出的是得分最高的程序。
+AutoResearch 从最近保留的提交继续修改。AlphaEvolve 则从程序库中选取已有实现，由语言模型生成代码修改，评估器执行修改后的程序并打分。控制器将新程序和分数写回程序库，供下一轮搜索使用。图 12 右侧输出的是得分最高的程序。
 
 **Weco AI · AIDE² 的双层搜索架构**
 
@@ -440,7 +450,6 @@ AIDE² 将研究智能体自身的代码也纳入搜索。图 13 左侧的外循
 
 按首帧保留、时间压缩 4 倍、空间压缩 8 倍、空间分块 2 × 2 估算，13 帧对应 4 × 16 × 20 = **1,280** 个视频位置。若扩展到 81 帧、720 × 1,280，则为 21 × 45 × 80 = **75,600**。三路独立编码后拼接才会达到 226,800。两种分辨率应分别建题，以实际分块张量核定长度。
 
-<a name="autoresearch-单智能体实验闭环"></a>
 <a name="多智能体优化与独立评测"></a>
 
 ### 4.4 从候选搜索到独立验收
