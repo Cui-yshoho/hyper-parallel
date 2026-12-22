@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 628" width="1200" height="628" role="img" aria-labelledby="title desc">
+<title id="title">AutoResearch 单智能体实验流程</title>
+<desc id="desc">研究者维护实验规则。智能体运行基线后，修改训练脚本，单卡训练，读取固定评测结果，记录实验并保留或撤销修改。</desc>
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 0 8Z" fill="#365575"/></marker><marker id="ret" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 0 8Z" fill="#08796e"/></marker></defs>
+<rect width="1200" height="628" fill="white"/>
+<g font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" text-anchor="middle" fill="#173451"><rect x="35" y="15" width="405" height="105" rx="12" fill="#eef3f8" stroke="#9eb3ca" stroke-width="1.8"/>
+<text x="237" y="56" font-size="26" font-weight="700" fill="#183753">研究者维护实验规则</text>
+<text x="237" y="94" font-size="24" font-weight="600" fill="#183753">program.md</text>
+<rect x="490" y="15" width="675" height="105" rx="12" fill="#eef3f8" stroke="#9eb3ca" stroke-width="1.8"/>
+<text x="827" y="56" font-size="26" font-weight="700" fill="#183753">固定数据、训练时长与评测方法</text>
+<text x="827" y="94" font-size="22" font-weight="600" fill="#183753">prepare.py   ·   TIME_BUDGET   ·   evaluate_bpb()</text>
+<path d="M237 120V190" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<path d="M642 120V190" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<path d="M1004 120V190" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="35" y="192" width="405" height="170" rx="12" fill="#e9f2ff" stroke="#739ecd" stroke-width="1.8"/>
+<text x="237" y="235" font-size="28" font-weight="700" fill="#183753">智能体修改 train.py</text>
+<text x="237" y="282" font-size="23" font-weight="400" fill="#183753">从基线或上轮保留的版本出发</text>
+<text x="237" y="322" font-size="23" font-weight="400" fill="#183753">调整模型或优化器，提交改动</text>
+<rect x="490" y="192" width="305" height="170" rx="12" fill="#e9f2ff" stroke="#739ecd" stroke-width="1.8"/>
+<text x="642" y="235" font-size="28" font-weight="700" fill="#183753">单卡训练</text>
+<text x="642" y="282" font-size="23" font-weight="400" fill="#183753">训练预算 5 分钟</text>
+<text x="642" y="322" font-size="23" font-weight="400" fill="#183753">日志写入 run.log</text>
+<rect x="845" y="192" width="320" height="170" rx="12" fill="#e9f2ff" stroke="#739ecd" stroke-width="1.8"/>
+<text x="1005" y="235" font-size="28" font-weight="700" fill="#183753">智能体读取结果</text>
+<text x="1005" y="282" font-size="22" font-weight="400" fill="#183753">验证集 val_bpb 越低越好</text>
+<text x="1005" y="322" font-size="23" font-weight="400" fill="#183753">同时记录峰值显存</text>
+<path d="M440 277H488" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<path d="M795 277H843" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<path d="M1005 362V414" fill="none" stroke="#365575" stroke-width="3" marker-end="url(#arr)"/>
+<rect x="35" y="416" width="1130" height="122" rx="12" fill="#ebf7f4" stroke="#69a99e" stroke-width="1.8"/>
+<text x="214" y="465" font-size="26" font-weight="700" fill="#095d56">实验记录</text>
+<text x="214" y="505" font-size="24" font-weight="600" fill="#095d56">results.tsv</text>
+<path d="M387 433V521" stroke="#9ccbc2" stroke-width="2"/><path d="M636 433V521" stroke="#9ccbc2" stroke-width="2"/><path d="M912 433V521" stroke="#9ccbc2" stroke-width="2"/><text x="512" y="463" font-size="24" font-weight="700" fill="#09685b">指标降低</text>
+<text x="512" y="505" font-size="22" font-weight="400" fill="#183753">保留提交</text>
+<text x="774" y="463" font-size="24" font-weight="700" fill="#90471e">持平或变差</text>
+<text x="774" y="505" font-size="22" font-weight="400" fill="#183753">撤销本次修改</text>
+<text x="1038" y="463" font-size="24" font-weight="700" fill="#90471e">运行失败</text>
+<text x="1038" y="505" font-size="22" font-weight="400" fill="#183753">排查后重试或放弃</text>
+<path d="M774 538V590H14V277H34" fill="none" stroke="#08796e" stroke-width="3" marker-end="url(#ret)"/>
+<text x="395" y="576" font-size="22" font-weight="600" fill="#08796e">根据实验记录选择下一次修改</text>
+</g></svg>
