@@ -295,6 +295,17 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 HyperParallel 提供[设备网格与参数分片](../../../hyper_parallel/__init__.py)、[上下文并行](../../../hyper_parallel/core/context_parallel/context_parallel.py)等通用能力。RSI 负责在多轮训练试验之间生成和筛选候选策略，评测方法见[第四章](#任务配置与调优流程)。
 
+**通用 AutoModel 与具身配方的并行路径**
+
+[Trainer](../../../hyper_parallel/trainer/base.py#L389-L405)将分布式配置传给配方指定的模型构建函数。判断模型可用的并行方式，需要同时核对构建函数、运行时设备网格和模块分片边界。
+
+| 构建路径 | 并行策略如何生效 | 适用范围 |
+| --- | --- | --- |
+| [HyperAutoModel](../../../hyper_parallel/models/_transformers/auto_model.py#L479-L501) | [分片规划器](../../../hyper_parallel/models/_transformers/model_builder.py#L252-L295)按 TP、CP、EP 配置生成布局，再按配置[应用 FSDP2](../../../hyper_parallel/models/_transformers/model_builder.py#L727-L747)。 | 支持在模型适配和网格约束允许时组合多维并行。FSDP2 负责模型状态分片，是否切分序列由 CP 配置和注意力实现决定。 |
+| [具身配方的原生构建函数](../../../hyper_parallel/models/embodied.py#L269-L331) | `build_embodied_model` 调用 `build_data_parallel_model`，检查 `dp_size == dp_shard_size == world_size`。多进程时调用 `FSDP2Manager.parallelize`。 | 本分支 [GR00T](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L5)、[π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml#L1-L6)、[Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml#L1-L7) 和 [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L8) 示例选择此路径。该检查限制这些配方直接启用 CP、TP 或 PP，但保留了多卡 FSDP2 分片能力。 |
+
+以 8 卡为例，按[网格计算规则](../../../hyper_parallel/distributed/mesh.py#L104-L128)，TP=PP=1、CP=2 时 DP=4，FSDP 分片度可取 8。该组合满足通用拓扑的整除条件，但在上述原生构建函数中，DP=4 不满足全局进程数为 8 的检查。接入时应复用通用并行规划，补齐模型分片规则和输入布局，不能仅修改分片度。
+
 <a name="视频帧与动作序列的时序校验"></a>
 <a name="重叠窗口的数据复用"></a>
 
@@ -303,9 +314,9 @@ HyperParallel 提供[设备网格与参数分片](../../../hyper_parallel/__init
 | 技术方向 | 典型模型与训练特征 | Hyper 现有入口 | 框架设计 |
 | --- | --- | --- | --- |
 | [异构数据处理与跨卡负载均衡](#异构数据处理与跨卡负载均衡) | OpenWAM-α 的双相机视频与动作采样频率不同 | [轨迹窗口](../../../hyper_parallel/data/embodied/trajectory.py)、[分布式负载均衡](#轨迹窗口负载均衡) | 以完整轨迹窗口为分配单位，按读取与计算开销均衡各卡负载，复用重复访问的源帧 |
-| [异构子模型协同并行](#异构子模型的分片与设备分配) | GR00T 动作头读取主干输出，Praxis-1 动作专家依赖多层视频特征 | [策略模型封装](../../../hyper_parallel/components/modules/policy.py)、[参数分片](../../../hyper_parallel/__init__.py) | 按子模型计算量和显存需求分别配置分片，根据特征依赖与梯度路径安排跨卡传输 |
-| [时空长序列并行](#时空长序列并行) | Cosmos 视频序列长度随帧数和分辨率增长 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L448)、[fully_shard](../../../hyper_parallel/__init__.py) | 按视频时空位置切分序列，联合配置上下文并行与参数分片，控制激活和模型状态的显存占用 |
-| [混合注意力并行](#混合注意力并行) | Fast-WAM 首帧模式与 OpenWAM 双向模式的跨分支可见范围不同 | [注意力并行接口](../../../hyper_parallel/core/context_parallel/context_parallel.py#L499-L526) | 根据掩码划分有效计算块，均衡各卡计算量，并限制跨卡传输的特征范围 |
+| [异构子模型协同并行](#异构子模型的分片与设备分配) | GR00T 动作头读取主干输出，Praxis-1 动作专家依赖多层视频特征 | [策略模型封装](../../../hyper_parallel/components/modules/policy.py)、[参数分片](../../../hyper_parallel/__init__.py) | [按分支配置分片与特征传输](#子模型分片与调度) |
+| [时空长序列并行](#时空长序列并行) | Cosmos 视频序列长度随帧数和分辨率增长 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L448)、[fully_shard](../../../hyper_parallel/__init__.py) | [按时空位置切分序列，组合 CP 与参数分片](#视频序列并行) |
+| [混合注意力并行](#混合注意力并行) | Fast-WAM 首帧模式与 OpenWAM 双向模式的跨分支可见范围不同 | [注意力并行接口](../../../hyper_parallel/core/context_parallel/context_parallel.py#L499-L526) | [按掩码分配查询块与通信范围](#混合注意力调度) |
 
 现有接口的覆盖范围与模型适配进度见[项目状态](STATUS.md)。[OpenWAM-α 技术案例](OPENWAM_CASE.md)给出轨迹窗口、联合注意力和验证条件的具体分析。
 
@@ -326,11 +337,71 @@ HyperParallel 已支持在数据并行（DP）组内按样本计算成本分配�
 
 **OpenWAM-α 验证方案**　每路相机在 32 个动作步内按 4 步间隔取 9 帧。固定形状下，各窗口的主干计算量接近，随机访问视频的解码开销仍可能不同。以原配方为基线，分别对照在线提取与离线元数据直读、仅按主干计算量与加入解码成本的分配策略、关闭与开启双缓冲预取。固定每个优化步的样本集合与随机种子，核对轨迹边界、源帧时间戳、动作坐标、补齐掩码、全局有效监督数和断点恢复后的样本顺序。记录各卡取数等待、重复解码帧数、未被计算覆盖的 H2D 时间和端到端步时。若重排增加随机读取开销且步时无改善，保留原采样顺序。
 
+<a name="子模型分片与调度"></a>
+
+### 3.4 异构子模型协同并行
+
+[GR00T N1.7 配方](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)将主干和动作头封装为一次策略调用。上游策略直接调用内部模型的 `forward`，因此配方设置 `root_only: true`，指定 FSDP2 在根模块统一收集参数。该选项决定收集边界。[配方默认分片度为 1](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L67-L74)，只有运行时启用多卡分片才会发生跨卡参数收集。若要让主干和动作头独立分片，首先要确认两者的调用能触发各自的参数收集与释放。
+
+| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| --- | --- | --- |
+| 模块分片 | [FSDP2Manager](../../../hyper_parallel/distributed/_builder/fsdp_adapter.py#L801-L845)支持按根模块或选定子模块组织分片。[具身构建入口](../../../hyper_parallel/models/embodied.py#L295-L331)要求全部进程属于同一数据并行分片组。 | 先在同一组内验证主干、动作头独立收集参数。跨组执行还需为各分支分配设备，明确参数归属、梯度同步组和执行顺序。 |
+| 特征与梯度 | [策略封装](../../../hyper_parallel/components/modules/policy.py#L100-L124)保留原生策略的前向与损失计算，可作数值对照。 | 按接收层记录特征形状、样本顺序和使用时刻。对第 1.2 节 Praxis-1 的八处特征连接，按消费顺序发送。动作损失需更新主干时，反向汇总各连接的梯度。 |
+| 损失归约 | [监督计数接口](../../../hyper_parallel/components/losses/model_output.py#L100-L125)按掩码统计 GR00T 有效动作元素。 | 跨组传递损失和计数时，每份监督只计一次。按全局有效元素数加权，避免不同分支的副本重复参与归约。 |
+
+**GR00T 验证方案**　固定全局批次和可训练参数，依次比较根模块分片、同组分层分片和跨组执行。核对主干与动作头的梯度及一步更新，分别记录参数收集、特征传输、分支等待和峰值显存。若跨组等待抵消计算收益，保留同组分片。Praxis-1 用于分析多层依赖，尚未在本分支验证。
+
+<a name="视频序列并行"></a>
+
+### 3.5 时空长序列并行
+
+按第 4.3 节的分块假设，Cosmos Bridge 短窗口有 1,280 个视频位置，扩展窗口有 75,600 个。参数分片可降低每卡模型状态占用，单个长视频产生的激活仍需沿序列切分。HyperParallel 已提供上下文并行（CP）通信接口，接入具身配方还需将视频位置、条件和监督目标映射到同一分片。
+
+| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| --- | --- | --- |
+| 序列切分 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L455)支持 Ulysses、局部查询配合全量 K/V，以及两者的混合方式。Ulysses 子组大小须整除相应注意力头数。 | 为每个位置保留样本、视角、时间和空间坐标。视频分块、位置编码、噪声与监督掩码按相同索引切分。首帧条件可复制，动作按原时间区间关联。 |
+| 通信与显存 | [布局转换](../../../hyper_parallel/core/context_parallel/context_parallel.py#L385-L423)在序列维与头维间交换数据，或沿序列维收集 K/V。前者增加全交换通信，后者保留完整 K/V。 | 按实测峰值显存与通信等待选模式。头数不可整除时改用较小的 Ulysses 子组或收集 K/V，序列补齐位须同时排除在注意力和损失之外。 |
+| 与参数分片组合 | [具身模型构建](../../../hyper_parallel/models/embodied.py#L269-L330)可复用模型加载和参数分片流程，第 3.1 节所述原生构建路径需要适配 CP 网格。 | 扩展设备网格和采样逻辑，让同一 CP 组取得同一窗口，再切分位置。按有效预测位置归约损失，核对参数梯度的同步范围与缩放。 |
+
+**Cosmos 验证方案**　先用能在单卡运行的短窗口，对照 CP=1 与 CP=2 重组后的逐位置输出、梯度和参数更新，再对长窗口测量每卡峰值显存、通信等待和有效视频位置吞吐。短窗口若通信开销更高，沿用 CP=1。长窗口单独报告可运行规模和步时，不能用不同长度的两次运行计算加速比。
+
+<a name="混合注意力调度"></a>
+
+### 3.6 混合注意力并行
+
+第 1.4 节的两种模式对同一条通信有不同要求。Fast-WAM 首帧模式下，动作查询无需读取未来视频的键和值（K/V）。OpenWAM Mutual 模式下，动作与未来视频相互可见，按分支分卡时两个方向都需交换特征。仅按序列长度均分无法反映这种差异。
+
+| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| --- | --- | --- |
+| 注意力入口 | [ContextParallel.apply](../../../hyper_parallel/core/context_parallel/context_parallel.py#L473-L526)在注意力模块上注册钩子，按参数位置或名称识别 Q、K、V。[OpenWAM 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L8)在联合前向中调用投影。 | 在投影完成后的联合注意力调用处暴露 Q、K、V 和全局位置，保留各分支输出的拆分顺序。直接调用函数时需增加模块封装或显式通信。 |
+| 计算分配 | [首尾查询交换](../../../hyper_parallel/core/context_parallel/context_parallel.py#L455-L471)仅适用于 `ulysses_degree=1`，可作为负载均衡对照。 | 从原始掩码区分完全可见、部分可见和完全屏蔽的块。按实际内核耗时分配查询块，部分可见块保留逐元素掩码。 |
+| 跨卡通信 | [完整 K/V 收集](../../../hyper_parallel/core/context_parallel/context_parallel.py#L580-L612)可作为保留原始掩码的参考路径。 | 仅在整块不可见时省去对应传输。一个查询块访问多卡 K/V 时统一计算 Softmax 归一化因子，反向将各处贡献累加回源分片。 |
+
+**双模式验证方案**　固定输入、噪声和随机状态，分别对照原始联合注意力的输出与梯度。单独扰动未来视频的 K/V，Fast-WAM 首帧模式的动作输出应保持不变。Mutual 模式则要复现参考实现对该扰动的响应。记录最慢卡注意力耗时、通信字节数和整步耗时。若块划分或通信合并开销过高，回退到完整 K/V 路径。
+
 <a name="任务配置与调优流程"></a>
 
 ## 4 具身训练 RSI 与 Benchmark 设计
 
-### 4.1 HyperInfraRSI 的试验流程与控制器
+### 4.1 研究智能体架构与 HyperInfraRSI 控制器
+
+#### 4.1.1 研究智能体架构与递归自改进
+
+以“降低视频训练等待时间”为例，修改预取代码、更新诊断技能和改写生成诊断策略的程序，分别改变训练程序、智能体的工作方法和改进方法本身。区分这些架构的关键是跟踪**一次试验后，哪个组件被更新，谁在下一轮使用它**。
+
+| 公开系统与架构来源 | 候选生成与反馈路径 | 下一轮继承的对象 | 对 Hyper 的启发 |
+| --- | --- | --- | --- |
+| [Google DeepMind · AlphaEvolve，图 2](https://arxiv.org/html/2506.13131v1#S2) | 从程序库抽取已有解，模型生成代码差异，评估器执行并打分，结果写回程序库。 | 候选程序与分数。搜索器可以保持不变。 | 同时保存低显存和高吞吐方案，按硬件与输入形状选择起点。 |
+| [阿里通义 · AgentEvolver，图 2](https://arxiv.org/html/2511.10395v1) | 智能体探索环境生成任务，检索经验引导探索，将结果归因到具体决策，再训练策略。 | 经验与更新后的智能体策略。 | 将失败定位到采样、通信或数值检查步骤。自动生成的故障样例仅用于开发。 |
+| [Microsoft Research · SkillOpt，图 1、2](https://www.microsoft.com/en-us/research/blog/skillopt-agent-skills-as-trainable-parameters/) | 固定执行模型，优化模型从运行轨迹提出有限的技能文本改动，验证分数提高才采纳。 | 通过验证的技能版本及被拒改动的反馈。 | 将“先检查设备等待，再调预取深度”作为可单独回滚的诊断规则。 |
+| [Meta FAIR 等 · DGM-Hyperagents，图 1](https://arxiv.org/html/2603.19461v1) | 任务智能体执行任务，元智能体可同时改写任务智能体与自身修改程序。评测后的版本进入档案，供后续选择。 | 执行程序和改进程序均可演化。 | 分别记录训练候选与修改规则的父版本，定位收益来自哪一层。 |
+| [Weco AI · AIDE²，图 1](https://arxiv.org/html/2609.26457v1) | 外层提出研究智能体代码改动，内层让候选智能体实际优化一组研发任务，按独立评分筛选。 | 被接受的研究智能体继续参与下一轮自我修改。 | 用多道留出题的达标率和总卡时评价新流程，避免用单题最优吞吐替代研究效率。 |
+
+前三种架构展示程序搜索、策略训练和技能优化。后两种将产生改进的方法也纳入修改范围。第 4.6 节的新旧流程配对实验可验证一次流程改进。要验证递归性，还需让入选版本继续提出下一代修改，在相同累计预算下与始终使用初始修改程序的对照组比较，并保留未参与选择的最终验收题。
+
+#### 4.1.2 HyperInfraRSI 的执行与验收边界
+
+[独立 HyperInfraRSI 仓库](https://github.com/mindspore-ai/hyper-infrarsi#architecture)由当前智能体会话选择试验、管理作业，编译器将前向、损失和梯度捕获到计算图中，经并行、重计算和通信等变换生成可执行程序。[任务方验收入口](https://github.com/mindspore-ai/hyper-infrarsi/blob/main/infrarsi/harness/README.md)对原实现与一个提名候选做独立比较。下文的控制器来自 HyperParallel 的历史快照，两处代码分别提供执行与评测参考，尚未在具身配方中联调验证。
 
 [HyperInfraRSI 论文图 1 与表 1](https://arxiv.org/html/2612.05885v1)给出了一个与具身数据供给直接相关的案例。Qwen2.5-VL-3B 已配置后台预取，但视觉语言训练入口绕过了预取器。接通实际调用路径后，诊断运行中的取数等待中位数从 313 毫秒降至不足 1 毫秒。关闭性能采集独立复测，完整训练的监督 token 吞吐提高 8.04%。这是论文中的多模态训练结果，具身任务需另测。
 
