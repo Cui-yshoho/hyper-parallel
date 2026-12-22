@@ -302,12 +302,29 @@ HyperParallel 提供[设备网格与参数分片](../../../hyper_parallel/__init
 
 | 技术方向 | 典型模型与训练特征 | Hyper 现有入口 | 框架设计 |
 | --- | --- | --- | --- |
-| [异构数据处理与跨卡负载均衡](#异构数据处理与跨卡负载均衡) | OpenWAM-α 的双相机视频与动作采样频率不同 | [轨迹窗口](../../../hyper_parallel/data/embodied/trajectory.py)、[组批组件](../../../hyper_parallel/data/batching/__init__.py) | 以完整轨迹窗口为分配单位，按读取与计算开销均衡各卡负载，复用重复访问的源帧 |
+| [异构数据处理与跨卡负载均衡](#异构数据处理与跨卡负载均衡) | OpenWAM-α 的双相机视频与动作采样频率不同 | [轨迹窗口](../../../hyper_parallel/data/embodied/trajectory.py)、[分布式负载均衡](#轨迹窗口负载均衡) | 以完整轨迹窗口为分配单位，按读取与计算开销均衡各卡负载，复用重复访问的源帧 |
 | [异构子模型协同并行](#异构子模型的分片与设备分配) | GR00T 动作头读取主干输出，Praxis-1 动作专家依赖多层视频特征 | [策略模型封装](../../../hyper_parallel/components/modules/policy.py)、[参数分片](../../../hyper_parallel/__init__.py) | 按子模型计算量和显存需求分别配置分片，根据特征依赖与梯度路径安排跨卡传输 |
 | [时空长序列并行](#时空长序列并行) | Cosmos 视频序列长度随帧数和分辨率增长 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L448)、[fully_shard](../../../hyper_parallel/__init__.py) | 按视频时空位置切分序列，联合配置上下文并行与参数分片，控制激活和模型状态的显存占用 |
 | [混合注意力并行](#混合注意力并行) | Fast-WAM 首帧模式与 OpenWAM 双向模式的跨分支可见范围不同 | [注意力并行接口](../../../hyper_parallel/core/context_parallel/context_parallel.py#L499-L526) | 根据掩码划分有效计算块，均衡各卡计算量，并限制跨卡传输的特征范围 |
 
 现有接口的覆盖范围与模型适配进度见[项目状态](STATUS.md)。[OpenWAM-α 技术案例](OPENWAM_CASE.md)给出轨迹窗口、联合注意力和验证条件的具体分析。
+
+<a name="轨迹窗口负载均衡"></a>
+
+### 3.3 从长序列负载均衡到具身轨迹调度
+
+HyperParallel 已支持在数据并行（DP）组内按样本计算成本分配数据。具身训练可复用分配算法、按索引读取和异步预取机制，需补充轨迹窗口元数据与视频处理成本估计。[OpenWAM-α 的 LIBERO 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L66-L97)已通过 `TrajectoryWindow` 组织双相机视频、状态与动作，当前使用固定组批，尚未启用 `dataloader.load_balance`。
+
+**长序列为何需要按成本均衡**　若各样本独立计算因果注意力，一张卡处理一条 8,192 token 的序列，另一张卡处理两条 4,096 token 的序列，两卡的 token 总数相同，前者的注意力平方项约为后者的两倍。该比例仅描述注意力计算量，整步耗时还取决于线性层、数据读取与通信。
+
+| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| --- | --- | --- |
+| 成本估计 | [成本模型](../../../hyper_parallel/distributed_data/cost_model.py#L42-L91)根据样本元数据估算工作量。因果注意力可按长度平方估算，[默认模型](../../../hyper_parallel/distributed_data/cost_model.py#L249-L275)计入主干线性层和有效注意力区域，未计入 ViT、VAE，也未单独估算 Indexer。 | 按视角数、帧数、分辨率和动作步数记录工作量。分别测量解码、视觉编码、视频与动作分支耗时，按实际重叠情况估算训练等待时间。 |
+| 跨卡组批 | [默认贪心算法](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L221-L292)优先分配高成本样本，再选取[两个 Pack 重新分配](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L434-L480)。双 Pack 优化要求每轮每卡一个 Pack、至少两个未超限的 Pack，且未设置额外容量预算。 | 以完整轨迹窗口为最小分配单位，保持各视角、状态和动作配对。混合形状时先按帧数、分辨率等兼容条件分桶，再在桶内均衡。额外容量约束下需扩展双 Pack 检查或退回普通贪心。 |
+| 按索引读取 | [原生采样器路径](../../../hyper_parallel/data/batching/build_dataloader.py#L237-L277)要求可按索引访问的数据集、设备网格和 PP=1。默认先取样再提取元数据。开启 `metadata_mode` 并提供与样本索引一一对应的 `dataset.metadata` 后，[目标卡按计划直接读取](../../../hyper_parallel/distributed_data/native_source.py#L344-L365)，省去跨卡交换样本载荷。 | 建立轨迹编号、时间戳、相机和源帧索引的映射。相邻窗口尽量分配到同一读取进程，复用增强前的解码帧，保留各窗口独立的随机增强。 |
+| 取数与训练重叠 | 启用均衡后，[独立数据进程](../../../hyper_parallel/distributed_data/process_data.py#L182-L242)以主机双缓冲组织读取、规划与组批。训练进程通过[独立复制流](../../../hyper_parallel/distributed_data/device_prefetch.py#L178-L218)异步传输数据到设备，默认预取一个微批。 | 根据视频解码耗时、主机内存和显存占用调整预取深度。若增加缓存未缩短步时，保留较浅的预取配置。 |
+
+**OpenWAM-α 验证方案**　每路相机在 32 个动作步内按 4 步间隔取 9 帧。固定形状下，各窗口的主干计算量接近，随机访问视频的解码开销仍可能不同。以原配方为基线，分别对照在线提取与离线元数据直读、仅按主干计算量与加入解码成本的分配策略、关闭与开启双缓冲预取。固定每个优化步的样本集合与随机种子，核对轨迹边界、源帧时间戳、动作坐标、补齐掩码、全局有效监督数和断点恢复后的样本顺序。记录各卡取数等待、重复解码帧数、未被计算覆盖的 H2D 时间和端到端步时。若重排增加随机读取开销且步时无改善，保留原采样顺序。
 
 <a name="任务配置与调优流程"></a>
 
