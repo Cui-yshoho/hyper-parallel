@@ -290,99 +290,71 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 *图 11　具身训练框架总体架构（设计方案） · [查看原图](figures/embodied-training-architecture.svg)*
 
-### 3.1 框架分层与职责
+### 3.1 四套具身配方的并行现状
 
-具身训练框架面向动作预测、视频预测及视频与动作联合预测，统一组织数据加载、模型构建和分布式训练。不同模型通过[模型适配层](../../../hyper_parallel/models/embodied.py)定义采样窗口、分支依赖、注意力掩码和损失计算方式。并行策略依据这些约束确定样本、参数和序列在设备间的分布。
+本分支的[四套 LIBERO 配方](STATUS.md)默认单卡运行，多卡路径采用**全分片数据并行（FSDP2）**。各卡处理不同样本，分片存储模型参数、梯度和优化器状态。四套配方都在根模块统一收集参与分片的参数，差别在于哪些模块参与训练、哪些参数保留副本。
 
-HyperParallel 提供[设备网格与参数分片](../../../hyper_parallel/__init__.py)、[上下文并行](../../../hyper_parallel/core/context_parallel/context_parallel.py)等通用能力。RSI 负责在多轮训练试验之间生成和筛选候选策略，评测方法见[第四章](#任务配置与调优流程)。
-
-**四套具身配方的并行策略**
-
-本分支四套 LIBERO 示例默认单卡运行，全局批量、微批量和分片度均为 1。多卡训练采用**全分片数据并行（FSDP2）**。各卡处理不同样本，在根模块前向时收集参与分片的参数，反向时归约梯度。四套配方均设置 `root_only: true`，主干与动作分支共用一个分片边界，未分别分配设备，也未启用张量并行（TP）、上下文并行（CP）或流水线并行（PP）。
-
-| 模型与配方 | 多卡并行策略与参数范围 | 分支已有验证记录 |
+| 模型 | 多卡时的分片范围 | 同一卡上完成的计算 |
 | --- | --- | --- |
-| [GR00T N1.7](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L26) | 策略模型整体采用 FSDP2。原生策略直接调用内部模型的 `forward`，在外层统一收集参数，覆盖视觉语言主干与动作头。 | [双卡对照](groot-n17-recipe.md#L9-L11)覆盖有效动作数不等、梯度累积和断点恢复。[当前根模块分片配置](groot-n17-recipe.md#L55-L59)的数值与显存仍需复测。 |
-| [π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml#L1-L20) | 仅训练动作专家及相关投影，采用 FSDP2 分片。冻结的主干在各卡保留副本，两路特征在本卡完成联合注意力。 | [双卡断点恢复](hyper-embodied-training-plan.md#L145-L147)对照了连续训练和恢复训练，动作头参数分片逐步一致。 |
-| [Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml#L1-L36) | 视频与动作专家及本体状态投影在同一根模块内参与 FSDP2 分片。冻结的视频编码器（VAE）排除在分片之外。 | [昇腾缩小模型验证](hyper-embodied-training-plan.md#L197-L201)覆盖前反向和一次参数更新，完整模型多卡训练待验证。 |
-| [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L39) | 按上游配置冻结指定模块，其余可训练参数由 FSDP2 统一分片。视频与动作分支在同一根模块内计算联合损失。 | [历史回归](hyper-embodied-training-plan.md#L78-L88)包含双卡 FSDP。组件调整后，完整权重下的多卡训练仍需复测。 |
+| [GR00T N1.7](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L26) | 视觉语言主干和动作头共用根模块分片边界 | 动作头读取本卡主干输出并预测动作 |
+| [π0.5](../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml#L1-L20) | 动作专家及相关投影参与分片，冻结的主干在各卡保留副本 | 主干与动作专家执行联合注意力 |
+| [Fast-WAM](../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml#L1-L36) | 视频专家、动作专家及本体状态投影参与分片，冻结的 VAE 保留副本 | 视频与动作分支联合去噪 |
+| [OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L39) | 按上游配置排除冻结参数，其余参数统一分片 | 视频与动作分支联合前向，分别计算损失 |
 
-**多卡配置与扩展条件**　[具身构建函数](../../../hyper_parallel/models/embodied.py#L295-L331)要求数据并行度和分片度均等于训练进程数。例如 [GR00T 双卡配置](groot-n17-recipe.md#L55-L59)使用两个进程，分片度为 2，每卡微批量为 1。每卡累积两个微批时，全局批量为 4，分片度仍为 2。
-
-[通用 HyperAutoModel](../../../hyper_parallel/models/_transformers/model_builder.py#L252-L295)可先规划 TP、CP 和专家并行（EP）布局，再按配置[应用 FSDP2](../../../hyper_parallel/models/_transformers/model_builder.py#L727-L747)。四套配方如需组合这些策略，还需接入相应的模型分片规则、设备网格和输入布局。
+[通用 HyperAutoModel](../../../hyper_parallel/models/_transformers/model_builder.py#L252-L295) 可规划张量并行（TP）、上下文并行（CP）和专家并行（EP）布局，再按配置[应用 FSDP2](../../../hyper_parallel/models/_transformers/model_builder.py#L727-L747)。上述配方使用的[具身构建函数](../../../hyper_parallel/models/embodied.py#L295-L331)要求数据并行度和分片度都等于进程总数。**增加卡数可以分摊模型状态，但每张卡仍要处理完整的本地视频窗口，并执行该样本的各个分支。** 
 
 <a name="视频帧与动作序列的时序校验"></a>
 <a name="重叠窗口的数据复用"></a>
-
-### 3.2 并行策略与典型模型
-
-| 技术方向 | 典型模型与训练特征 | Hyper 现有入口 | 框架设计 |
-| --- | --- | --- | --- |
-| [异构数据处理与跨卡负载均衡](#异构数据处理与跨卡负载均衡) | OpenWAM-α 的双相机视频与动作采样频率不同 | [轨迹窗口](../../../hyper_parallel/data/embodied/trajectory.py)、[分布式负载均衡](#轨迹窗口负载均衡) | 以完整轨迹窗口为分配单位，按读取与计算开销均衡各卡负载，复用重复访问的源帧 |
-| [异构子模型协同并行](#异构子模型的分片与设备分配) | GR00T 动作头读取主干输出，Praxis-1 动作专家依赖多层视频特征 | [策略模型封装](../../../hyper_parallel/components/modules/policy.py)、[参数分片](../../../hyper_parallel/__init__.py) | [按分支配置分片与特征传输](#子模型分片与调度) |
-| [时空长序列并行](#时空长序列并行) | Cosmos 视频序列长度随帧数和分辨率增长 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L448)、[fully_shard](../../../hyper_parallel/__init__.py) | [按时空位置切分序列，组合 CP 与参数分片](#视频序列并行) |
-| [混合注意力并行](#混合注意力并行) | Fast-WAM 首帧模式与 OpenWAM 双向模式的跨分支可见范围不同 | [注意力并行接口](../../../hyper_parallel/core/context_parallel/context_parallel.py#L499-L526) | [按掩码分配查询块与通信范围](#混合注意力调度) |
-
-现有接口的覆盖范围与模型适配进度见[项目状态](STATUS.md)。[OpenWAM-α 技术案例](OPENWAM_CASE.md)给出轨迹窗口、联合注意力和验证条件的具体分析。
-
 <a name="轨迹窗口负载均衡"></a>
 
-### 3.3 从长序列负载均衡到具身轨迹调度
+### 3.2 从长序列负载均衡到具身轨迹调度
 
-HyperParallel 已支持在数据并行（DP）组内按样本计算成本分配数据。具身训练可复用分配算法、按索引读取和异步预取机制，需补充轨迹窗口元数据与视频处理成本估计。[OpenWAM-α 的 LIBERO 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L66-L97)已通过 `TrajectoryWindow` 组织双相机视频、状态与动作，当前使用固定组批，尚未启用 `dataloader.load_balance`。
+**同样多的 token，计算量可能不同。** 一张卡处理一条 8,192 token 的序列，另一张卡处理两条独立的 4,096 token 序列。两卡 token 总数相同，前者的因果注意力计算量约为后者的两倍。HyperParallel 已能根据样本元数据估算计算成本，在数据并行组内重新分配样本。
 
-**长序列为何需要按成本均衡**　若各样本独立计算因果注意力，一张卡处理一条 8,192 token 的序列，另一张卡处理两条 4,096 token 的序列，两卡的 token 总数相同，前者的注意力平方项约为后者的两倍。该比例仅描述注意力计算量，整步耗时还取决于线性层、数据读取与通信。
+**同样多的视频帧，读取成本也可能不同。** [OpenWAM-α 的 LIBERO 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L66-L97)在 32 个动作步内，每路相机按 4 步间隔取 9 帧。若同一轨迹的两个完整窗口起点相差 4 步，每路相机就有 8 帧重叠。将两个窗口分给不同进程，可能重复解码这些帧。[现有配方](OPENWAM_CASE.md)使用固定组批，尚未接入上述成本调度。
 
-| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| 环节 | HyperParallel 已有能力 | 具身训练的能力缺口 |
 | --- | --- | --- |
-| 成本估计 | [成本模型](../../../hyper_parallel/distributed_data/cost_model.py#L42-L91)根据样本元数据估算工作量。因果注意力可按长度平方估算，[默认模型](../../../hyper_parallel/distributed_data/cost_model.py#L249-L275)计入主干线性层和有效注意力区域，未计入 ViT、VAE，也未单独估算 Indexer。 | 按视角数、帧数、分辨率和动作步数记录工作量。分别测量解码、视觉编码、视频与动作分支耗时，按实际重叠情况估算训练等待时间。 |
-| 跨卡组批 | [默认贪心算法](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L221-L292)优先分配高成本样本，再选取[两个 Pack 重新分配](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L434-L480)。双 Pack 优化要求每轮每卡一个 Pack、至少两个未超限的 Pack，且未设置额外容量预算。 | 以完整轨迹窗口为最小分配单位，保持各视角、状态和动作配对。混合形状时先按帧数、分辨率等兼容条件分桶，再在桶内均衡。额外容量约束下需扩展双 Pack 检查或退回普通贪心。 |
-| 按索引读取 | [原生采样器路径](../../../hyper_parallel/data/batching/build_dataloader.py#L237-L277)要求可按索引访问的数据集、设备网格和 PP=1。默认先取样再提取元数据。开启 `metadata_mode` 并提供与样本索引一一对应的 `dataset.metadata` 后，[目标卡按计划直接读取](../../../hyper_parallel/distributed_data/native_source.py#L344-L365)，省去跨卡交换样本载荷。 | 建立轨迹编号、时间戳、相机和源帧索引的映射。相邻窗口尽量分配到同一读取进程，复用增强前的解码帧，保留各窗口独立的随机增强。 |
-| 取数与训练重叠 | 启用均衡后，[独立数据进程](../../../hyper_parallel/distributed_data/process_data.py#L182-L242)以主机双缓冲组织读取、规划与组批。训练进程通过[独立复制流](../../../hyper_parallel/distributed_data/device_prefetch.py#L178-L218)异步传输数据到设备，默认预取一个微批。 | 根据视频解码耗时、主机内存和显存占用调整预取深度。若增加缓存未缩短步时，保留较浅的预取配置。 |
-
-**OpenWAM-α 验证方案**　每路相机在 32 个动作步内按 4 步间隔取 9 帧。固定形状下，各窗口的主干计算量接近，随机访问视频的解码开销仍可能不同。以原配方为基线，分别对照在线提取与离线元数据直读、仅按主干计算量与加入解码成本的分配策略、关闭与开启双缓冲预取。固定每个优化步的样本集合与随机种子，核对轨迹边界、源帧时间戳、动作坐标、补齐掩码、全局有效监督数和断点恢复后的样本顺序。记录各卡取数等待、重复解码帧数、未被计算覆盖的 H2D 时间和端到端步时。若重排增加随机读取开销且步时无改善，保留原采样顺序。
+| 成本估计 | [默认模型](../../../hyper_parallel/distributed_data/cost_model.py#L249-L275)估算主干线性层和注意力计算量，不计视频解码、ViT 和 VAE 开销。 | 结合视角数、帧数、分辨率和动作长度，估算各分支计算量及无法被训练覆盖的取数时间。 |
+| 跨卡组批 | [贪心分配](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L221-L292)优先安排高成本样本，满足容量条件时再对[两个 Pack 重新分配](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L434-L480)。 | 保持相机、状态与动作的时间对应关系，以完整窗口为分配单位。混合分辨率和帧数时，需先按可合批的形状分桶。 |
+| 数据读取 | 可索引数据集提供离线元数据后，[目标卡按计划直接读取](../../../hyper_parallel/distributed_data/native_source.py#L344-L365)，省去为均衡而跨卡搬运样本的开销。 | 根据轨迹、相机和源帧索引识别重叠窗口，在同一读取进程复用解码帧，同时保留各窗口独立的随机增强。 |
+| 异步预取 | [独立数据进程](../../../hyper_parallel/distributed_data/process_data.py#L182-L242)通过双缓冲准备下一批数据，[独立复制流](../../../hyper_parallel/distributed_data/device_prefetch.py#L178-L218)负责从主机异步传输到设备。 | 视频解码耗时和缓存占用随窗口变化，固定预取深度难以同时避免设备等待和内存峰值过高。 |
 
 <a name="子模型分片与调度"></a>
 
-### 3.4 异构子模型协同并行
+### 3.3 从模型参数分片到异构子模型协同
 
-第 3.1 节中的 GR00T 主干与动作头共用一个分片边界。若改为独立分片，需先确认两个模块的实际调用都能触发各自的参数收集与释放，再评估跨设备传输特征的代价。
+**参数量与执行时间并不成比例。** [第 1.2 节](#异构子模型的分片与设备分配)的 Praxis-1 案例中，动作专家仅占两分支总参数量的 1.15%，却占单步训练时间的约 13%，还要读取视频主干 8 层的特征。按参数量分卡会低估动作分支的计算需求，跨卡传输又可能让动作分支等待主干。
 
-| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| 环节 | HyperParallel 已有能力 | 具身训练的能力缺口 |
 | --- | --- | --- |
-| 模块分片 | [FSDP2Manager](../../../hyper_parallel/distributed/_builder/fsdp_adapter.py#L801-L845)支持按根模块或选定子模块组织分片。[具身构建入口](../../../hyper_parallel/models/embodied.py#L295-L331)要求全部进程属于同一数据并行分片组。 | 先在同一组内验证主干、动作头独立收集参数。跨组执行还需为各分支分配设备，明确参数归属、梯度同步组和执行顺序。 |
-| 特征与梯度 | [策略封装](../../../hyper_parallel/components/modules/policy.py#L100-L124)保留原生策略的前向与损失计算，可作数值对照。 | 按接收层记录特征形状、样本顺序和使用时刻。对第 1.2 节 Praxis-1 的八处特征连接，按消费顺序发送。动作损失需更新主干时，反向汇总各连接的梯度。 |
-| 损失归约 | [监督计数接口](../../../hyper_parallel/components/losses/model_output.py#L100-L125)按掩码统计 GR00T 有效动作元素。 | 跨组传递损失和计数时，每份监督只计一次。按全局有效元素数加权，避免不同分支的副本重复参与归约。 |
-
-**GR00T 验证方案**　固定全局批次和可训练参数，依次比较根模块分片、同组分层分片和跨组执行。核对主干与动作头的梯度及一步更新，分别记录参数收集、特征传输、分支等待和峰值显存。若跨组等待抵消计算收益，保留同组分片。Praxis-1 用于分析多层依赖，尚未在本分支验证。
+| 参数收集 | [FSDP2Manager](../../../hyper_parallel/distributed/_builder/fsdp_adapter.py#L801-L845)支持按根模块或选定子模块分片。GR00T 直接调用内部模型的 `forward`，当前在外层统一收集参数。 | 为主干和动作头分别确定能触发参数收集、释放的调用边界，缩短两侧完整参数同时驻留的时间。 |
+| 设备分配 | [具身构建入口](../../../hyper_parallel/models/embodied.py#L295-L331)让主干和动作分支共用同一组设备。 | 按各分支的计算耗时、峰值显存和特征传输量决定是否分组、各用多少卡。 |
+| 跨层依赖 | [策略封装](../../../hyper_parallel/components/modules/policy.py#L100-L124)保留原生前向，动作头可直接读取本卡主干特征。 | 分组后需按动作分支的使用顺序传输各层特征。动作损失参与主干更新时，还要将多条路径的梯度汇总回对应层。 |
 
 <a name="视频序列并行"></a>
 
-### 3.5 时空长序列并行
+### 3.4 从通用上下文并行到视频时空切分
 
-按第 4.3 节的分块假设，Cosmos Bridge 短窗口有 1,280 个视频位置，扩展窗口有 75,600 个。参数分片可降低每卡模型状态占用，单个长视频产生的激活仍需沿序列切分。HyperParallel 已提供上下文并行（CP）通信接口，接入具身配方还需将视频位置、条件和监督目标映射到同一分片。
+**模型参数能放进显存，单条视频的激活仍可能放不下。** 按第 4.3 节的分块假设，Cosmos Bridge 的 13 帧短窗口对应 1,280 个视频位置。扩展到 81 帧、720 × 1,280 分辨率后，单路视频就有 75,600 个位置。FSDP2 分摊模型状态，单个窗口的激活占用仍随序列增长。
 
-| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| 环节 | HyperParallel 已有能力 | 具身训练的能力缺口 |
 | --- | --- | --- |
-| 序列切分 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L455)支持 Ulysses、局部查询配合全量 K/V，以及两者的混合方式。Ulysses 子组大小须整除相应注意力头数。 | 为每个位置保留样本、视角、时间和空间坐标。视频分块、位置编码、噪声与监督掩码按相同索引切分。首帧条件可复制，动作按原时间区间关联。 |
-| 通信与显存 | [布局转换](../../../hyper_parallel/core/context_parallel/context_parallel.py#L385-L423)在序列维与头维间交换数据，或沿序列维收集 K/V。前者增加全交换通信，后者保留完整 K/V。 | 按实测峰值显存与通信等待选模式。头数不可整除时改用较小的 Ulysses 子组或收集 K/V，序列补齐位须同时排除在注意力和损失之外。 |
-| 与参数分片组合 | [具身模型构建](../../../hyper_parallel/models/embodied.py#L269-L330)可复用模型加载和参数分片流程，第 3.1 节所述原生构建路径需要适配 CP 网格。 | 扩展设备网格和采样逻辑，让同一 CP 组取得同一窗口，再切分位置。按有效预测位置归约损失，核对参数梯度的同步范围与缩放。 |
-
-**Cosmos 验证方案**　先用能在单卡运行的短窗口，对照 CP=1 与 CP=2 重组后的逐位置输出、梯度和参数更新，再对长窗口测量每卡峰值显存、通信等待和有效视频位置吞吐。短窗口若通信开销更高，沿用 CP=1。长窗口单独报告可运行规模和步时，不能用不同长度的两次运行计算加速比。
+| 样本分配 | [具身配方](../../../hyper_parallel/models/embodied.py#L269-L330)按数据并行方式向各卡分发不同样本。 | 同一 CP 组内各卡需处理同一轨迹窗口的不同部分，组间才分配不同样本。 |
+| 位置切分 | [ContextParallel](../../../hyper_parallel/core/context_parallel/context_parallel.py#L425-L455)支持按序列维切分注意力输入，在序列维和注意力头维之间[转换布局](../../../hyper_parallel/core/context_parallel/context_parallel.py#L385-L423)。 | 切分后保留每个位置的视角、时间和空间坐标，让视频块、位置编码、噪声与对应动作区间始终对齐。 |
+| 监督归约 | [监督计数接口](../../../hyper_parallel/components/losses/model_output.py#L100-L125)可按掩码统计有效元素。 | 各卡持有的有效预测位置数可能不同。首帧条件和补齐位需排除，视频与动作损失分别按全局有效监督数归约。 |
 
 <a name="混合注意力调度"></a>
 
-### 3.6 混合注意力并行
+### 3.5 从序列均分到混合注意力负载均衡
 
-第 1.4 节的两种模式对同一条通信有不同要求。Fast-WAM 首帧模式下，动作查询无需读取未来视频的键和值（K/V）。OpenWAM Mutual 模式下，动作与未来视频相互可见，按分支分卡时两个方向都需交换特征。仅按序列长度均分无法反映这种差异。
+**分到相同数量的查询位置，各卡需要访问的特征仍可能不同。** [第 1.4 节](#混合注意力并行)中，Fast-WAM 首帧模式的动作查询只读取当前观测与动作，OpenWAM Mutual 模式还允许动作与未来视频相互访问。视频和动作分卡后，后一种模式需要额外的双向通信。
 
-| 环节 | 可复用的 HyperParallel 实现与条件 | 具身训练需扩展的部分 |
+| 环节 | HyperParallel 已有能力 | 具身训练的能力缺口 |
 | --- | --- | --- |
-| 注意力入口 | [ContextParallel.apply](../../../hyper_parallel/core/context_parallel/context_parallel.py#L473-L526)在注意力模块上注册钩子，按参数位置或名称识别 Q、K、V。[OpenWAM 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L8)在联合前向中调用投影。 | 在投影完成后的联合注意力调用处暴露 Q、K、V 和全局位置，保留各分支输出的拆分顺序。直接调用函数时需增加模块封装或显式通信。 |
-| 计算分配 | [首尾查询交换](../../../hyper_parallel/core/context_parallel/context_parallel.py#L455-L471)仅适用于 `ulysses_degree=1`，可作为负载均衡对照。 | 从原始掩码区分完全可见、部分可见和完全屏蔽的块。按实际内核耗时分配查询块，部分可见块保留逐元素掩码。 |
-| 跨卡通信 | [完整 K/V 收集](../../../hyper_parallel/core/context_parallel/context_parallel.py#L580-L612)可作为保留原始掩码的参考路径。 | 仅在整块不可见时省去对应传输。一个查询块访问多卡 K/V 时统一计算 Softmax 归一化因子，反向将各处贡献累加回源分片。 |
-
-**双模式验证方案**　固定输入、噪声和随机状态，分别对照原始联合注意力的输出与梯度。单独扰动未来视频的 K/V，Fast-WAM 首帧模式的动作输出应保持不变。Mutual 模式则要复现参考实现对该扰动的响应。记录最慢卡注意力耗时、通信字节数和整步耗时。若块划分或通信合并开销过高，回退到完整 K/V 路径。
+| 识别分支 | [ContextParallel.apply](../../../hyper_parallel/core/context_parallel/context_parallel.py#L473-L526)通过模块钩子识别查询、键和值（Q、K、V）。 | [OpenWAM](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L1-L8)在联合前向中调用各分支投影。并行接口还需获知拼接后的分支边界、全局位置和可见范围。 |
+| 计算均衡 | [首尾查询交换](../../../hyper_parallel/core/context_parallel/context_parallel.py#L455-L471)可调整查询分布，适用于 `ulysses_degree=1` 的路径。 | 视频与动作的可见范围由掩码决定。需区分完全可见、部分可见和完全屏蔽的块，按有效计算量分配查询块。 |
+| 特征通信 | [完整 K/V 收集](../../../hyper_parallel/core/context_parallel/context_parallel.py#L580-L612)让每张卡都能访问全序列的键和值。 | 根据本卡查询实际可见的范围传输 K/V。若一个查询访问多卡特征，仍需在全部可见位置上统一归一化，并将梯度累加回源分片。 |
 
 <a name="任务配置与调优流程"></a>
 
