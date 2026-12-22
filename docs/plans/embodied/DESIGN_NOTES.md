@@ -119,18 +119,17 @@ XMimic 四卡每秒迭代次数约为单卡的 **3 倍**。并发执行使用较
 
 ### 1.3 世界模型的训练窗口与序列规模
 
-训练窗口描述模型一次看到多长的历史。序列长度还取决于相机数量、分辨率和编码方式。下表将原始帧数、单样本序列长度和多样本打包预算分开列示。
+序列长度以 token 为单位。单样本长度和多片段打包预算分别统计。
 
 | 训练任务 | 输入窗口 | 规模与统计口径 |
 | --- | --- | --- |
-| [Praxis-1](https://arxiv.org/html/2612.04352v1#S2.SS2) | [DROID、ABC-130K 等](https://arxiv.org/html/2612.04352v1#S3.SS2)，每个窗口 [93 帧](https://arxiv.org/html/2612.04352v1#A2.T14)，分 4 段预测 | 单样本约 **1.24 万**个主干序列位置，含干净历史与加噪目标 |
-| [Cosmos 3 视频预训练](https://arxiv.org/pdf/2606.02800v4#page=28) | 256p、480p 最长 400 帧，720p 最长 300 帧 | 多片段合计 **7.4 万**个位置的打包预算 |
-| [Cosmos3-Nano-Sim-Bimanual](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=22) | AgiBot、YAM 示范，人手操作和仿真轨迹 | [最长 901 帧](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)，每 4 步动作对应一个压缩后的视频时间段 |
-| [Cosmos3-Nano-Sim-Auto](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=48) | 7 路 720p 视频各 397 帧、133 次雷达扫描及控制信息 | [单片段约 13.2 秒](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)，加入文本前约 **153 万**个位置 |
+| [Praxis-1](https://arxiv.org/html/2612.04352v1#S2.SS2) | [DROID、ABC-130K 等](https://arxiv.org/html/2612.04352v1#S3.SS2)，每个窗口 [93 帧](https://arxiv.org/html/2612.04352v1#A2.T14)，分 4 段预测 | 单样本约 **12.4K**，含干净历史与加噪目标 |
+| [Cosmos 3 视频预训练](https://arxiv.org/pdf/2606.02800v4#page=28) | 256p、480p 最长 400 帧，720p 最长 300 帧 | 多片段打包预算 **74K** |
+| [Cosmos3-Nano-Sim-Auto](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=48) | 7 路 720p 视频各 397 帧、133 次雷达扫描及控制信息 | [单片段约 13.2 秒](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)，加入文本前约 **1.53M** |
 
-驾驶任务的 MADS 数据集选取了约 98.8 万条原始记录。训练时，[32 路上下文并行（CP）](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)切分同一条序列，64 路全分片数据并行（FSDP）分摊参数、梯度与优化器状态。两组设备有重叠，不能将并行度直接相乘。
+[双臂操作](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)的训练窗口最长 901 帧，帧数不直接折算为 token 数。多传感器驾驶训练采用[32 路上下文并行（CP）](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)切分同一条序列，64 路全分片数据并行（FSDP）分摊参数、梯度与优化器状态。两组设备有重叠，不能将并行度直接相乘。
 
-**结论**　多路传感器可以让十几秒的片段达到百万级序列长度。规划上下文并行时，应依据编码后的序列长度和视角数，单看视频时长会低估负载。
+**结论**　机器人操作已有 **10K 级**单样本，多视角视频与激光雷达联合训练可达 **1M 级**。选择上下文并行度时，以编码后的实际序列长度为准。
 
 <a name="具身模型与并行依赖"></a>
 
