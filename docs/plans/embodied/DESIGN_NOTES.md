@@ -129,7 +129,7 @@ XMimic 四卡每秒迭代次数约为单卡的 **3 倍**。并发执行使用较
 
 [双臂操作](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=24)的训练窗口最长 901 帧，帧数不直接折算为 token 数。多传感器驾驶训练采用[32 路上下文并行（CP）](https://research.nvidia.com/labs/cosmos-lab/cosmos-simulation/technical-report.pdf#page=96)切分同一条序列，64 路全分片数据并行（FSDP）分摊参数、梯度与优化器状态。两组设备有重叠，不能将并行度直接相乘。
 
-**结论**　机器人操作已有 **10K 级**单样本，多视角视频与激光雷达联合训练可达 **1M 级**。选择上下文并行度时，以编码后的实际序列长度为准。
+**结论：具身模型训练已呈现 10K～1M 级长序列需求，多视角、多传感器联合建模进一步推动百万级超长序列并行需求。**
 
 <a name="具身模型与并行依赖"></a>
 
