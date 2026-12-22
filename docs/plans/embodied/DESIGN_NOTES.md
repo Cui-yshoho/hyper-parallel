@@ -85,9 +85,16 @@ LoongForge 将 Cosmos 3 的[三视角图像增强、缩放和拼接](https://git
 
 *图 4　动作专家通过蓝色箭头所示的连接读取视频编码器中 8 层的特征 · [Praxis-1，图 1](https://arxiv.org/pdf/2612.04352v1#page=5)*
 
-Praxis-1 的动作专家仅占两个模块总参数量的 **1.15%**，却占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)（0.9 秒 / 6.9 秒）。视频主干采用混合专家架构，每个 token 只激活约 2.82B 参数。
+**训练负载**　Runway 报告中，动作专家占两个模块总参数量的 **1.15%**，占[单步训练时间的约 **13%**](https://arxiv.org/pdf/2612.04352v1#page=32)（0.9 秒 / 6.9 秒）。视频主干采用混合专家架构（MoE），每个 token 只激活约 2.82B 参数。
 
-**负载评估**　按参数量估算模型存储需求，按实测的前向、反向和通信耗时分配算力。
+**并行策略**　NVIDIA NeMo 在 [LIBERO-Spatial 全量微调](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/tutorials/praxis-1-libero/README.md#L138-L146)中，让两个分支共享 8 张 GPU，按网络结构选择不同的并行方式。
+
+| 分支 | [并行配置](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/examples/wam/praxis/praxis_1_libero.yaml#L81-L87) | [参数分布](https://github.com/NVIDIA-NeMo/Automodel/blob/f4953f91b29304af4cd6896e3a2dcfd8be05c0a3/nemo_automodel/components/models/praxis/parallelize.py#L130-L182) |
+| --- | --- | --- |
+| 视频主干（大脑） | 专家并行（EP）+ FSDP2 | 每个 MoE 层的 128 个路由专家分到 8 卡，每卡 16 个。其余参数由 FSDP2 分片 |
+| 动作专家（小脑） | FSDP2 | 稠密网络按层在同一组 8 卡上分片 |
+
+**结论**　网络结构决定哪些分支适用专家并行。分配算力还需看实测耗时，不能直接按参数量比例分卡。
 
 <a name="分片边界与参数预取"></a>
 <a name="梯度累积与同步频率"></a>
