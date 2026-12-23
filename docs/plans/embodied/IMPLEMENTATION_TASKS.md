@@ -1,23 +1,366 @@
 # 独立具身训练框架 · 开发任务表
 
-[架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md)
+[架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md) · [模型与训练记录](hyper-embodied-training-plan.md)
 
-| 方向 | 任务项 | 任务子项 |
-| --- | --- | --- |
-| **具身训练框架** | Trainer | 训练配置与启动、优化器与学习率、梯度累积与损失归约、断点续训 |
-| | 数据处理 | LeRobot v3 与原生数据接入、多视角视频解码、轨迹与动作对齐、采样与组批 |
-| | 模型接入 | 首批迁移 GR00T、OpenWAM-α 配方，预留 Fast-WAM、π0.5 用于迁移评测 |
-| | 分布式训练 | 统一训练后端接口、默认接入 HyperParallel FSDP2、适配原生 PyTorch 与专用实现 |
-| | 性能优化 | 轨迹调度与帧复用、异构子模型协同、视频时空切分、混合注意力负载均衡与通算重叠 |
-| | 模型评测 | 策略导出与重载、LIBERO 闭环评测、视频预测与动作效果评估 |
-| **RSI Pipeline** | AI 入口与任务管理 | 自然语言启动、匹配已审核模板、环境预检、作业调度与预算控制 |
-| | 性能诊断 | 基线复跑、性能采集、逐卡等待分析、计算与通信瓶颈定位 |
-| | 自主优化 | 制定优化计划、生成代码与配置、搜索并行策略、按需接入 HyperInfraRSI 仿真 |
-| | 实验管理 | 隔离试跑、公开自测、失败回退、候选筛选与提交 |
-| | 自进化 | 试验归档、Skill 提炼与审核、跨模型经验迁移、优化流程迭代 |
-| | 工程交付 | 源码与配方打包、依赖锁定、一键复跑、性能与质量报告 |
-| **Benchmark** | 评测基础设施 | Harbor 接入、昇腾多卡适配、Agent 接口、独立验收环境与资源回收 |
-| | 题库建设 | 人工出题与审核、冻结基线与质量门槛、建设算子级、模块级和端到端训练题 |
-| | 独立 Judge | 工作量核对、数值与负例检查、训练效果验收、端到端计时与评分 |
-| | 对照评测 | Hyper 专项与开放重构对照、从规格生成工程、跨 Agent 成本对比、自改进能力评测 |
-| **公共工程** | 建仓与发布 | 独立建仓与安装包、CI 回归、版本与兼容性管理、使用文档与社区贡献指南 |
+**进展口径**　依据 [HyperParallel 具身分支 72930d15](https://github.com/Cui-yshoho/hyper-parallel/tree/72930d15953d03d928a8d8dc6bbb90bb31442c1d) 的代码与历史记录。已有配方和短程验证不代表新仓完成迁移。待适配表示已有可复用组件，仍需接入具身任务。
+
+**模型安排**　先迁移 GR00T 和 OpenWAM-α，保留 π0.5、Fast-WAM 用于迁移评测。π 系列按 [openpi 公开模型清单](https://github.com/Physical-Intelligence/openpi) 区分可接入配方和研究方向。Cosmos 先做动作条件视频预测，再做 DROID 动作策略。
+
+<table>
+<thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
+<tbody>
+<tr>
+<td rowspan="25"><strong>具身训练框架</strong></td>
+<td rowspan="5"><strong>Trainer</strong></td>
+<td>训练配置与启动</td>
+<td><strong>可复用</strong>　<a href="../../../hyper_parallel/trainer/vlm_trainer.py">VLMTrainer</a> 已支持配方构建和训练循环，待封装独立入口。</td>
+</tr>
+<tr>
+<td>优化器与学习率</td>
+<td><strong>可复用</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">GR00T 配方</a> 已配置参数组与学习率调度，迁移时核对冻结范围。</td>
+</tr>
+<tr>
+<td>梯度累积</td>
+<td><strong>已验证</strong>　<a href="groot-n17-recipe.md">GR00T 双卡</a>做过单步对照，待扩展到长程训练。</td>
+</tr>
+<tr>
+<td>损失归约</td>
+<td><strong>部分验证</strong>　<a href="../../../hyper_parallel/components/losses/model_output.py">掩码损失</a>已有双卡不等长动作对照，待补多分支回归。</td>
+</tr>
+<tr>
+<td>断点续训</td>
+<td><strong>已验证</strong>　<a href="../../../scripts/verify_pi05_resume.py">π0.5 恢复脚本</a>已有双卡 4 步记录，待验证新仓中断恢复。</td>
+</tr>
+<tr>
+<td rowspan="5"><strong>数据处理</strong></td>
+<td>LeRobot v3 读取</td>
+<td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/embodied/dataset.py">共用读取入口</a>已接入 LeRobot，待整理依赖版本。</td>
+</tr>
+<tr>
+<td>原生数据适配</td>
+<td><strong>部分验证</strong>　<a href="hyper-embodied-training-plan.md">Fast-WAM</a> 做过原生读取对照，待统一其他模型的回放样例。</td>
+</tr>
+<tr>
+<td>多视角视频解码</td>
+<td><strong>可复用</strong>　读取入口支持视频后端，<a href="../../../hyper_parallel/data/embodied/trajectory.py">轨迹变换</a>支持画面组合，待测重复解码。</td>
+</tr>
+<tr>
+<td>轨迹与动作对齐</td>
+<td><strong>部分验证</strong>　<a href="../../../hyper_parallel/data/embodied/processor.py">处理器</a>支持帧偏移，待补跨轨迹、错帧和末端补齐测试。</td>
+</tr>
+<tr>
+<td>采样与组批</td>
+<td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批与整理接口</a>已有，待支持按窗口成本分桶。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>分布式训练</strong></td>
+<td>后端接口</td>
+<td><strong>待开发</strong>　从<a href="../../../hyper_parallel/models/embodied.py">具身构建入口</a>抽出统一的启动、恢复、更新检查和导出接口。</td>
+</tr>
+<tr>
+<td>HyperParallel FSDP2</td>
+<td><strong>可复用</strong>　四套配方多卡采用根模块分片。当前原生入口要求数据并行度和分片度等于总进程数。</td>
+</tr>
+<tr>
+<td>原生 PyTorch</td>
+<td><strong>待开发</strong>　用同一份输入和权重建立对照，验证判题程序不依赖 Hyper 对象。</td>
+</tr>
+<tr>
+<td>专用训练实现</td>
+<td><strong>待开发</strong>　约定外部工程启动方式、参数映射和交付格式，允许替换训练循环。</td>
+</tr>
+<tr>
+<td rowspan="7"><strong>性能优化</strong></td>
+<td>轨迹负载均衡</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/distributed_data/cost_model.py">成本模型</a>和<a href="../../../hyper_parallel/distributed_data/balancing_algorithm.py">双 Pack 均衡</a>，补视频解码与编码成本。</td>
+</tr>
+<tr>
+<td>重叠帧复用</td>
+<td><strong>待测量</strong>　先用 <a href="OPENWAM_CASE.md">OpenWAM-α</a> 统计相邻窗口重叠率和最慢卡取数等待，再决定是否缓存。</td>
+</tr>
+<tr>
+<td>数据预取与传输</td>
+<td><strong>待适配</strong>　已有<a href="../../../hyper_parallel/distributed_data/process_data.py">多进程加载</a>和<a href="../../../hyper_parallel/distributed_data/device_prefetch.py">设备预取</a>，待验证具身批次的重叠收益。</td>
+</tr>
+<tr>
+<td>异构子模型协同</td>
+<td><strong>待适配</strong>　<a href="../../../hyper_parallel/distributed/_builder/fsdp_adapter.py">分片管理器</a>支持子模块分片，待接入主干与动作头，再评估独立设备组。</td>
+</tr>
+<tr>
+<td>视频时空切分</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/core/context_parallel/context_parallel.py">上下文并行</a>，补同组共享窗口、时空位置和掩码切分。</td>
+</tr>
+<tr>
+<td>混合注意力均衡</td>
+<td><strong>待开发</strong>　按视频与动作的可见范围估算计算量，验证分卡后的梯度与通信量。</td>
+</tr>
+<tr>
+<td>通信计算重叠</td>
+<td><strong>待测量</strong>　先定位跨分支特征传输的等待，再设计异步通信调度。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>模型评测</strong></td>
+<td>策略导出与重载</td>
+<td><strong>部分验证</strong>　GR00T、π0.5 有<a href="STATUS.md">历史导出记录</a>，待统一新仓格式与独立重载测试。</td>
+</tr>
+<tr>
+<td>LIBERO 闭环</td>
+<td><strong>部分验证</strong>　<a href="../../../hyper_parallel/evaluation/libero.py">评测入口</a>已接通，单回合结果不足以建立策略基线。</td>
+</tr>
+<tr>
+<td>视频预测质量</td>
+<td><strong>待开发</strong>　固定噪声与预测窗口，比较视频误差并检查动作条件是否生效。</td>
+</tr>
+<tr>
+<td>动作预测质量</td>
+<td><strong>待开发</strong>　按有效动作位统计误差，按模型区分动作表示与归一化规则。</td>
+</tr>
+<tr>
+<td rowspan="9"><strong>Models</strong></td>
+<td rowspan="2"><strong>首批迁移</strong></td>
+<td>GR00T N1.7</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">LIBERO 配方</a>已做单步与恢复对照。优先补独立 LeRobot 训练和多任务闭环。</td>
+</tr>
+<tr>
+<td>OpenWAM-α</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">联合训练配方</a>已做缩小模型对照。补完整权重多卡训练与取数测量。</td>
+</tr>
+<tr>
+<td rowspan="1"><strong>迁移评测</strong></td>
+<td>Fast-WAM</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml">现有入口</a>验证过缩小模型与 VAE。先查资产，流程冻结后评测迁移。</td>
+</tr>
+<tr>
+<td rowspan="3"><strong>π 系列</strong></td>
+<td>π0.5</td>
+<td><strong>已有配方</strong>　保留<a href="../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml">动作专家微调</a>与恢复测试。作为留出模型，暂不用于首轮调优。</td>
+</tr>
+<tr>
+<td>π0.7</td>
+<td><strong>跟踪</strong>　<a href="https://www.pi.website/blog/pi07">官方介绍</a>涵盖多种提示方式。先核对提示输入，待可用权重和训练入口确认后再排期。</td>
+</tr>
+<tr>
+<td>π₁</td>
+<td><strong>优先预研</strong>　<a href="https://www.pi.website/blog/pi1">官方模型</a>涉及动作与视频联合建模。先分析分支掩码、共享特征和梯度路径，待核实可复现资产。</td>
+</tr>
+<tr>
+<td rowspan="3"><strong>NVIDIA Cosmos</strong></td>
+<td>Cosmos-Predict2.5 · Bridge</td>
+<td><strong>建议先接</strong>　按<a href="https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md">动作条件视频配方</a>复跑 13 帧样例。首帧和 12 步动作作为条件，核对视频去噪损失后接入 Hyper。</td>
+</tr>
+<tr>
+<td>Cosmos3-Nano · DROID</td>
+<td><strong>建议后接</strong>　按<a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">DROID 策略配方</a>接入 LeRobot v3 数据，转换 DCP 权重，对齐视频、本体状态输入和关节动作输出。</td>
+</tr>
+<tr>
+<td>Cosmos 昇腾适配</td>
+<td><strong>待开发</strong>　先保留上游启动入口作参考，再适配算子和权重加载。单卡数值对齐后验证 FSDP2，长视频再测 CP。</td>
+</tr>
+<tr>
+<td rowspan="25"><strong>RSI Pipeline</strong></td>
+<td rowspan="5"><strong>AI 入口与任务管理</strong></td>
+<td>自然语言启动</td>
+<td><strong>待开发</strong>　将用户需求转成模型、数据、资源和质量要求，调用训练入口。</td>
+</tr>
+<tr>
+<td>任务模板匹配</td>
+<td><strong>待开发</strong>　只匹配人工审核版本，未覆盖的模型标为探索任务。</td>
+</tr>
+<tr>
+<td>环境预检</td>
+<td><strong>待开发</strong>　启动前检查权重、处理器、数据、依赖和可用设备。</td>
+</tr>
+<tr>
+<td>作业调度</td>
+<td><strong>待开发</strong>　支持断线查询、暂停、恢复、取消与重复提交检查。</td>
+</tr>
+<tr>
+<td>预算控制</td>
+<td><strong>待开发</strong>　分别控制搜索和验收时间，累计失败与超时占用的卡时。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>性能诊断</strong></td>
+<td>基线复跑</td>
+<td><strong>部分验证</strong>　已有<a href="../../../scripts/smoke_groot_n17.py">单步脚本</a>，待补完整训练基线、版本匹配和自动复跑。</td>
+</tr>
+<tr>
+<td>性能采集</td>
+<td><strong>待适配</strong>　Hyper 训练循环有内存采集，拟接入<a href="EMBODIED_RSI.md">外部分析工具</a>并分开诊断与计时。</td>
+</tr>
+<tr>
+<td>逐卡等待分析</td>
+<td><strong>待开发</strong>　关联取数、解码、传输、视频编码和动作分支耗时。</td>
+</tr>
+<tr>
+<td>计算与通信定位</td>
+<td><strong>待适配</strong>　利用上游算子与通信分析结果，定位拖慢完整更新的阶段。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>自主优化</strong></td>
+<td>优化计划</td>
+<td><strong>待开发</strong>　按诊断证据生成假设，限定可修改范围与停止条件。</td>
+</tr>
+<tr>
+<td>代码与配置生成</td>
+<td><strong>待开发</strong>　在副本生成补丁，记录父版本、依赖和预期收益。</td>
+</tr>
+<tr>
+<td>并行策略搜索</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/models/_transformers/model_builder.py">通用并行规划</a>，补具身模型布局约束与搜索流程。</td>
+</tr>
+<tr>
+<td>离线仿真</td>
+<td><strong>待适配</strong>　评估 HyperInfraRSI 仿真覆盖率，用昇腾实测校准耗时和显存。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>实验管理</strong></td>
+<td>隔离试跑</td>
+<td><strong>待开发</strong>　按试验创建工作区，隔离基线、候选和缓存。</td>
+</tr>
+<tr>
+<td>公开自测</td>
+<td><strong>待适配</strong>　将现有数值对照脚本封装成统一接口，先验正确性再计时。</td>
+</tr>
+<tr>
+<td>失败回退</td>
+<td><strong>待开发</strong>　异常时清理整组进程，回退候选快照并释放设备。</td>
+</tr>
+<tr>
+<td>候选筛选与提交</td>
+<td><strong>待开发</strong>　按开发集结果提名一个版本，提交独立端复测。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>自进化</strong></td>
+<td>试验归档</td>
+<td><strong>待开发</strong>　按任务版本保存改动、收益、成本和失败条件。</td>
+</tr>
+<tr>
+<td>Skill 提炼与审核</td>
+<td><strong>待开发</strong>　把可复现经验整理为带反例的规则，人工审核后入库。</td>
+</tr>
+<tr>
+<td>跨模型迁移</td>
+<td><strong>已有方案</strong>　<a href="RESEARCH_QUESTIONS.md">对照设计</a>已明确，待在留出模型比较有无历史经验。</td>
+</tr>
+<tr>
+<td>优化流程迭代</td>
+<td><strong>已有方案</strong>　待版本化诊断与选优规则，在未参与筛选的新任务上复测。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>工程交付</strong></td>
+<td>源码与配方打包</td>
+<td><strong>待开发</strong>　将最终源码、配置和自定义算子打包。</td>
+</tr>
+<tr>
+<td>依赖锁定</td>
+<td><strong>待开发</strong>　记录框架版本、模型资产清单和运行环境。</td>
+</tr>
+<tr>
+<td>一键复跑</td>
+<td><strong>待开发</strong>　在干净环境验证无需 Agent 即可复跑。</td>
+</tr>
+<tr>
+<td>性能与质量报告</td>
+<td><strong>待开发</strong>　汇总吞吐、显存、成本和质量，区分探索结果与正式成绩。</td>
+</tr>
+<tr>
+<td rowspan="19"><strong>Benchmark</strong></td>
+<td rowspan="5"><strong>评测基础设施</strong></td>
+<td>Harbor 接入</td>
+<td><strong>已有方案</strong>　<a href="EMBODIED_RSI.md">任务结构</a>已设计，待实现题面、任务配置和验收入口。</td>
+</tr>
+<tr>
+<td>昇腾多卡适配</td>
+<td><strong>待适配</strong>　Hyper 有双卡训练记录，待验证 Harbor 设备映射与 HCCL 初始化。</td>
+</tr>
+<tr>
+<td>Agent 接口</td>
+<td><strong>待开发</strong>　接入自研 Pipeline 和外部 Agent，共用同一题面。</td>
+</tr>
+<tr>
+<td>独立验收环境</td>
+<td><strong>待开发</strong>　只转交候选工程，隔离隐藏样本、判题程序与成绩写权限。</td>
+</tr>
+<tr>
+<td>资源回收</td>
+<td><strong>待开发</strong>　验证超时后进程清理和设备再次分配。</td>
+</tr>
+<tr>
+<td rowspan="5"><strong>题库建设</strong></td>
+<td>人工出题与审核</td>
+<td><strong>已有草案</strong>　已有<a href="rsi-tasks/README.md">题目参考库</a>，待人工复核修改权限和训练语义。</td>
+</tr>
+<tr>
+<td>冻结基线与质量门槛</td>
+<td><strong>已有协议</strong>　<a href="ACCEPTANCE.md">验收协议</a>已写明要求，缺独立参考、闭环结果和容差标定。</td>
+</tr>
+<tr>
+<td>算子级题目</td>
+<td><strong>待建设</strong>　从实测热点选题，准备参考输出、梯度和计时样例。</td>
+</tr>
+<tr>
+<td>模块级题目</td>
+<td><strong>待建设</strong>　优先测量双相机读取，确认有优化空间后再定题。</td>
+</tr>
+<tr>
+<td>端到端训练题</td>
+<td><strong>已有草案</strong>　<a href="rsi-tasks/GR00T-DRAFT.md">GR00T 首题</a>待标定，OpenWAM-α 待补完整训练基线。</td>
+</tr>
+<tr>
+<td rowspan="5"><strong>独立 Judge</strong></td>
+<td>工作量核对</td>
+<td><strong>待开发</strong>　检查每步全局样本、相机、源帧、有效动作和更新次数。</td>
+</tr>
+<tr>
+<td>数值与负例检查</td>
+<td><strong>已有设计</strong>　待注入错帧、掩码翻转、错误归约和漏更新，记录误拒与漏判。</td>
+</tr>
+<tr>
+<td>训练效果验收</td>
+<td><strong>待适配</strong>　复用 LIBERO 入口，补完整训练曲线和配对成功率检验。</td>
+</tr>
+<tr>
+<td>端到端计时</td>
+<td><strong>已有协议</strong>　待实现基线、候选、基线三次独立计时，取最慢卡。</td>
+</tr>
+<tr>
+<td>评分与回传</td>
+<td><strong>待开发</strong>　质量通过后计算加速比，区分候选失败与环境异常。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>对照评测</strong></td>
+<td>Hyper 专项与开放重构</td>
+<td><strong>已有方案</strong>　同配方、同预算，仅改变是否允许替换框架。</td>
+</tr>
+<tr>
+<td>从规格生成工程</td>
+<td><strong>已有方案</strong>　比较是否提供 Hyper 对达标率与卡时的影响。</td>
+</tr>
+<tr>
+<td>跨 Agent 成本对比</td>
+<td><strong>待开发</strong>　统一记录首次达标卡时、总卡时、Token 与失败次数。</td>
+</tr>
+<tr>
+<td>自改进能力评测</td>
+<td><strong>已有方案</strong>　对照固定流程和逐代更新流程，计入规则更新成本。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong>公共工程</strong></td>
+<td rowspan="4"><strong>建仓与发布</strong></td>
+<td>独立建仓与安装包</td>
+<td><strong>待开发</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper，具身新仓需单独打包并拆分可选依赖。</td>
+</tr>
+<tr>
+<td>CI 回归</td>
+<td><strong>待开发</strong>　迁移 CPU 用例，新增昇腾多卡和模型接入回归。</td>
+</tr>
+<tr>
+<td>版本与兼容性</td>
+<td><strong>待开发</strong>　按模型维护训练后端、硬件与依赖版本矩阵。</td>
+</tr>
+<tr>
+<td>使用文档与社区</td>
+<td><strong>待建设</strong>　将现有配方整理为入门示例，补充模型、题目贡献指南。</td>
+</tr>
+</tbody>
+</table>
