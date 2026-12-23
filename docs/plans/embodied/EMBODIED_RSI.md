@@ -13,12 +13,14 @@
 ```mermaid
 flowchart TD
     U["AI 会话或模型页"] --> S["任务服务"]
-    S -->|常规训练| T["训练执行器"]
+    S -->|常规训练| T["训练作业入口"]
     S -->|优化需求| P["自研 RSI Pipeline"]
     P -->|候选方案| T
     T -->|开发集结果| P
-    T --> H["默认后端 HyperParallel"]
-    T --> O["其他后端或专用实现"]
+    T --> A["统一训练器 Trainer"]
+    A --> H["默认后端 HyperParallel"]
+    A --> N["原生 PyTorch 适配"]
+    T -->|开放重构| O["外部专用训练工程"]
     P -.->|按需调用| I["HyperInfraRSI 工具"]
     P -->|提名工程| J["独立评测端"]
     B["人工审核的题目与基线"] --> J
@@ -28,7 +30,7 @@ flowchart TD
 
 | 新仓模块（拟） | 维护职责 | 与其他项目的关系 |
 | --- | --- | --- |
-| `training/` | 模型适配、轨迹窗口、训练配方、策略导出、LIBERO 评测 | 首版接入 HyperParallel。通过启动、恢复、导出接口接入 PyTorch 或专用训练工程 |
+| `training/` | 统一 Trainer、模型适配、轨迹窗口、训练配方、策略导出与评测 | 首版接入 HyperParallel。通过启动、恢复、导出接口接入 PyTorch 或专用训练工程 |
 | `rsi/` | 任务管理、诊断、候选生成、试验执行、回退、经验与工程交付 | 自主维护优化流程，按需调用 HyperInfraRSI |
 | `bench/` | 题面、公开样例、工作量定义、正确性检查与计分协议 | 优先采用 Harbor 运行标准题。隐藏样本、冻结参考和正式成绩由独立端保管 |
 | `integrations/` | 训练后端、评测环境与 Agent 的适配器 | 隔离上游版本变化。基础训练无需安装 Harbor 或 HyperInfraRSI |
@@ -36,6 +38,71 @@ flowchart TD
 新仓独立发布安装包、兼容矩阵、模型文档与贡献指南，统一接收模型适配和性能问题。通用分片、通信和数据调度能力继续在 HyperParallel 维护。
 
 迁移先选 GR00T 和 OpenWAM-α。新仓先接管配方和入口，通过现有 Hyper 分支运行。逐项列出依赖的内部接口，补齐公共接口后迁出模型适配。以新环境能独立安装、完成同输入对照并恢复检查点为首次发布条件。每个模块只保留一个维护源。
+
+<a name="unified-trainer"></a>
+
+### 1.1 一个 Trainer 管理三类训练
+
+新仓对外统一使用 **`Trainer`**。包名已经标明项目归属，调用方通过配方选择动作预测（VLA）、视频预测（WM）或视频与动作联合预测（WAM）。
+
+三类任务都需要取数、前向、反向、梯度累积、参数更新和断点恢复。模型之间变化最大的是输入如何变成训练目标，以及各子模块如何装载和分片。首版只维护一套默认更新循环，内部按以下职责分工。
+
+| 组件 | 负责的决定 | 以 OpenWAM-α 为例 |
+| --- | --- | --- |
+| 统一训练器 `Trainer` | 何时反向、同步梯度、裁剪、更新参数和保存进度 | 每个微批反向一次，累积完成后统一更新，记录视频和动作损失 |
+| 训练步骤 `Executor` | 这一批数据经过哪些计算，得到什么损失 | 调用条件编码和原生联合前向，返回可反向的总损失及分项指标 |
+| 模型运行管理 `ModelRuntime` | 哪些模块需要加载、冻结、分片，各自使用哪些设备和参数组 | 加载视频主干与动作分支，按配方冻结模块，分片后构建优化器 |
+
+数据管线负责轨迹窗口、组批和预取。训练状态包含模型与优化器状态、学习率进度、随机状态和采样位置。Trainer 决定何时保存，ModelRuntime 负责各模块的分片保存与加载，数据管线恢复采样位置。
+
+### 1.2 一次 OpenWAM-α 更新
+
+```mermaid
+sequenceDiagram
+    participant T as Trainer
+    participant R as ModelRuntime
+    participant D as 数据管线
+    participant E as Executor
+    T->>R: 启动时加载权重、冻结并分片
+    R-->>T: 返回模型入口和优化器
+    loop 一次更新内的各个微批
+        T->>D: 读取同一轨迹窗口
+        D-->>T: 双相机画面、状态、动作与掩码
+        T->>E: 执行训练步骤
+        E->>R: 调用已包装模型的前向
+        R-->>E: 原生总损失与分项指标
+        E-->>T: 返回反向所需的损失和日志
+        T->>T: 按约定缩放损失并反向累积
+    end
+    T->>R: 完成梯度同步与裁剪，执行更新
+    R-->>T: 返回更新状态
+    T->>T: 记录步数，按需保存检查点
+```
+
+[现有配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L25-L50)将视频和动作损失权重交给原生模型。[前向封装](../../../hyper_parallel/components/modules/objective.py#L46-L61)在分片模型内部调用 `compute_loss`，保留总损失的梯度，分项指标已通过 `detach()` 脱离计算图。迁移时继续用总损失反向，避免重复加权。若上游已完成条件编码或噪声采样，Executor 直接复用，防止同一输入被处理两次。
+
+**接口约定**　拟由 `Executor.training_step(batch, runtime)` 返回损失、归约方式、有效计数和日志。已按原生语义归约的目标只做约定的累积缩放。需要全局均值的目标按对应监督单位统计分子与分母，例如 GR00T 使用有效动作元素数。若各微批有效量不同，先取得完整累积窗口的全局计数，再按后端梯度归约方式缩放。由 Trainer 统一触发反向和更新。
+
+### 1.3 从现有 Hyper 迁移
+
+Hyper 的 [VLMTrainer 初始化](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)已经复用 BaseTrainer 的构建步骤，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)通过 `get_batch` 和 `forward_backward_step` 连接模型与损失。新仓将模型特有的计算和部署方式分别做成可替换接口，保留已经验证的训练行为。
+
+| 需求变化 | 现有实现 | 新仓修改位置 |
+| --- | --- | --- |
+| 从 GR00T 换到 OpenWAM-α | 已有策略封装和原生联合损失封装 | 配方选择对应 Executor，复用同一套累积与恢复逻辑 |
+| 接入 Cosmos 动作条件视频预测 | 需补视频编码、噪声采样与视频目标 | 在 Executor 中接入官方训练步骤，保持动作作为条件，仅监督视频 |
+| 根模块分片改为分支分片 | [原生构建入口](../../../hyper_parallel/models/embodied.py#L295-L331)限制设备网格，四套配方均使用根模块分片 | 在 ModelRuntime 调整包装边界，核对各分支参数收集、释放与梯度 |
+| 更换训练后端 | 现有构建路径直接调用 Hyper 分片管理器 | 替换运行管理适配器，复用配方输入和独立验收接口 |
+
+首批迁移先让 `Trainer` 将整个训练循环委托给现有 Hyper 实现，固定 GR00T 和 OpenWAM-α 的输入及更新结果。再逐个迁出训练步骤、模型构建与状态管理，用同一批次对照损失、梯度、参数更新和恢复结果。迁移期间每条路径只有一个循环负责反向和更新。
+
+### 1.4 Cosmos Framework 与 VeOmni 的实现依据
+
+**NVIDIA Cosmos Framework 将训练目标交给 Executor。** [Executor 接口](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/executor.py#L24-L42)接收批次与迭代编号，返回输出和损失。[MoT 实现](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305)负责编码、按模态采样噪声、拼接序列和计算流匹配损失。[Trainer](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/trainer.py#L1382-L1409)调用训练步骤，经 `prepare_backward` 处理后执行反向。新仓借鉴这一分工，允许模型保留原生损失定义。
+
+**VeOmni 按子模块管理模型状态。** [Cosmos3 动作训练配置](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/graph_train.yaml)连接文本编码器、VAE、流连接器、动作模块和 MoT。[OmniModuleRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_module_runtime.py#L475-L506)处理单模块的并行包装，[OmniModelRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_model_runtime.py#L247-L258)聚合优化器。[OmniTrainer](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/trainer/omni/omni_trainer.py#L530-L552)读取总损失与分项计数后统一反向。新仓先借鉴模块管理，保留上游模型已有的前向顺序。
+
+**首版边界**　暂不建设通用计算图调度器。出现跨设备组部署时，ModelRuntime 要增加设备组与通信接口，Executor 要明确特征传输顺序和梯度回传路径。若生成器和策略交替更新，还需扩展 Trainer 的更新计划和断点状态。仅拆分模块不会自动获得跨设备并行能力。
 
 ### 开放后端的接口约定
 
@@ -154,7 +221,7 @@ AI 通过工具提交任务、查询进度、暂停、恢复和取消作业，�
 
 ### 3.2 一道题从发布到验收
 
-产品入口和 Benchmark 共用训练执行器与公开自测工具。日常训练由任务服务直接调度。正式评测或对照实验由 Harbor 控制单次试验的时限和环境，自研 Pipeline 作为参评 Agent 运行，只能使用题目分配的资源。Harbor 调用独立 Judge，Pipeline 无权选择最终复测结果。
+产品入口和 Benchmark 共用训练作业入口与公开自测工具。日常训练由任务服务直接调度。正式评测或对照实验由 Harbor 控制单次试验的时限和环境，自研 Pipeline 作为参评 Agent 运行，只能使用题目分配的资源。Harbor 调用独立 Judge，Pipeline 无权选择最终复测结果。
 
 ```mermaid
 sequenceDiagram
@@ -204,7 +271,7 @@ LLaVA [数据检查](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfb
 
 | 评测方式 | Agent 的起点与权限 | 结论范围 |
 | --- | --- | --- |
-| Hyper 专项 | 从冻结工程副本出发，保留指定的 Hyper 训练循环和 FSDP2，检查实际执行路径 | 衡量框架内可获得的收益 |
+| Hyper 专项 | 从冻结工程副本出发，保留题面指定的 Hyper 训练路径与 FSDP2，检查实际执行路径 | 衡量框架内可获得的收益 |
 | 开放重构 | 从同一工程副本出发，可保留、替换或绕过 Hyper，支持自定义算子与训练循环 | 衡量放宽权限的收益，记录最终使用的组件 |
 | 从规格生成 | 只提供模型资产、任务规格及交付接口，允许自行选择技术栈 | 衡量独立生成工程的能力。另做仅提供 PyTorch 与额外提供 Hyper 的配对对照，衡量框架贡献 |
 
