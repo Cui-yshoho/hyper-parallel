@@ -291,14 +291,11 @@ Cosmos 的[多传感器驾驶训练](https://research.nvidia.com/labs/cosmos-lab
 
 **统一读取后，各模型仍需独立配置采样、数据变换和组批方式。** 在 LoongForge 中，Fast-WAM 只需指定多帧观测的采样时刻，即可沿用默认的样本索引。Wall-OSS 则通过调整数据集长度和索引映射划分训练集与测试集。
 
-<details>
-<summary>其他开源框架的数据处理方式</summary>
+**其他开源框架的数据处理方式**
 
 - [openpi](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/data_loader.py#L125-L191) 在读取后重组字段、归一化状态和动作，再转换为模型输入。
 - [OpenWAM](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/libero.py) 自行实现 [LeRobot v3 读取器](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/dataloader/bases/lerobot_v3_reader.py)，针对 LIBERO 组织多路相机画面。
 - [Isaac-GR00T 的参考实现](https://github.com/NVIDIA/Isaac-GR00T/blob/83485ee431d67abd90f3d7032e917df368bef05f/README.md#L312-L348) 则提供 LeRobot v3 转 v2 工具，并用 `meta/modality.json` 描述各模态字段。
-
-</details>
 
 ![三类训练任务的输入与监督目标对照](figures/tasks.svg)
 
@@ -484,16 +481,13 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 <a name="动作条件视频预测"></a>
 <a name="视频序列长度的计算口径"></a>
 
-<details>
-<summary>图 18 · Cosmos 的动作条件视频预测示例</summary>
+**Cosmos 的动作条件视频预测示例**
 
 [Bridge 示例](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md)将 13 帧 256 × 320 画面与 12 步七维动作配对。[第 3.4 节](#视频序列并行)估算的 81 帧长窗口需单独建题，序列长度以实际分块结果为准。
 
 ![视频帧、动作和噪声构成一次训练更新](figures/video-step.svg)
 
 *图 18　动作条件视频预测的训练过程示意*
-
-</details>
 
 <a name="多智能体优化与独立评测"></a>
 
@@ -524,16 +518,13 @@ AlphaEvolve 从程序库抽取已有实现，交给语言模型生成修改。�
 
 例如，OpenWAM-α 可复用相邻窗口的重叠帧。若少读一路相机或漏算视频损失，即使训练更快也不计分。策略模型还需检查 LIBERO 任务成功率，视频模型需检查预测误差和动作条件是否生效。
 
-<details>
-<summary>图 20 · 独立验收与性能复测</summary>
+**独立验收与性能复测**
 
 ![只读评测环境、候选验收和独立复测](figures/grading.svg)
 
 *图 20　候选通过质量检查后，在独立环境中复测性能*
 
 GR00T 的[现有冒烟脚本](../../../scripts/smoke_groot_n17.py)和[单步配方](../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml)尚不足以建立正式基线。完整训练、收敛和闭环效果按[具身训练验收协议](ACCEPTANCE.md)检查，计时规则与 [HyperInfraRSI 上游实现](https://github.com/mindspore-ai/hyper-infrarsi/blob/057828e2e5abec6e42b70ea00c04fbdf964933f6/infrarsi/harness/measurement.py#L114-L125)有所不同。
-
-</details>
 
 <a name="训练校验与自动优化对照实验"></a>
 
@@ -552,13 +543,10 @@ Fast-WAM 和 π0.5 留作经验迁移评测，待优化流程和经验库固定�
 
 <a name="训练框架与调优系统的联调接口"></a>
 
-<details>
-<summary>图 21 · 训练框架与 RSI 的联调安排</summary>
+#### 训练框架与 RSI 的联调安排
 
 ![具身训练框架与 RSI 共用任务定义、启动接口与评测记录](figures/tracks.svg)
 
 *图 21　训练框架与 RSI 的并行开发及联调节点*
 
 [当前工作](STATUS.md)集中在建立 GR00T 训练基线、检查评测程序和核对 OpenWAM-α 的轨迹窗口，尚无正式加速成绩或递归改进结论。
-
-</details>
