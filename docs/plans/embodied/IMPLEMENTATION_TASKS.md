@@ -2,9 +2,9 @@
 
 [架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md) · [模型与训练记录](hyper-embodied-training-plan.md)
 
-**进展口径**　依据 [HyperParallel 具身分支 fa44e752](https://github.com/Cui-yshoho/hyper-parallel/tree/fa44e752685c122ca701d00e35f5a1369069541d) 的代码与历史记录。已有配方和短程验证不代表新仓完成迁移。待适配表示已有可复用组件，仍需接入具身任务。
+**进展口径**　依据 [HyperParallel 具身分支 bdd1f644](https://github.com/Cui-yshoho/hyper-parallel/tree/bdd1f64435cdf65f071bbc35e7bb2d8bcb3758c1) 的代码与历史记录。已有配方和短程验证不代表新仓完成迁移。待适配表示已有可复用组件，仍需接入具身任务。
 
-**训练分工**　Trainer 管理更新流程，Executor 定义每批数据的计算与损失，ModelRuntime 管理模型、设备和分片。见[统一训练器设计](EMBODIED_RSI.md#unified-trainer)。
+**训练分工**　WorldTrainer 调度训练与参数更新，ModelRuntime 管理模型并调用原生前向，DataPipeline 独立负责数据供给。见[统一训练器设计](EMBODIED_RSI.md#unified-trainer)。
 
 **模型安排**　优先复用模型发布方公开的训练代码、配方与权重。先迁移 GR00T 和 OpenWAM-α，保留 π0.5、Fast-WAM 用于迁移评测。新增模型优先接入 NVIDIA Cosmos。社区复现仅作技术参考。
 
@@ -12,10 +12,10 @@
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
 <tbody>
 <tr>
-<td rowspan="33"><strong>具身训练框架</strong></td>
-<td rowspan="5"><strong>Trainer · 统一训练器</strong></td>
+<td rowspan="36"><strong>具身训练框架</strong></td>
+<td rowspan="5"><strong>WorldTrainer · 训练调度</strong></td>
 <td>统一训练入口</td>
-<td><strong>待封装</strong>　首版通过 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91">VLMTrainer</a> 启动现有配方，逐步统一 VLA、WM 和 WAM 的训练循环。</td>
+<td><strong>待迁移</strong>　以 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91">VLMTrainer</a> 作回归参考，迁移 VLA、WM 和 WAM 共用的更新循环。</td>
 </tr>
 <tr>
 <td>梯度累积与同步</td>
@@ -27,31 +27,14 @@
 </tr>
 <tr>
 <td>断点与进度恢复</td>
-<td><strong>部分验证</strong>　<a href="../../../scripts/verify_pi05_resume.py">π0.5</a> 有双卡续训记录，待统一更新步、随机状态和采样位置恢复。</td>
+<td><strong>部分验证</strong>　<a href="../../../scripts/verify_pi05_resume.py">π0.5</a> 有双卡续训记录，待按同一更新步关联模型、随机状态和采样位置。</td>
 </tr>
 <tr>
 <td>多优化器调度</td>
 <td><strong>后续扩展</strong>　先支持同一步更新。出现交替训练需求时，再增加独立更新频率与断点计数。</td>
 </tr>
 <tr>
-<td rowspan="4"><strong>Executor · 训练步骤</strong></td>
-<td>训练步骤接口</td>
-<td><strong>待开发</strong>　参考 <a href="https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/executor.py#L24-L42">Cosmos Executor</a>，返回总损失、归约方式、有效计数和日志。</td>
-</tr>
-<tr>
-<td>VLA 动作监督</td>
-<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/components/modules/policy.py">策略封装</a>和<a href="../../../hyper_parallel/components/losses/model_output.py">掩码损失</a>，核对全局有效动作计数。</td>
-</tr>
-<tr>
-<td>WM 视频预测</td>
-<td><strong>待开发</strong>　接入 Cosmos 官方视频编码、加噪和去噪损失。检查动作条件生效且无额外动作监督。</td>
-</tr>
-<tr>
-<td>WAM 联合目标</td>
-<td><strong>部分验证</strong>　复用<a href="../../../hyper_parallel/components/modules/objective.py#L46-L61">原生联合损失</a>反向，分别记录视频与动作指标，防止重复加权。</td>
-</tr>
-<tr>
-<td rowspan="4"><strong>ModelRuntime · 模型运行管理</strong></td>
+<td rowspan="9"><strong>ModelRuntime · 模型运行管理</strong></td>
 <td>权重加载与冻结</td>
 <td><strong>可复用</strong>　沿用<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，校验主干、动作分支和编码器的可训练参数。</td>
 </tr>
@@ -64,11 +47,31 @@
 <td><strong>可复用</strong>　按<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">已有配方</a>在分片后创建优化器与调度器，检查参数无遗漏或重复。</td>
 </tr>
 <tr>
-<td>模块状态保存与加载</td>
-<td><strong>待适配</strong>　建立子模块、参数和优化器状态映射，按 Trainer 指定的更新步保存与恢复。</td>
+<td>在线条件编码</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/components/modules/condition.py">条件编码组件</a>管理冻结编码器与在线 VAE，命中有效离线特征时跳过对应编码。</td>
 </tr>
 <tr>
-<td rowspan="5"><strong>数据处理</strong></td>
+<td>原生前向与损失接口</td>
+<td><strong>待适配</strong>　通过已分片模型调用原生前向，返回可反向的损失、归约方式、计数与日志。</td>
+</tr>
+<tr>
+<td>VLA 动作监督</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/components/modules/policy.py">策略封装</a>和<a href="../../../hyper_parallel/components/losses/model_output.py">掩码损失</a>，核对全局有效动作计数。</td>
+</tr>
+<tr>
+<td>WM 视频预测</td>
+<td><strong>待开发</strong>　接入 <a href="https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305">Cosmos 模态编码与加噪逻辑</a>，在动作条件视频任务中只监督视频。</td>
+</tr>
+<tr>
+<td>WAM 联合目标</td>
+<td><strong>部分验证</strong>　复用<a href="../../../hyper_parallel/components/modules/objective.py#L46-L61">原生联合损失</a>反向，分别记录视频与动作指标，防止重复加权。</td>
+</tr>
+<tr>
+<td>模块状态保存与加载</td>
+<td><strong>待适配</strong>　建立子模块、参数和优化器状态映射，按 WorldTrainer 指定的更新步保存与恢复。</td>
+</tr>
+<tr>
+<td rowspan="10"><strong>DataPipeline · 数据供给</strong></td>
 <td>LeRobot v3 读取</td>
 <td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/embodied/dataset.py">共用读取入口</a>已接入 LeRobot，待整理依赖版本。</td>
 </tr>
@@ -89,6 +92,26 @@
 <td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批与整理接口</a>已有，待支持按窗口成本分桶。</td>
 </tr>
 <tr>
+<td>轨迹负载均衡</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/distributed_data/cost_model.py">成本模型</a>和<a href="../../../hyper_parallel/distributed_data/balancing_algorithm.py">双 Pack 均衡</a>，补视频解码与编码成本。</td>
+</tr>
+<tr>
+<td>重叠帧复用</td>
+<td><strong>待测量</strong>　先用 <a href="OPENWAM_CASE.md">OpenWAM-α</a> 统计相邻窗口重叠率和最慢卡取数等待，再决定是否缓存。</td>
+</tr>
+<tr>
+<td>数据预取与传输</td>
+<td><strong>待适配</strong>　已有<a href="../../../hyper_parallel/distributed_data/process_data.py">多进程加载</a>和<a href="../../../hyper_parallel/distributed_data/device_prefetch.py">设备预取</a>，待验证具身批次的重叠收益。</td>
+</tr>
+<tr>
+<td>离线特征读取</td>
+<td><strong>待开发</strong>　校验编码器版本、预处理配置和源帧。编码器参与训练时禁用缓存。</td>
+</tr>
+<tr>
+<td>采样位置恢复</td>
+<td><strong>待适配</strong>　按已消费的批次恢复，丢弃未消费预取，核对续训首批样本。</td>
+</tr>
+<tr>
 <td rowspan="4"><strong>分布式训练</strong></td>
 <td>后端接口</td>
 <td><strong>待开发</strong>　从<a href="../../../hyper_parallel/models/embodied.py">具身构建入口</a>抽出统一的启动、恢复、更新检查和导出接口。</td>
@@ -106,19 +129,7 @@
 <td><strong>待开发</strong>　约定外部工程启动方式、参数映射和交付格式，允许替换训练循环。</td>
 </tr>
 <tr>
-<td rowspan="7"><strong>性能优化</strong></td>
-<td>轨迹负载均衡</td>
-<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/distributed_data/cost_model.py">成本模型</a>和<a href="../../../hyper_parallel/distributed_data/balancing_algorithm.py">双 Pack 均衡</a>，补视频解码与编码成本。</td>
-</tr>
-<tr>
-<td>重叠帧复用</td>
-<td><strong>待测量</strong>　先用 <a href="OPENWAM_CASE.md">OpenWAM-α</a> 统计相邻窗口重叠率和最慢卡取数等待，再决定是否缓存。</td>
-</tr>
-<tr>
-<td>数据预取与传输</td>
-<td><strong>待适配</strong>　已有<a href="../../../hyper_parallel/distributed_data/process_data.py">多进程加载</a>和<a href="../../../hyper_parallel/distributed_data/device_prefetch.py">设备预取</a>，待验证具身批次的重叠收益。</td>
-</tr>
-<tr>
+<td rowspan="4"><strong>并行与通信优化</strong></td>
 <td>异构子模型协同</td>
 <td><strong>待适配</strong>　<a href="../../../hyper_parallel/distributed/_builder/fsdp_adapter.py">分片管理器</a>支持子模块分片，待接入主干与动作头，再评估独立设备组。</td>
 </tr>

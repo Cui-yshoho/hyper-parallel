@@ -17,20 +17,23 @@ flowchart TD
     S -->|优化需求| P["自研 RSI Pipeline"]
     P -->|候选方案| T
     T -->|开发集结果| P
-    T --> A["统一训练器 Trainer"]
-    A --> H["默认后端 HyperParallel"]
-    A --> N["原生 PyTorch 适配"]
+    T --> A["WorldTrainer"]
+    F["DataPipeline"] -->|批次与掩码| A
+    A -->|前向与更新调度| R["ModelRuntime"]
+    R --> H["默认后端 HyperParallel"]
+    R --> N["原生 PyTorch 适配"]
     T -->|开放重构| O["外部专用训练工程"]
     P -.->|按需调用| I["HyperInfraRSI 工具"]
     P -->|提名工程| J["独立评测端"]
     B["人工审核的题目与基线"] --> J
     J --> D["验收报告与工程交付"]
-    T -->|常规训练| W["模型与检查点"]
+    A -->|按步保存| W["模型与检查点"]
 ```
 
 | 新仓模块（拟） | 维护职责 | 与其他项目的关系 |
 | --- | --- | --- |
-| `training/` | 统一 Trainer、模型适配、轨迹窗口、训练配方、策略导出与评测 | 首版接入 HyperParallel。通过启动、恢复、导出接口接入 PyTorch 或专用训练工程 |
+| `training/` | WorldTrainer 训练调度、ModelRuntime 模型管理、训练配方与策略导出 | 默认复用 HyperParallel，通过适配器接入其他后端 |
+| `data/` | DataPipeline 负责轨迹采样、多视角对齐、组批、预取与缓存 | 复用 LeRobot 和模型原生处理器，可单独回放数据 |
 | `rsi/` | 任务管理、诊断、候选生成、试验执行、回退、经验与工程交付 | 自主维护优化流程，按需调用 HyperInfraRSI |
 | `bench/` | 题面、公开样例、工作量定义、正确性检查与计分协议 | 优先采用 Harbor 运行标准题。隐藏样本、冻结参考和正式成绩由独立端保管 |
 | `integrations/` | 训练后端、评测环境与 Agent 的适配器 | 隔离上游版本变化。基础训练无需安装 Harbor 或 HyperInfraRSI |
@@ -41,68 +44,71 @@ flowchart TD
 
 <a name="unified-trainer"></a>
 
-### 1.1 一个 Trainer 管理三类训练
+### 1.1 WorldTrainer、ModelRuntime 与 DataPipeline
 
-新仓对外统一使用 **`Trainer`**。包名已经标明项目归属，调用方通过配方选择动作预测（VLA）、视频预测（WM）或视频与动作联合预测（WAM）。
+VLA 预测动作，WM 预测视频，WAM 联合预测视频与动作。三类任务共用 **`WorldTrainer`** 的训练循环。数据供给独立交给 **`DataPipeline`**，模型加载、分片与前向交给 **`ModelRuntime`**。模型特有的加噪、掩码和损失计算保留在原生模型或适配代码中。
 
-三类任务都需要取数、前向、反向、梯度累积、参数更新和断点恢复。模型之间变化最大的是输入如何变成训练目标，以及各子模块如何装载和分片。首版只维护一套默认更新循环，内部按以下职责分工。
-
-| 组件 | 负责的决定 | 以 OpenWAM-α 为例 |
+| 模块 | 负责的工作 | 一次更新交付什么 |
 | --- | --- | --- |
-| 统一训练器 `Trainer` | 何时反向、同步梯度、裁剪、更新参数和保存进度 | 每个微批反向一次，累积完成后统一更新，记录视频和动作损失 |
-| 训练步骤 `Executor` | 这一批数据经过哪些计算，得到什么损失 | 调用条件编码和原生联合前向，返回可反向的总损失及分项指标 |
-| 模型运行管理 `ModelRuntime` | 哪些模块需要加载、冻结、分片，各自使用哪些设备和参数组 | 加载视频主干与动作分支，按配方冻结模块，分片后构建优化器 |
+| `WorldTrainer` 训练调度 | 确定累积窗口，调度反向、同步、裁剪和参数更新，记录指标并触发保存 | 完成的更新步数、训练指标与恢复位置 |
+| `ModelRuntime` 模型运行管理 | 加载和冻结子模块、设置设备与分片、创建优化器和调度器，通过已包装的模型调用原生前向 | 可反向的损失、归约方式、有效计数与分项指标 |
+| `DataPipeline` 数据供给 | 读取轨迹、对齐多路观测和动作、采样组批、调度预取与缓存 | 带样本索引、时间位置和有效掩码的批次 |
 
-数据管线负责轨迹窗口、组批和预取。训练状态包含模型与优化器状态、学习率进度、随机状态和采样位置。Trainer 决定何时保存，ModelRuntime 负责各模块的分片保存与加载，数据管线恢复采样位置。
+**数据与模型的边界**　在线 VAE 编码使用模型权重和设备，由 ModelRuntime 调用。若配方允许离线编码，DataPipeline 负责索引和读取已有特征，核对编码器版本、预处理配置和源帧。在线增强会改变输入或编码器参与训练时，保留在线编码。两条路径只执行一次编码。
 
-### 1.2 一次 OpenWAM-α 更新
+### 1.2 OpenWAM-α 的一次参数更新
 
 ```mermaid
 sequenceDiagram
-    participant T as Trainer
+    participant D as DataPipeline
+    participant T as WorldTrainer
     participant R as ModelRuntime
-    participant D as 数据管线
-    participant E as Executor
-    T->>R: 启动时加载权重、冻结并分片
-    R-->>T: 返回模型入口和优化器
-    loop 一次更新内的各个微批
-        T->>D: 读取同一轨迹窗口
-        D-->>T: 双相机画面、状态、动作与掩码
-        T->>E: 执行训练步骤
-        E->>R: 调用已包装模型的前向
-        R-->>E: 原生总损失与分项指标
-        E-->>T: 返回反向所需的损失和日志
-        T->>T: 按约定缩放损失并反向累积
+    T->>R: 启动时加载模型、冻结参数并分片
+    T->>D: 按采样计划准备累积窗口
+    loop 窗口内的每个微批
+        D-->>T: 双相机画面、状态、动作和掩码
+        T->>R: 调用已分片模型的前向
+        R->>R: 在线编码并调用原生联合训练目标
+        R-->>T: 总损失、分项指标与归约信息
+        T->>R: 按累积规则触发反向
     end
-    T->>R: 完成梯度同步与裁剪，执行更新
-    R-->>T: 返回更新状态
-    T->>T: 记录步数，按需保存检查点
+    T->>R: 确认梯度同步，裁剪并更新参数
+    R-->>T: 返回实际更新状态
+    T->>D: 确认已消费的样本位置
+    opt 到达保存步
+        T->>R: 保存模型、优化器和调度器状态
+        T->>D: 保存采样位置与随机状态
+    end
 ```
 
-[现有配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L25-L50)将视频和动作损失权重交给原生模型。[前向封装](../../../hyper_parallel/components/modules/objective.py#L46-L61)在分片模型内部调用 `compute_loss`，保留总损失的梯度，分项指标已通过 `detach()` 脱离计算图。迁移时继续用总损失反向，避免重复加权。若上游已完成条件编码或噪声采样，Executor 直接复用，防止同一输入被处理两次。
+[OpenWAM-α 配方](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L25-L50)把视频和动作权重传给原生模型。[前向封装](../../../hyper_parallel/components/modules/objective.py#L46-L61)在分片边界内调用 `compute_loss`，返回可反向的总损失。视频与动作分项已经 `detach()`，只用于日志。ModelRuntime 保留原生计算，WorldTrainer 按累积规则缩放总损失，避免重复加权。
 
-**接口约定**　拟由 `Executor.training_step(batch, runtime)` 返回损失、归约方式、有效计数和日志。已按原生语义归约的目标只做约定的累积缩放。需要全局均值的目标按对应监督单位统计分子与分母，例如 GR00T 使用有效动作元素数。若各微批有效量不同，先取得完整累积窗口的全局计数，再按后端梯度归约方式缩放。由 Trainer 统一触发反向和更新。
+GR00T 的有效动作数可能因卡而异。对需要全局均值的目标，DataPipeline 提供有效掩码，模型适配代码按目标定义提供计数。WorldTrainer 在反向前取得整个累积窗口的全局计数，结合后端梯度归约方式缩放。已按原生语义归约的目标不再重复归一化。
 
-### 1.3 从现有 Hyper 迁移
+**中断恢复**　WorldTrainer 在更新边界保存步数和随机状态，并关联同一步的模型与采样状态。DataPipeline 按已消费的位置恢复，丢弃尚未消费的预取结果，避免跳过样本。恢复后对照连续训练的下一批样本、损失与参数更新。
 
-Hyper 的 [VLMTrainer 初始化](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)已经复用 BaseTrainer 的构建步骤，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)通过 `get_batch` 和 `forward_backward_step` 连接模型与损失。新仓将模型特有的计算和部署方式分别做成可替换接口，保留已经验证的训练行为。
+### 1.3 接入新模型时的改动范围
 
-| 需求变化 | 现有实现 | 新仓修改位置 |
-| --- | --- | --- |
-| 从 GR00T 换到 OpenWAM-α | 已有策略封装和原生联合损失封装 | 配方选择对应 Executor，复用同一套累积与恢复逻辑 |
-| 接入 Cosmos 动作条件视频预测 | 需补视频编码、噪声采样与视频目标 | 在 Executor 中接入官方训练步骤，保持动作作为条件，仅监督视频 |
-| 根模块分片改为分支分片 | [原生构建入口](../../../hyper_parallel/models/embodied.py#L295-L331)限制设备网格，四套配方均使用根模块分片 | 在 ModelRuntime 调整包装边界，核对各分支参数收集、释放与梯度 |
-| 更换训练后端 | 现有构建路径直接调用 Hyper 分片管理器 | 替换运行管理适配器，复用配方输入和独立验收接口 |
+| 需求 | DataPipeline | ModelRuntime 与模型适配 | WorldTrainer |
+| --- | --- | --- | --- |
+| GR00T 动作微调 | 对齐观测、动作区间与补齐位 | 调用策略模型，返回动作损失和有效计数 | 按有效动作量归约 |
+| Cosmos 动作条件视频预测 | 提供首帧、目标帧与已知动作 | 接入官方视频编码、采样和去噪目标，动作只作条件 | 沿用累积与更新流程 |
+| OpenWAM-α 联合训练 | 提供双相机窗口与动作序列 | 调用原生联合前向，保留视频与动作指标 | 用总损失反向，分项记录 |
+| 视频主干和动作头分别分片 | 保持原样本计划 | 改变分片边界，检查参数收集和梯度回传 | 同步更新时沿用原流程 |
 
-首批迁移先让 `Trainer` 将整个训练循环委托给现有 Hyper 实现，固定 GR00T 和 OpenWAM-α 的输入及更新结果。再逐个迁出训练步骤、模型构建与状态管理，用同一批次对照损失、梯度、参数更新和恢复结果。迁移期间每条路径只有一个循环负责反向和更新。
+首版保留模型已有的前向顺序。后续若分支部署在不同设备组，ModelRuntime 需要管理跨组通信与梯度回传，DataPipeline 需要按设备组共享或切分样本。若两个分支交替更新，还需由 WorldTrainer 记录各自的更新频率和恢复进度。
 
-### 1.4 Cosmos Framework 与 VeOmni 的实现依据
+### 1.4 上游实现与迁移顺序
 
-**NVIDIA Cosmos Framework 将训练目标交给 Executor。** [Executor 接口](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/executor.py#L24-L42)接收批次与迭代编号，返回输出和损失。[MoT 实现](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305)负责编码、按模态采样噪声、拼接序列和计算流匹配损失。[Trainer](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/trainer.py#L1382-L1409)调用训练步骤，经 `prepare_backward` 处理后执行反向。新仓借鉴这一分工，允许模型保留原生损失定义。
+**Cosmos Framework 将训练目标与更新调度分开。** [MoT 训练步骤](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305)包含按模态编码、采样噪声、拼接序列和计算流匹配损失。[Trainer](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/trainer.py#L1382-L1409)负责调用训练步骤并触发反向。新仓沿用这一分工，直接由 ModelRuntime 调用模型的 `forward` 或原生损失封装，新增配方无需额外实现一套训练步骤类。
 
 **VeOmni 按子模块管理模型状态。** [Cosmos3 动作训练配置](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/graph_train.yaml)连接文本编码器、VAE、流连接器、动作模块和 MoT。[OmniModuleRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_module_runtime.py#L475-L506)处理单模块的并行包装，[OmniModelRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_model_runtime.py#L247-L258)聚合优化器。[OmniTrainer](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/trainer/omni/omni_trainer.py#L530-L552)读取总损失与分项计数后统一反向。新仓先借鉴模块管理，保留上游模型已有的前向顺序。
 
-**首版边界**　暂不建设通用计算图调度器。出现跨设备组部署时，ModelRuntime 要增加设备组与通信接口，Executor 要明确特征传输顺序和梯度回传路径。若生成器和策略交替更新，还需扩展 Trainer 的更新计划和断点状态。仅拆分模块不会自动获得跨设备并行能力。
+**Hyper 迁移顺序**　现有 [VLMTrainer](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)串联模型构建、数据加载和优化器初始化，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)已统一处理微批和更新。首版按以下顺序迁移。
+
+1. 固定 GR00T 和 OpenWAM-α 的输入、随机状态和单步参考结果，保留原配方作为回归入口。
+2. 将轨迹采样、组批和预取迁入 DataPipeline，对齐每步源帧、动作和掩码。将[模型构建](../../../hyper_parallel/models/embodied.py#L295-L331)、分片与原生前向接入 ModelRuntime，对齐损失和梯度。
+3. 由 WorldTrainer 接管更新循环，复测双卡累积和中断续训。同一作业仅保留一个负责反向和更新的循环。
 
 ### 开放后端的接口约定
 
