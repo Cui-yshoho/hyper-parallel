@@ -4,7 +4,7 @@
 
 **进展口径**　依据 [HyperParallel 具身分支 72930d15](https://github.com/Cui-yshoho/hyper-parallel/tree/72930d15953d03d928a8d8dc6bbb90bb31442c1d) 的代码与历史记录。已有配方和短程验证不代表新仓完成迁移。待适配表示已有可复用组件，仍需接入具身任务。
 
-**模型安排**　先迁移 GR00T 和 OpenWAM-α，保留 π0.5、Fast-WAM 用于迁移评测。π 系列按 [openpi 公开模型清单](https://github.com/Physical-Intelligence/openpi) 区分可接入配方和研究方向。Cosmos 先做动作条件视频预测，再做 DROID 动作策略。
+**模型安排**　优先复用模型发布方公开的训练代码、配方与权重。先迁移 GR00T 和 OpenWAM-α，保留 π0.5、Fast-WAM 用于迁移评测。新增模型优先接入 NVIDIA Cosmos。社区复现仅作技术参考。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -116,32 +116,28 @@
 <td><strong>待开发</strong>　按有效动作位统计误差，按模型区分动作表示与归一化规则。</td>
 </tr>
 <tr>
-<td rowspan="9"><strong>Models</strong></td>
+<td rowspan="8"><strong>Models</strong></td>
 <td rowspan="2"><strong>首批迁移</strong></td>
 <td>GR00T N1.7</td>
-<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">LIBERO 配方</a>已做单步与恢复对照。优先补独立 LeRobot 训练和多任务闭环。</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">Hyper 配方</a>已有短程验证。按 <a href="https://github.com/NVIDIA/Isaac-GR00T">NVIDIA 官方实现</a>核对训练语义，补独立 LeRobot 训练和多任务闭环。</td>
 </tr>
 <tr>
 <td>OpenWAM-α</td>
-<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">联合训练配方</a>已做缩小模型对照。补完整权重多卡训练与取数测量。</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">联合训练配方</a>已做缩小模型对照。按 <a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM 官方实现</a>补完整权重多卡复测。</td>
 </tr>
 <tr>
 <td rowspan="1"><strong>迁移评测</strong></td>
 <td>Fast-WAM</td>
-<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml">现有入口</a>验证过缩小模型与 VAE。先查资产，流程冻结后评测迁移。</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/fastwam/recipes/libero_spatial.yaml">现有入口</a>验证过缩小模型与 VAE。核对<a href="https://github.com/yuantianyuan01/FastWAM">作者仓库</a>的权重与配置，流程冻结后评测迁移。</td>
 </tr>
 <tr>
-<td rowspan="3"><strong>π 系列</strong></td>
+<td rowspan="2"><strong>π 系列</strong></td>
 <td>π0.5</td>
-<td><strong>已有配方</strong>　保留<a href="../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml">动作专家微调</a>与恢复测试。作为留出模型，暂不用于首轮调优。</td>
+<td><strong>已有配方</strong>　以 <a href="https://github.com/Physical-Intelligence/openpi">官方 openpi</a> 为参考，保留<a href="../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml">现有 LeRobot 适配</a>及恢复测试，用于迁移评测。</td>
 </tr>
 <tr>
 <td>π0.7</td>
-<td><strong>跟踪</strong>　<a href="https://www.pi.website/blog/pi07">官方介绍</a>涵盖多种提示方式。先核对提示输入，待可用权重和训练入口确认后再排期。</td>
-</tr>
-<tr>
-<td>π₁</td>
-<td><strong>优先预研</strong>　<a href="https://www.pi.website/blog/pi1">官方模型</a>涉及动作与视频联合建模。先分析分支掩码、共享特征和梯度路径，待核实可复现资产。</td>
+<td><strong>暂不排期</strong>　已有<a href="https://www.pi.website/blog/pi07">官方介绍</a>。待确认官方开放训练代码与可用权重后，再评估接入。</td>
 </tr>
 <tr>
 <td rowspan="3"><strong>NVIDIA Cosmos</strong></td>
