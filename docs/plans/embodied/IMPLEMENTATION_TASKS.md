@@ -71,29 +71,29 @@
 <td><strong>待适配</strong>　沿用<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">检查点回调</a>，补冻结权重版本，校验模块与采样状态属于同一步。</td>
 </tr>
 <tr>
-<td rowspan="10"><strong>DataPipeline · 数据供给</strong></td>
+<td rowspan="10"><strong><a href="EMBODIED_RSI.md#data-pipeline">DataPipeline · 数据供给</a></strong></td>
 <td>LeRobot v3 读取</td>
 <td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/embodied/dataset.py">共用读取入口</a>已接入 LeRobot，待整理依赖版本。</td>
 </tr>
 <tr>
 <td>原生数据适配</td>
-<td><strong>部分验证</strong>　<a href="hyper-embodied-training-plan.md">Fast-WAM</a> 做过原生读取对照，待统一其他模型的回放样例。</td>
+<td><strong>部分验证</strong>　<a href="hyper-embodied-training-plan.md">Fast-WAM</a> 做过原生读取对照，待补 DROID 分任务窗口索引与原生读取回放。</td>
 </tr>
 <tr>
 <td>多视角视频解码</td>
-<td><strong>可复用</strong>　读取入口支持视频后端，<a href="../../../hyper_parallel/data/embodied/trajectory.py">轨迹变换</a>支持画面组合，待测重复解码。</td>
+<td><strong>待适配</strong>　读取入口支持视频后端，<a href="../../../hyper_parallel/data/embodied/trajectory.py">轨迹变换</a>支持画面组合，待补逐相机时间与缺帧检查。</td>
 </tr>
 <tr>
 <td>轨迹与动作对齐</td>
-<td><strong>部分验证</strong>　<a href="../../../hyper_parallel/data/embodied/processor.py">处理器</a>支持帧偏移，待补跨轨迹、错帧和末端补齐测试。</td>
+<td><strong>部分验证</strong>　<a href="../../../hyper_parallel/data/embodied/processor.py">处理器</a>支持帧偏移，待补动作坐标、夹爪方向转换与窗口边界检查。</td>
 </tr>
 <tr>
 <td>采样与组批</td>
-<td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批与整理接口</a>已有，待支持按窗口成本分桶。</td>
+<td><strong>可复用</strong>　<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批与整理接口</a>已有，待按任务、帧数和分辨率分桶，按 token 预算组批。</td>
 </tr>
 <tr>
 <td>轨迹负载均衡</td>
-<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/distributed_data/cost_model.py">成本模型</a>和<a href="../../../hyper_parallel/distributed_data/balancing_algorithm.py">双 Pack 均衡</a>，补视频解码与编码成本。</td>
+<td><strong>待适配</strong>　复用<a href="../../../hyper_parallel/distributed_data/cost_model.py">成本回调</a>和<a href="../../../hyper_parallel/distributed_data/balancing_algorithm.py">双 Pack 均衡</a>，补窗口成本估算和<a href="../../../hyper_parallel/distributed_data/native_source.py#L344-L365">按分配结果直读</a>。</td>
 </tr>
 <tr>
 <td>重叠帧复用</td>

@@ -175,7 +175,31 @@ flowchart TD
 
 **首版验证重点**　固定 OpenWAM-α 同一批数据和随机状态，核对冻结参数无更新、每个可训练参数只归属一个优化器、视频与动作指标分别可见、联合梯度与原始配方一致。中断恢复后再比较下一批样本和参数更新。只有原生前向无法表达所需的跨模块调度时，再引入可配置训练图。
 
-### 1.6 上游参考与迁移顺序
+<a name="data-pipeline"></a>
+### 1.6 从 Cosmos3 的窗口采样到具身数据调度
+
+**同一条 DROID 轨迹，训练目标决定了哪些窗口可用、如何构造动作。** VeOmni 在[转换阶段](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/scripts/seed_omni/data/convert_cosmos3_droid.py#L155-L173)逐帧滑动，每个完整窗口写一行 Parquet。动作和状态已按窗口截取，视频只记录原文件位置与时间范围。训练时可以按窗口打乱和分片，无需预先切出大量短视频。
+
+| [DROID 配方](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/droid.yaml#L1-L11) | [轨迹来源](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/scripts/seed_omni/data/convert_cosmos3_droid.py#L222-L232) | [动作处理](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/action/processing.py#L60-L102) |
+| --- | --- | --- |
+| WAM | 成功轨迹，33 帧 | 初始状态占一行，后接 32 步关节与夹爪指令。共占 33 个动作侧 token，预测步数为 32 |
+| 前向动力学 | 成功和失败轨迹，17 帧 | 相邻末端位姿求差得到 16 步动作，配合夹爪指令作为视频预测条件 |
+
+**在线读取与组批。** [DROID 适配器](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/data/seed_omni/preprocess/cosmos3_droid.py#L26-L100)将窗口起点换算为三路相机各自的读取时间，已截取的动作不再偏移。[数据变换](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/data/seed_omni/seedomni_transform.py#L235-L253)读取媒体，再调用各模块的 CPU 处理器。[视频处理器](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/vae/processing.py#L109-L157)将腕部画面放在上方，两路外部画面缩小后并排放在下方，按视频形状估算 token 数。动作处理器转换夹爪开合方向、补齐维度并记录实际宽度。[默认配方](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/droid.yaml#L55-L87)开启动态组批，微批预算为 45,056 token。[整理函数](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/data/seed_omni/collator.py#L101-L124)检查字段一致性，保留每个样本的多模态列表。在线 VAE 编码仍由模型执行。
+
+**新仓以完整窗口为调度单位。** 借鉴 VeOmni 的窗口索引与分模块处理，沿用各模型原生输入格式。首版在 LeRobot 上建立轻量窗口索引，已有原生数据集也可直接提供索引，无需统一转存 Parquet。接入 Hyper 分布式调度时，将能从索引推算的成本提前到解码前，分配完成后由目标卡读取。
+
+| 环节 | Hyper 可复用范围 | 新仓需要补齐 |
+| --- | --- | --- |
+| 索引与读取 | 直接复用 [LeRobot 入口](../../../hyper_parallel/data/embodied/dataset.py#L31-L94)，支持轨迹筛选、字段偏移和视频后端 | 按任务筛选有效窗口，记录轨迹、起点、相机时间范围及动作区间。明确尾部丢弃或补齐规则 |
+| 多视角与动作 | 复用[原生处理器调用方式](../../../hyper_parallel/data/embodied/processor.py#L124-L141)与[画面组合逻辑](../../../hyper_parallel/data/embodied/trajectory.py#L169-L215)。现有两条路径均有取首路相机掩码的逻辑 | 逐路校验时间和缺帧，按模型拼图、转换动作坐标和夹爪方向。分别保留有效掩码与监督范围 |
+| 组批与恢复 | 直接复用 [FixedBatchDataLoader](../../../hyper_parallel/data/batching/build_dataloader.py#L404-L486) 和自定义整理函数入口 | 首版按固定窗口数组批，保留每个窗口的标识。动态组批时按任务、帧数与分辨率分桶，核对实际 token 数，按已消费窗口恢复 |
+| 跨卡均衡 | 对接[成本回调](../../../hyper_parallel/distributed_data/cost_model.py#L249-L290)、[贪心分配](../../../hyper_parallel/distributed_data/balancing_algorithm.py#L221-L292)与[元数据模式直读](../../../hyper_parallel/distributed_data/native_source.py#L344-L365) | 从窗口索引生成元数据。用 token 预算控制容量，另估算主干、VAE 和未被预取掩盖的解码等待。只在可合批窗口间调度 |
+| 预取与复用 | 对接[独立数据进程](../../../hyper_parallel/distributed_data/process_data.py#L182-L242)与[异步设备传输](../../../hyper_parallel/distributed_data/device_prefetch.py#L178-L218) | 按源视频和帧号复用解码结果，随机增强按窗口独立执行。异步传输前确认批次中的图像已转为张量 |
+
+**首版先保证窗口可回放。** 用同一窗口标识核对源帧、动作和掩码，再接入跨卡均衡。相邻的两个 33 帧窗口有 32 帧重叠，打乱后却未必分到同一进程。是否缓存取决于实际重复解码量和最慢卡等待时间。
+
+### 1.7 上游参考与迁移顺序
 
 **Cosmos Framework 将训练目标与更新调度分开。** [MoT 训练步骤](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305)包含按模态编码、采样噪声、拼接序列和计算流匹配损失。[Trainer](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/trainer.py#L1382-L1409)负责调用训练步骤并触发反向。新仓沿用这一分工，直接由 ModelRuntime 调用模型的 `forward` 或原生损失封装，新增配方无需额外实现一套训练步骤类。
 
