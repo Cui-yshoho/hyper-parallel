@@ -4,6 +4,8 @@
 
 **定稿方案**　[具身训练技术对照与实验设计](DESIGN_NOTES.md) · 训练需求、模型与数据生态、HyperParallel 框架设计、RSI 与 Benchmark 设计。
 
+**独立建仓草案**　[具身训练框架与自主优化系统设计](EMBODIED_RSI.md) · AI 入口、RSI Pipeline、HyperInfraRSI 复用范围、评测题和交付件。
+
 **实验安排**　[已完成的工作与后续实验计划](STATUS.md) · [早期六章方案](DESIGN.md)
 
 **当前优先项**　[基线与验收协议](ACCEPTANCE.md) · 确认 GR00T 能学到可用策略后，按等价训练吞吐加速比计分。
