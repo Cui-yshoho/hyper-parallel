@@ -120,11 +120,64 @@ GR00T 的有效动作数可能因卡而异。对需要全局均值的目标，Da
 
 首版保留模型已有的前向顺序。后续若分支部署在不同设备组，ModelRuntime 需要管理跨组通信与梯度回传，DataPipeline 需要按设备组共享或切分样本。若两个分支交替更新，还需由 WorldTrainer 记录各自的更新频率和恢复进度。
 
-### 1.4 上游实现与迁移顺序
+<a name="cosmos3-runtime"></a>
+
+### 1.4 VeOmni 的 Cosmos3-Nano 运行管理
+
+**对外是一个模型，对内按模块管理训练状态。** 以 VeOmni [DROID 默认 WAM 配方](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/droid.yaml#L12-L45)为例，五个模块共同完成一次前向，只有三个模块包含可训练参数。[训练器](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/trainer/omni/omni_trainer.py#L598-L625)拿到一个总损失，按微批统一反向，在累积窗口结束时更新参数。
+
+#### 五个模块在一次前向中的分工
+
+[模块配置](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/modules_train.yaml)决定加载哪些组件和启用哪些选项，[训练图](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/graph_train.yaml)决定调用顺序。同一个模块可以出现在多个计算节点，例如动作模块在 MoT 前编码，在 MoT 后解码。
+
+```mermaid
+flowchart TD
+    T["文本编码器 · 冻结"] --> M["MoT · 训练生成侧"]
+    V["VAE · 冻结"] --> F["Flow Connector · 视频输入"]
+    F --> A["Action · 动作输入"]
+    A --> M
+    M --> FD["Flow Connector · 视频解码"]
+    M --> AD["Action · 动作解码"]
+    FD --> VL["视频损失"]
+    AD --> AL["动作损失"]
+    VL --> L["联合损失"]
+    AL --> L
+```
+
+*图中展示默认 WAM 训练图的调用依赖。重复出现的 Flow Connector 和 Action 各自共享一套参数。*
+
+| 模块 | 默认训练范围 | Runtime 需要管理的状态 |
+| --- | --- | --- |
+| [文本编码器](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/text_encoder/modeling.py#L30-L33)、[VAE](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/vae/modeling.py#L99-L100) | 两者冻结，仍参与在线前向 | 加载权重、配置设备和精度，跳过优化器与训练检查点管理器 |
+| [MoT 主干](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/mot/modeling.py#L813-L828) | 默认训练生成侧，按参数名选择可训练参数 | 在模块内区分冻结与可训练参数，分片后校验参数归属 |
+| [Flow Connector](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/flow_connector/modeling.py#L648-L682)、[Action](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modules/cosmos3/action/modeling.py#L137-L162) | 两者参与训练，分别产生视频和动作损失 | 同一模块的多次调用共用一份参数与优化器状态，避免重复更新 |
+
+#### 从模块构建到参数更新
+
+1. **逐模块构建。** [构建函数](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L725-L762)按模块名创建 `OmniModuleRuntime`。单模块对象按模型声明执行冻结和并行包装，为[有可训练参数的模块](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_module_runtime.py#L616-L647)构建优化器和调度器。`OmniModelRuntime` 保留名称到模块对象的映射，并向训练器提供统一入口。
+2. **按配置选择分片边界。** DROID 配方指定 FSDP2、`ulysses_size: 1`，未覆盖 [`fsdp_scope` 默认值](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/arguments/arguments_types.py#L828-L842)，因此按模块包装。切换到 `model` 时，[子模块跳过独立包装](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_module_runtime.py#L475-L491)，由[组合模型统一建立分片树](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L275-L289)。按模块包装不代表模块各占一组卡，这份配方没有展示跨设备组流水线。
+3. **统一前向和更新。** [组合运行时](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L473-L505)通过 `self.model(...)` 进入前向，保留 FSDP 钩子。它通过[模块上下文](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L445-L448)选择节点对应的并行状态，[模型本身](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/modeling_omni.py#L498-L540)遍历训练图并收集损失。[OmniTrainer](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/trainer/omni/omni_trainer.py#L530-L552)对缩放后的总损失反向。DROID 设定[全局裁剪](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/droid.yaml#L24-L35)，各可训练模块使用[同一个裁剪系数](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/distributed/clip_grad_norm.py#L213-L230)，随后通过[聚合优化器](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L247-L273)统一步进。
+4. **按模块恢复。** [组合运行时](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_model_runtime.py#L649-L657)逐个调用模块的保存和加载方法。[完全冻结的模块](https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_module_runtime.py#L694-L737)跳过训练检查点管理器。若这些模块还有影响续训的随机状态或缓存，需另行保存，不能仅凭参数冻结就忽略状态。
+
+### 1.5 Hyper 现有能力与新仓开发范围
+
+**首版保留一个 ModelRuntime，内部按模块名记录已有模型对象及其状态。** 先让 OpenWAM-α 保持原生联合前向，继续使用根模块分片和现有优化器。模块清单用来检查归属，无需把每个模块拆成单独的训练作业，也无需先实现通用计算图调度器。
+
+| 环节 | Hyper 已有实现 | 新仓需要补齐 |
+| --- | --- | --- |
+| 模型初始化 | [materialize_model](../../../hyper_parallel/models/embodied.py#L216-L256) 串联构建、权重加载、初始化和前向适配 | 记录模块名、对象引用、权重来源、冻结范围和设备。共享参数只登记一个更新归属 |
+| 冻结条件编码 | [EncodedCondition](../../../hyper_parallel/components/modules/condition.py#L33-L65) 可复用冻结编码器并按需卸载 | 将在线编码与离线特征配置互斥。可训练编码器需走有梯度的前向 |
+| 分片与设备 | [FSDP2Manager](../../../hyper_parallel/distributed/_builder/fsdp_adapter.py#L801-L852) 已支持根模块或指定子模块包装 | 保留现有根分片。分支拆分后核对实际调用是否触发参数收集。[当前原生入口](../../../hyper_parallel/models/embodied.py#L310-L331)仍限制网格，独立设备组需另行扩展 |
+| 前向与损失 | [原生训练目标封装](../../../hyper_parallel/components/modules/objective.py#L46-L61) 已保留可反向总损失与独立日志项 | 统一返回有效计数及归约约定。针对 Cosmos3 明确两项损失由谁合并，避免在训练器里再次加权 |
+| 优化器与调度器 | [ModelOptimizer](../../../hyper_parallel/components/optim/builders.py#L42-L67) 接入模型原生参数组。[ChainedOptimizer](../../../hyper_parallel/core/optimizer/optimizer.py#L47-L78) 与 [MultiLRScheduler](../../../hyper_parallel/components/optim/lr_scheduler.py#L28-L51) 已支持组合管理 | 仅在模块需要不同优化器时拆分，核对可训练参数无遗漏、无重复。不同更新频率交给 WorldTrainer 调度 |
+| 梯度裁剪 | [BaseTrainer](../../../hyper_parallel/trainer/base.py#L1061-L1077) 已有模型级梯度裁剪 | 同一模型先复用全局裁剪。拆成多组后验证共享参数去重和跨组范数，避免分别裁剪改变更新方向 |
+| 断点恢复 | [检查点回调](../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350) 已记录数据迭代和随机状态，[已有双卡恢复记录](STATUS.md) | 首版沿用整模型检查点，补冻结权重版本和模块映射。独立保存模块时校验所有分片、优化器和数据进度属于同一更新步 |
+
+**首版验证重点**　固定 OpenWAM-α 同一批数据和随机状态，核对冻结参数无更新、每个可训练参数只归属一个优化器、视频与动作指标分别可见、联合梯度与原始配方一致。中断恢复后再比较下一批样本和参数更新。只有原生前向无法表达所需的跨模块调度时，再引入可配置训练图。
+
+### 1.6 上游参考与迁移顺序
 
 **Cosmos Framework 将训练目标与更新调度分开。** [MoT 训练步骤](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/pipelines/mot/executor.py#L2286-L2305)包含按模态编码、采样噪声、拼接序列和计算流匹配损失。[Trainer](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/trainer/trainer.py#L1382-L1409)负责调用训练步骤并触发反向。新仓沿用这一分工，直接由 ModelRuntime 调用模型的 `forward` 或原生损失封装，新增配方无需额外实现一套训练步骤类。
-
-**VeOmni 按子模块管理模型状态。** [Cosmos3 动作训练配置](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/graph_train.yaml)连接文本编码器、VAE、流连接器、动作模块和 MoT。[OmniModuleRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_module_runtime.py#L475-L506)处理单模块的并行包装，[OmniModelRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_model_runtime.py#L247-L258)聚合优化器。[OmniTrainer](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/trainer/omni/omni_trainer.py#L530-L552)读取总损失与分项计数后统一反向。新仓先借鉴模块管理，保留上游模型已有的前向顺序。
 
 **Hyper 迁移顺序**　现有 [VLMTrainer](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)串联模型构建、数据加载和优化器初始化，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)已统一处理微批和更新。OpenWAM-α 同时参考 [DiTTrainer 的条件编码与反向流程](../../../hyper_parallel/trainer/dit_trainer.py#L284-L308)。首版按以下顺序迁移。
 

@@ -23,7 +23,7 @@
 </tr>
 <tr>
 <td>反向与参数更新</td>
-<td><strong>可复用</strong>　沿用<a href="../../../hyper_parallel/trainer/vlm_trainer.py#L296-L324">现有更新顺序</a>，统一反向、裁剪、优化器与学习率步进。</td>
+<td><strong>可复用</strong>　沿用<a href="../../../hyper_parallel/trainer/vlm_trainer.py#L296-L324">现有更新顺序</a>，按配方核对全局梯度裁剪，再统一调度参数与学习率更新。</td>
 </tr>
 <tr>
 <td>断点与进度恢复</td>
@@ -34,17 +34,17 @@
 <td><strong>后续扩展</strong>　先支持同一步更新。出现交替训练需求时，再增加独立更新频率与断点计数。</td>
 </tr>
 <tr>
-<td rowspan="9"><strong>ModelRuntime · 模型运行管理</strong></td>
+<td rowspan="9"><strong><a href="EMBODIED_RSI.md#cosmos3-runtime">ModelRuntime · 模型运行管理</a></strong></td>
 <td>权重加载与冻结</td>
-<td><strong>可复用</strong>　沿用<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，校验主干、动作分支和编码器的可训练参数。</td>
+<td><strong>可复用</strong>　沿用<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，登记模块、权重来源、设备和冻结范围，校验可训练参数。</td>
 </tr>
 <tr>
 <td>设备放置与分片</td>
-<td><strong>待适配</strong>　参考 <a href="https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_module_runtime.py#L475-L506">VeOmni 模块管理</a>，首版复用根模块分片，预留分支包装接口。</td>
+<td><strong>待适配</strong>　参考 <a href="https://github.com/ByteDance-Seed/VeOmni/blob/1f40c442474918929a753d3f94d62a3a74bf3dfb/veomni/models/seed_omni/omni_module_runtime.py#L475-L506">VeOmni 模块管理</a>，首版保留根分片，后续分支包装需核对前向钩子与参数归属。</td>
 </tr>
 <tr>
 <td>优化器与参数组</td>
-<td><strong>可复用</strong>　按<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">已有配方</a>在分片后创建优化器与调度器，检查参数无遗漏或重复。</td>
+<td><strong>可复用</strong>　复用 <a href="../../../hyper_parallel/core/optimizer/optimizer.py#L47-L78">ChainedOptimizer</a> 和 <a href="../../../hyper_parallel/components/optim/lr_scheduler.py#L28-L51">MultiLRScheduler</a>，检查共享参数只更新一次。</td>
 </tr>
 <tr>
 <td>在线条件编码</td>
@@ -68,7 +68,7 @@
 </tr>
 <tr>
 <td>模块状态保存与加载</td>
-<td><strong>待适配</strong>　建立子模块、参数和优化器状态映射，按 WorldTrainer 指定的更新步保存与恢复。</td>
+<td><strong>待适配</strong>　沿用<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">检查点回调</a>，补冻结权重版本，校验模块与采样状态属于同一步。</td>
 </tr>
 <tr>
 <td rowspan="10"><strong>DataPipeline · 数据供给</strong></td>
