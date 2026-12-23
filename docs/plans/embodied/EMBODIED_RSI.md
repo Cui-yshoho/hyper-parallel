@@ -1,6 +1,6 @@
 # 独立具身训练框架 · RSI Pipeline 与 Benchmark 设计
 
-[总体方案](DESIGN_NOTES.md) · [实验进展](STATUS.md) · [独立验收协议](ACCEPTANCE.md)
+[开发任务表](IMPLEMENTATION_TASKS.md) · [总体方案](DESIGN_NOTES.md) · [实验进展](STATUS.md) · [独立验收协议](ACCEPTANCE.md)
 
 **具身框架独立建仓，首版默认使用 HyperParallel。正式题目由人制定，Agent 自主优化，独立评测端验收。** 开放题允许替换训练后端，候选只需遵守题面约定的训练语义、资源限制和交付接口。
 

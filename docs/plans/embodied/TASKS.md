@@ -1,6 +1,6 @@
 # 任务清单
 
-[进度与下一步](STATUS.md) · [研究问题](RESEARCH_QUESTIONS.md)
+[独立建仓开发任务表](IMPLEMENTATION_TASKS.md) · [进度与下一步](STATUS.md) · [研究问题](RESEARCH_QUESTIONS.md)
 
 工作包使用 A～G 字母加连字符。保留 E01～E04 原编号，其中 E02 单列于判题基础设施，例如 E-01 是控制器开发工作，E01 是轨迹窗口实验。各子项按表内顺序编号。候选方法只在测量支持时启动。
 
