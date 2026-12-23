@@ -48,6 +48,28 @@ flowchart TD
 
 VLA 预测动作，WM 预测视频，WAM 联合预测视频与动作。三类任务共用 **`WorldTrainer`** 的训练循环。数据供给独立交给 **`DataPipeline`**，模型加载、分片与前向交给 **`ModelRuntime`**。模型特有的加噪、掩码和损失计算保留在原生模型或适配代码中。
 
+<a name="model-runtime"></a>
+
+#### 从 LLM、DiT 到具身联合训练
+
+**把模型运行管理单独抽出来，是为了让同一套训练循环支持不同的模块部署与更新方式。** 以 OpenWAM-α 为例，文本编码器和 VAE 可以在用完后移回 CPU，视频与动作分支仍需保留联合前向的计算图供反向传播。哪些模块驻留在设备上、参与分片和接收梯度，需要按模块分别决定。
+
+| Hyper 现有训练路径 | 一次更新如何执行 | 模型管理的重点 |
+| --- | --- | --- |
+| [LLM · TextTrainer](../../../hyper_parallel/trainer/text_trainer.py#L242-L305) | 统计有效监督 token，调用公共前反向与参数更新逻辑 | 常规语言建模可把主干作为一个训练单元，内部仍可使用张量并行或专家并行 |
+| [DiT · DiTTrainer](../../../hyper_parallel/trainer/dit_trainer.py#L284-L308) | 在线条件编码在无梯度环境中执行，随后训练去噪模型 | [条件模型](../../../hyper_parallel/trainer/dit_trainer.py#L163-L183)与可训练主干分开管理，冻结编码器可单独卸载 |
+| [WAM · OpenWAM-α](../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L25-L56) | 先复用 DiT 的条件编码，再由视频与动作分支联合前向，按原生总损失更新 | 同时管理冻结编码器和参与联合反向的分支。现用根模块分片，分支独立分片仍待扩展 |
+
+**以解冻 VAE 为例。** 现有[条件编码组件](../../../hyper_parallel/components/modules/condition.py#L36-L65)要求编码器已冻结。若后续配方要微调 VAE，只改 `requires_grad` 会触发检查。即使绕过检查，沿用无梯度编码也无法更新 VAE。
+
+- `DataPipeline` 改为提供原始帧，停用旧 VAE 生成的特征缓存。
+- `ModelRuntime` 将 VAE 纳入可求导的模型前向，重新确定分片边界、优化器参数组和检查点范围。
+- `WorldTrainer` 在各分支同步更新时沿用原有累积和更新流程。若改为交替更新，再调整调度。
+
+LLM 和 DiT 也有类似的运行管理需求。对模块分工固定的配方，现有 Trainer 已能组织这些步骤。新仓将这些决定集中在 `ModelRuntime`，让模型适配者在一处核对参数是否参与前向、反向、更新和恢复，避免在训练循环里逐个添加模型特例。
+
+#### 三个模块的职责
+
 | 模块 | 负责的工作 | 一次更新交付什么 |
 | --- | --- | --- |
 | `WorldTrainer` 训练调度 | 确定累积窗口，调度反向、同步、裁剪和参数更新，记录指标并触发保存 | 完成的更新步数、训练指标与恢复位置 |
@@ -104,7 +126,7 @@ GR00T 的有效动作数可能因卡而异。对需要全局均值的目标，Da
 
 **VeOmni 按子模块管理模型状态。** [Cosmos3 动作训练配置](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/configs/seed_omni/Cosmos3/cosmos3_nano/action/train/graph_train.yaml)连接文本编码器、VAE、流连接器、动作模块和 MoT。[OmniModuleRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_module_runtime.py#L475-L506)处理单模块的并行包装，[OmniModelRuntime](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/models/seed_omni/omni_model_runtime.py#L247-L258)聚合优化器。[OmniTrainer](https://github.com/ByteDance-Seed/VeOmni/blob/c2adfccfc4ef391e6606fc1e7fdba3838a3e903f/veomni/trainer/omni/omni_trainer.py#L530-L552)读取总损失与分项计数后统一反向。新仓先借鉴模块管理，保留上游模型已有的前向顺序。
 
-**Hyper 迁移顺序**　现有 [VLMTrainer](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)串联模型构建、数据加载和优化器初始化，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)已统一处理微批和更新。首版按以下顺序迁移。
+**Hyper 迁移顺序**　现有 [VLMTrainer](../../../hyper_parallel/trainer/vlm_trainer.py#L51-L91)串联模型构建、数据加载和优化器初始化，[训练循环](../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324)已统一处理微批和更新。OpenWAM-α 同时参考 [DiTTrainer 的条件编码与反向流程](../../../hyper_parallel/trainer/dit_trainer.py#L284-L308)。首版按以下顺序迁移。
 
 1. 固定 GR00T 和 OpenWAM-α 的输入、随机状态和单步参考结果，保留原配方作为回归入口。
 2. 将轨迹采样、组批和预取迁入 DataPipeline，对齐每步源帧、动作和掩码。将[模型构建](../../../hyper_parallel/models/embodied.py#L295-L331)、分片与原生前向接入 ModelRuntime，对齐损失和梯度。
