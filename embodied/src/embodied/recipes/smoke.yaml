@@ -1,0 +1,3 @@
+model: smoke
+training: {steps: 4, save_every: 2, export: true, accumulation: 2}
+output_dir: outputs/smoke

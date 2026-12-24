@@ -1,0 +1,77 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""GR00T N1.7 adapter for raw NVIDIA checkpoints and LeRobot LIBERO data."""
+
+from pathlib import Path
+
+import torch
+from huggingface_hub import save_torch_state_dict
+from lerobot.configs.default import DatasetConfig
+from lerobot.configs.train import TrainPipelineConfig
+from lerobot.datasets.factory import make_dataset
+from lerobot.policies.factory import make_policy, make_policy_config, make_pre_post_processors
+
+
+class Recipe:
+    """Retain native action supervision, optimizer groups and policy processors."""
+
+    count_name = "valid_action_elements"
+
+    def __init__(self, cfg: dict, device: torch.device):
+        self.device = device
+        checkpoint = Path(cfg["pretrained"]).resolve()
+        config = make_policy_config(
+            "groot", pretrained_path=checkpoint, device="cpu", base_model_path=str(checkpoint),
+            embodiment_tag=cfg["model_args"].get("embodiment_tag", "libero_sim"),
+            use_flash_attention=False, optimizer_fused=False,
+        )
+        dataset = DatasetConfig(repo_id="nvidia/LIBERO_LeRobot_v3", root=cfg["data"]["path"], video_backend="pyav")
+        self.dataset = make_dataset(TrainPipelineConfig(dataset=dataset, policy=config))
+        meta = self.dataset.meta
+        for feature in meta.features.values():
+            if feature.get("names") == ["height", "width", "rgb"]:
+                feature["names"][-1] = "channels"
+        self.model = make_policy(config, ds_meta=meta, defer_weight_load=True)
+        self.pre, self.post = make_pre_post_processors(
+            policy_cfg=config, pretrained_path=str(checkpoint), dataset_meta=meta, dataset_stats=meta.stats,
+            preprocessor_overrides={"groot_n1_7_vlm_encode_v1": {"model_name": cfg["model_args"]["processor_path"]}},
+        )
+        self.model.to(device).train()
+        # Gathering each name separately would turn tied embeddings into unexpected duplicate weights.
+        self.aliases = {}
+        owners = {}
+        for name, param in self.model.named_parameters(remove_duplicate=False):
+            owner = owners.setdefault(id(param), name)
+            if name != owner:
+                self.aliases[name] = owner
+
+    def batch(self, samples: list) -> tuple[dict, int]:
+        """Count only supervised coordinates, including padding in neither rank nor step weight."""
+        inputs = self.pre(torch.utils.data.default_collate(samples))
+        return inputs, int(inputs["action_mask"].sum())
+
+    def optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
+        """Use LeRobot's native decay groups."""
+        return model.config.get_optimizer_preset().build(model.get_optim_params())
+
+    def export(self, state: dict, path: Path, step: int) -> None:
+        """Export the native LeRobot policy and preprocessing pipelines."""
+        self.model.config.save_pretrained(path)
+        for name, owner in self.aliases.items():
+            state[name] = state[owner]
+        save_torch_state_dict(state, str(path), max_shard_size="64GB")
+        self.pre.save_pretrained(path)
+        self.post.save_pretrained(path)

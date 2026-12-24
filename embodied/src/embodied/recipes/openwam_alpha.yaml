@@ -1,0 +1,8 @@
+model: openwam_alpha
+pretrained: ${ASSET_ROOT}/hf_weights/OpenWAM-Alpha-Pretrain-Foundation-Model
+model_args: {video_weight: 1.0, action_weight: 1.0}
+data:
+  path: ${ASSET_ROOT}/data/OpenWAM-LIBERO
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 1, micro_batch: 1, accumulation: 1, seed: 42}
+output_dir: outputs/openwam_alpha

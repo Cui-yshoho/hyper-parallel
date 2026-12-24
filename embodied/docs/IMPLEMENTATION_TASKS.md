@@ -4,7 +4,7 @@
 
 **首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步建设跨框架训练基准，准备 GR00T 的独立训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
 
-进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](reference/STATUS.md)。历史验证仅适用于旧分支。新项目按[开发边界与实验基准](../AGENTS.md)独立记录结果。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
+新项目的[上手步骤与验证结果](../QUICKSTART.md)已更新。历史进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](reference/STATUS.md)。历史验证仅适用于旧分支。新项目按[开发边界与实验基准](../AGENTS.md)独立记录结果。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
 
 **模型接入约定**　每个模型随代码提供 [AGENTS.md 和单步样例](EMBODIED_RSI.md#agent-ready)。开发者、Agent 与 CI 共用同一入口和输出格式。
 
@@ -15,23 +15,23 @@
 <td rowspan="3"><strong>具身训练框架</strong></td>
 <td><strong>Trainer</strong></td>
 <td>构建 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 与<a href="EMBODIED_RSI.md#backends">双后端</a></td>
-<td><strong>待开发</strong>　参考 Hyper 的 <a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/trainer/vlm_trainer.py#L264-L324">训练循环</a>和<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/embodied.py">模型构建逻辑</a>，验证单卡及两种 FSDP2 的梯度累积、参数更新和同后端<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">断点恢复</a>，输出<a href="EMBODIED_RSI.md#training-feedback">配置、逐步指标和运行摘要</a>。</td>
+<td><strong>已跑通</strong>　<a href="../src/embodied/trainer.py">WorldTrainer</a> 支持单卡、Torch 和 Hyper FSDP2，已验证双卡更新、同后端续训和 GR00T 梯度累积。</td>
 </tr>
 <tr>
 <td><strong>DataPipeline</strong></td>
 <td>接入轨迹读取、预处理与组批</td>
-<td><strong>待适配</strong>　已有 <a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/data/embodied/dataset.py">LeRobot 读取入口</a>、<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/data/embodied/processor.py">模型处理器</a>和<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/data/batching/__init__.py">固定组批</a>。按模型名加载处理器，回放各路画面、动作与掩码。</td>
+<td><strong>已接入</strong>　两套真实配方共用<a href="../src/embodied/data/loader.py">窗口采样</a>，记录轨迹编号和起始帧。待补齐相机逐帧回放记录。</td>
 </tr>
 <tr>
 <td><strong>Evaluation</strong></td>
 <td>导出并重载策略，评测动作和视频预测</td>
-<td><strong>部分验证</strong>　已有 <a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/evaluation/libero.py">LIBERO 入口</a>。待统一策略重载，按有效动作和目标视频帧分别统计误差。</td>
+<td><strong>部分验证</strong>　两种模型均已导出并在独立进程<a href="../src/embodied/evaluation/reload.py">重载</a>。待验证 LIBERO 闭环和离线预测误差。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
-<td><strong>首批接入</strong>　<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">现有配方</a>已验证单步更新和双卡续训。按<a href="EMBODIED_RSI.md#groot-integration">数据集元信息构建策略</a>，单步核对动作掩码和参数更新，完成微调和多任务闭环。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/models/groot_n17/AGENTS.md">新配方</a>已验证动作掩码计数、单卡和双卡续训。待完成微调和多任务闭环。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
@@ -45,7 +45,7 @@
 <tr>
 <td rowspan="3"><strong>WAM</strong></td>
 <td><a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM-α</a> · 双相机视频与动作联合训练</td>
-<td><strong>首批接入</strong>　<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml">现有配方</a>已完成 CPU 缩小模型对照。按<a href="EMBODIED_RSI.md#openwam-integration">原生加载顺序</a>恢复完整权重，单步检查冻结参数与两项损失，再复测多卡更新。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/models/openwam_alpha/AGENTS.md">新配方</a>已验证完整权重、视频和动作联合更新、冻结参数抽检及双后端续训。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>

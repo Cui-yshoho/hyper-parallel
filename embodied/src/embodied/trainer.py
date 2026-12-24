@@ -1,0 +1,135 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Single update loop for native policies and joint video-action models."""
+
+import json
+import time
+from pathlib import Path
+
+import torch
+import torch.distributed as dist
+
+from . import checkpoint
+from .data.loader import Windows
+from .distributed.backend import Backend, local
+
+
+class WorldTrainer:
+    """Accumulate weighted local means before a single global gradient clip and update."""
+
+    def __init__(self, cfg: dict, recipe, backend: Backend):
+        self.cfg = cfg
+        self.options = cfg["training"]
+        self.output = Path(cfg["output_dir"])
+        self.recipe = recipe
+        self.backend = backend
+        self.windows = Windows(recipe, self.options, backend)
+        self.model = backend.parallelize(recipe.model)
+        self.optimizer = recipe.optimizer(self.model)
+        actual = [id(p) for group in self.optimizer.param_groups for p in group["params"]]
+        expected = {id(p) for p in self.model.parameters() if p.requires_grad}
+        if set(actual) != expected or len(actual) != len(expected) or not actual:
+            raise ValueError("Optimizer must cover each trainable parameter exactly once")
+        self.step = 0
+        self.checks = {}
+
+        # AdamW operates on local storage, keeping optimizer operations outside DTensor dispatch.
+        self.shards = []
+        if backend.size > 1:
+            for group in self.optimizer.param_groups:
+                params = []
+                for param in group["params"]:
+                    view = torch.nn.Parameter(local(param).detach())
+                    self.shards.append((param, view))
+                    params.append(view)
+                group["params"] = params
+
+    def update(self) -> dict:
+        """Normalize across all ranks and microbatches, accounting for FSDP gradient averaging."""
+        b = self.backend
+        b.synchronize()
+        start = time.perf_counter()
+        self.model.zero_grad(set_to_none=True)
+        self.optimizer.zero_grad(set_to_none=True)
+        batches, ids = self.windows.fetch(self.step)
+        wait = time.perf_counter() - start
+        total = b.reduce(sum(count for _, count in batches))
+        if not total:
+            raise ValueError("No supervised elements in update")
+        metrics = {}
+        for inputs, count in batches:
+            loss, pieces = self.model(inputs)
+            if b.reduce(int(not torch.isfinite(loss))):
+                raise FloatingPointError("Nonfinite training loss")
+            for key, value in {**pieces, "loss": loss.detach()}.items():
+                metrics[key] = metrics.get(key, 0.0) + float(value) * count
+            b.backward(loss * (count * b.size / total))
+        norm = b.clip(self.model, self.options["max_grad_norm"])
+        for param, view in self.shards:
+            view.data = local(param).detach()
+            view.grad = local(param.grad) if param.grad is not None else None
+        if not self.checks:
+            probes = []
+            remaining = {True: 16, False: 8}
+            for name, param in self.model.named_parameters():
+                if not remaining[param.requires_grad] or (param.requires_grad and param.grad is None):
+                    continue
+                shard = local(param).detach()
+                if shard.numel():
+                    probes.append((name, param, shard.flatten()[:128].clone()))
+                    remaining[param.requires_grad] -= 1
+        self.optimizer.step()
+        if not self.checks:
+            changed = [name for name, param, before in probes
+                       if param.requires_grad and not torch.equal(before, local(param).detach().flatten()[:before.numel()])]
+            frozen = [torch.equal(before, local(param).detach().flatten()[:before.numel()])
+                      for _, param, before in probes if not param.requires_grad]
+            self.checks = dict(first_update=self.step + 1, updated_probe=changed[0] if changed else None,
+                               frozen_probes=len(frozen), frozen_unchanged=all(frozen) if frozen else None)
+            if not all(frozen):
+                raise RuntimeError("A frozen parameter changed")
+        self.step += 1
+        b.synchronize()
+        duration = time.perf_counter() - start
+        row = {k: b.reduce(v) / total for k, v in metrics.items()}
+        row.update(step=self.step, grad_norm=norm, window_ids=sum(b.gather(ids), []),
+                   step_time_ms=b.reduce(duration, dist.ReduceOp.MAX) * 1000,
+                   data_wait_ms=b.reduce(wait, dist.ReduceOp.MAX) * 1000,
+                   **{self.recipe.count_name: int(total)})
+        sources = sum(b.gather(self.windows.sources), [])
+        if sources:
+            row["source_windows"] = sources
+        if b.api:
+            row["peak_memory_mib"] = b.reduce(b.api.max_memory_allocated() / 2**20, dist.ReduceOp.MAX)
+        return row
+
+    def fit(self, resume: Path | None = None) -> None:
+        """Train until the absolute target step, preserving complete update boundaries."""
+        if resume:
+            self.step = checkpoint.restore(resume, self.cfg, self.backend, self.model, self.optimizer)
+            if self.step >= self.options["steps"]:
+                raise ValueError("training.steps must exceed the restored step")
+        while self.step < self.options["steps"]:
+            row = self.update()
+            if self.backend.rank == 0:
+                line = json.dumps(row, allow_nan=False)
+                with (self.output / "metrics.jsonl").open("a", encoding="utf-8") as log:
+                    print(line, file=log)
+                print(line, flush=True)
+            interval = self.options["save_every"]
+            if interval and self.step % interval == 0:
+                checkpoint.save(self.output / f"step-{self.step}", self.cfg, self.backend,
+                                self.model, self.optimizer, self.step)

@@ -1,0 +1,10 @@
+model: groot_n17
+pretrained: ${ASSET_ROOT}/hf_weights/GR00T-N1.7-3B
+model_args:
+  embodiment_tag: libero_sim
+  processor_path: ${ASSET_ROOT}/hf_weights/Cosmos-Reason2-2B-processor
+data:
+  path: ${ASSET_ROOT}/data/LIBERO_LeRobot_v3/libero_spatial
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 1, micro_batch: 1, accumulation: 1, seed: 42}
+output_dir: outputs/groot_n17

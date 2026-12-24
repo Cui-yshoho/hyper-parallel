@@ -1,0 +1,104 @@
+# WorldTrainer 入门
+
+在本目录内执行以下命令。每个作业使用新的输出目录，避免误覆盖实验。单进程直接训练，多进程使用根模块 FSDP2。Torch 后端无需安装 HyperParallel 或 RSI 服务。
+
+## 1. 先试一次更新和续训
+
+使用 Python 3.10 以上版本和 PyTorch 2.10。已有昇腾环境时先激活匹配的 Python、torch_npu 和 CANN。安装训练包后可从任意目录调用命令。
+
+```bash
+python -m pip install -e .
+embodied-train smoke --output-dir outputs/first
+embodied-train smoke --resume outputs/first/step-2 --output-dir outputs/restart
+python -m embodied.evaluation.reload smoke outputs/restart/export
+```
+
+`smoke` 是独立的合成动作回归任务。默认在 CPU 上跑 4 步，每两步保存一次。第二条训练命令从第 2 步恢复，再执行两步。检查两份 `metrics.jsonl` 的第 3、4 步，样本索引、损失、梯度范数应相同。真实配方缺少资产时会直接报错。
+
+## 2. 准备模型和数据
+
+首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。OpenWAM 路径也需要 LeRobot v3 读取器、PyAV、Pillow 和 Accelerate。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
+
+将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/AGENTS.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/AGENTS.md) 准备以下目录。
+
+```text
+$ASSET_ROOT/
+├── hf_weights/
+│   ├── GR00T-N1.7-3B/
+│   ├── Cosmos-Reason2-2B-processor/
+│   └── OpenWAM-Alpha-Pretrain-Foundation-Model/
+└── data/
+    ├── LIBERO_LeRobot_v3/libero_spatial/
+    └── OpenWAM-LIBERO/
+```
+
+```bash
+export ASSET_ROOT=/path/to/assets
+embodied-train groot_n17 --check
+embodied-train openwam_alpha --check
+python examples/groot_n17/train.py --output-dir outputs/groot-one
+python examples/openwam_alpha/train.py --output-dir outputs/openwam-one
+```
+
+`--check` 只检查配方和必需文件。用 `--set pretrained=/path/to/model --set data.path=/path/to/data` 覆盖路径，GR00T 还可设置 `--set model_args.processor_path=/path/to/processor`。两个样例固定单步。多步训练使用下方通用入口。
+
+## 3. 双卡训练与导出
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+python -m torch.distributed.run --standalone --nproc-per-node=2 -m embodied.train \
+  groot_n17 --backend hyper --steps 2 --save-every 1 --export --output-dir outputs/groot
+python -m torch.distributed.run --standalone --nproc-per-node=2 -m embodied.train \
+  groot_n17 --backend hyper --steps 3 --resume outputs/groot/step-2 --output-dir outputs/groot-resume
+python -m embodied.evaluation.reload groot_n17 outputs/groot/export
+```
+
+使用 `--backend torch` 选择原生 FSDP2。把模型名换成 `openwam_alpha` 可启动视频与动作联合训练。导出后使用 `python -m embodied.evaluation.reload openwam_alpha outputs/openwam/export` 检查原生模型。GR00T 重载仍需访问原始模型及处理器路径。重载只检查资产和参数，不代表策略质量。
+
+| 参数 | 含义 |
+| --- | --- |
+| `--steps` | 目标优化器步数，含已恢复步数 |
+| `--set training.micro_batch=2` | 每个数据并行副本的样本数 |
+| `--set training.accumulation=2` | 每步累积的微批数，全局 batch 等于卡数 × 单卡微批 × 累积次数 |
+| `--set training.shuffle=true` | 按 seed 和 epoch 确定顺序，跨 epoch 补足完整窗口 |
+| `--save-every N` | 每 N 步保存每个 rank 的模型、AdamW 和随机状态。0 关闭保存 |
+| `--export` | 最后一步完成后单独导出推理资产 |
+
+同后端、相同卡数和训练配置下续训。检查点含完整冻结参数，多卡会保存副本，运行前预留足够主机内存及磁盘。双卡 OpenWAM 一次检查点约 58 GiB。所有 rank 必须能访问同一输出目录。只有包含 `manifest.json` 的步骤目录可以恢复。迁移后端时从原始权重重新启动。
+
+## 4. 看结果与定位失败
+
+- `resolved_config.yaml` 保存生效配置、实际包路径、版本及模型和数据描述文件摘要。运行时使用[原始配方](src/embodied/recipes/)或其副本。
+- `metrics.jsonl` 每行对应一次优化器更新。查看 `window_ids`、`loss`、`grad_norm`、监督计数和耗时。取数耗时含模型处理器与在线条件编码。训练日志含同步和抽检开销，正式对照采用[基准测试协议](docs/TRAINING_BENCHMARK.md)。
+- `summary.json` 记录状态、完成步数、首步参数抽检和失败阶段。抽检没有观察到变化时，检查梯度、学习率和训练范围。参数抽检不能替代全量精度对照。
+
+安装 hf-libero，准备好 LIBERO 模拟器资产和可用的 MuJoCo 渲染后端后，可以用 GR00T 导出目录试跑任务。先配置好 LIBERO 数据路径，避免在无人值守的进程中弹出初始化输入提示。
+
+```bash
+python -m embodied.evaluation.libero --policy-dir outputs/groot/export \
+  --task-ids 0 --episodes 1 --output outputs/groot/libero.json
+python -m unittest discover -s tests/ut -v
+```
+
+## 5. 新增配方
+
+在 `src/embodied/models/` 增加延迟加载的 Recipe，在 `models/registry.py` 登记名称，提供 YAML、参数校验、模型说明和独立样例。Recipe 提供可索引数据集、模型、组批、优化器、导出接口和计数名称。模型返回可反向均值和独立日志分量。组批返回输入和均值分母。每步按全部微批和所有 rank 的分母做一次归约。自定义优化器需验证分片状态格式。增加单步、不同有效数累积、恢复与重载对照。
+
+## 6. 短程验证记录
+
+2026-12-24 在分支基点 `8d6ff252` 加本次训练包改动上验证。使用 Python 3.12、PyTorch 2.10.0、torch_npu 2.10.0.post7 和上文指定的模型版本。使用内置配方、seed 42、单卡微批 1、顺序采样。训练加 `--steps 2 --save-every 1`，续训改用新目录及 `--steps 2 --resume <原目录>/step-1`。表中展示第 2 步结果，梯度范数在裁剪前统计。
+
+| 模型 | 卡数 | 累积次数 | 损失 | 梯度范数 |
+| --- | ---: | ---: | ---: | ---: |
+| GR00T N1.7 | 1 | 1 | 1.257458 | 1.802426 |
+| GR00T N1.7 | 2 | 1 | 1.160672 | 1.290062 |
+| GR00T N1.7 | 2 | 2 | 1.158315 | 1.532882 |
+| OpenWAM-α | 1 | 1 | 0.888289 | 7.200278 |
+| OpenWAM-α | 2 | 1 | 1.044860 | 8.029170 |
+
+双卡两种后端的窗口、损失和梯度范数一致。累积次数为 1 的各组均对照了同后端续训。OpenWAM-α 双卡第 2 步的两个分片逐项比较，每个分片的 2089 个模型状态项、1651 组 AdamW 一阶和二阶矩均相等。两种模型均完成导出和独立进程重载。
+
+本环境中 Torch 原生 FSDP2 在昇腾上打包超大梯度时出现偏差。对至少含 2³¹ 个元素的缓冲区，Torch 适配层按 rank 分段复制，配置中记录 `rankwise_gradient_packing`。OpenWAM-α 双卡首步梯度范数与两个未分片副本的平均梯度参考均为 0.886266。升级 PyTorch 或 torch_npu 后应重新核对该路径。
+
+短程验证只覆盖训练正确性。各行的全局 batch 可能不同。稳态吞吐、收敛和 LIBERO 闭环成功率仍需独立评测。

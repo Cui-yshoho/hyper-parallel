@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "embodied-training"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.10", "PyYAML>=6", "numpy"]
+
+[project.scripts]
+embodied-train = "embodied.train:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+embodied = ["recipes/*.yaml", "models/*/AGENTS.md"]

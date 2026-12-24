@@ -1,0 +1,94 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Same-layout checkpointing for root-sharded models and AdamW."""
+
+import json
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .distributed.backend import Backend, local
+
+
+def signature(cfg: dict, backend: Backend) -> dict:
+    """Allow a longer target run and different output options on restart."""
+    settings = {k: v for k, v in cfg["training"].items() if k not in ("steps", "save_every", "export")}
+    return dict(model=cfg["model"], args=cfg["model_args"], weights=cfg["pretrained"], data=cfg["data"],
+                distributed=cfg["distributed"], size=backend.size, settings=settings)
+
+
+def save(path: Path, cfg: dict, backend: Backend, model, optimizer, step: int) -> None:
+    """Publish the manifest only after every rank has finished its file."""
+    path.mkdir(parents=True, exist_ok=True)
+    state = optimizer.state_dict()
+    moments = {i: {k: local(v).cpu() if torch.is_tensor(v) else v for k, v in values.items()}
+               for i, values in state["state"].items()}
+    np_state = np.random.get_state()
+    payload = dict(model={k: local(v).cpu() for k, v in model.state_dict().items()},
+                   optimizer=dict(state=moments, param_groups=state["param_groups"]),
+                   torch_rng=torch.get_rng_state(), python_rng=random.getstate(),
+                   numpy_rng=(np_state[0], np_state[1].tolist(), *np_state[2:]),
+                   device_rng=backend.api.get_rng_state() if backend.api else None, step=step, rank=backend.rank)
+    torch.save(payload, path / f"rank-{backend.rank}.pt")
+    backend.gather(step)
+    if backend.rank == 0:
+        temporary = path / ".manifest"
+        temporary.write_text(json.dumps(dict(step=step, signature=signature(cfg, backend))), encoding="utf-8")
+        temporary.rename(path / "manifest.json")
+
+
+def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
+    """Rebind local Adam moments to the live mesh without serializing process groups."""
+    manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+    if manifest["signature"] != signature(cfg, backend):
+        raise ValueError("Resume requires the same assets, backend, world size and update settings")
+    state = torch.load(path / f"rank-{backend.rank}.pt", map_location="cpu", weights_only=True, mmap=True)
+    if state["step"] != manifest["step"] or state["rank"] != backend.rank:
+        raise ValueError("Checkpoint rank or step mismatch")
+    target = model.state_dict()
+    if target.keys() != state["model"].keys():
+        raise ValueError("Checkpoint model keys differ")
+    for key, tensor in target.items():
+        shard = local(tensor)
+        saved = state["model"][key]
+        if shard.shape != saved.shape or shard.dtype != saved.dtype:
+            raise ValueError(f"Checkpoint mismatch for {key}")
+        shard.copy_(saved)
+    opt = state["optimizer"]
+    optimizer.load_state_dict(opt)
+    torch.set_rng_state(state["torch_rng"])
+    random.setstate(state["python_rng"])
+    np.random.set_state(state["numpy_rng"])
+    if backend.api:
+        backend.api.set_rng_state(state["device_rng"])
+    return state["step"]
+
+
+def export(recipe, backend: Backend, model: torch.nn.Module, output: Path, step: int) -> None:
+    """Collect one tensor at a time and only materialize a full CPU state on rank zero."""
+    state = {}
+    for name, tensor in model.state_dict().items():
+        value = tensor.full_tensor() if hasattr(tensor, "full_tensor") else tensor
+        if backend.rank == 0:
+            state[name] = value.detach().cpu().contiguous()
+    if backend.rank == 0:
+        stage = output / ".exporting"
+        stage.mkdir()
+        recipe.export(state, stage, step)
+        stage.rename(output / "export")
+    backend.gather(step)

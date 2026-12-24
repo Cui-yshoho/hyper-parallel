@@ -1,0 +1,126 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Strict recipe loading. Paths can be supplied with ASSET_ROOT or CLI overrides."""
+
+import math
+import os
+from pathlib import Path
+
+import yaml
+
+from .models.registry import MODELS
+
+
+DEFAULTS = {
+    "training": {"steps": 1, "seed": 42, "micro_batch": 1, "accumulation": 1, "max_grad_norm": 1.0,
+                 "save_every": 0, "export": False, "shuffle": False},
+    "distributed": {"device": "cpu", "backend": "torch", "strategy": "fsdp2"},
+    "model_args": {}, "data": {}, "pretrained": None, "output_dir": "outputs/train",
+}
+
+
+def load_config(source: str, overrides: list[str]) -> dict:
+    """Resolve a packaged recipe or a user file and reject unknown training options."""
+    path = Path(source)
+    if not path.is_file():
+        path = Path(__file__).with_name("recipes") / f"{source}.yaml"
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("model"), str):
+        raise ValueError("Expected a mapping with a model name")
+    model = cfg["model"]
+    if model not in MODELS:
+        raise ValueError(f"Unknown model {model}. Choose from {list(MODELS)}")
+    unknown = cfg.keys() - DEFAULTS.keys() - {"model"}
+    if unknown:
+        raise ValueError(f"Unknown options: {sorted(unknown)}")
+    for key, default in DEFAULTS.items():
+        if isinstance(default, dict):
+            value = cfg.get(key, {})
+            if not isinstance(value, dict) or (default and value.keys() - default.keys()):
+                raise ValueError(f"Invalid {key} options: {value}")
+            cfg[key] = {**default, **value}
+        else:
+            cfg.setdefault(key, default)
+    model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": ""},
+                      "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
+    if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
+        raise ValueError("Unknown model_args or data fields")
+    cfg["model_args"] = {**model_defaults[model], **cfg["model_args"]}
+    if model != "smoke":
+        cfg["data"].setdefault("path", "")
+    for override in overrides:
+        field, sep, raw = override.partition("=")
+        parts = field.split(".")
+        target = cfg
+        for key in parts[:-1]:
+            target = target.get(key) if isinstance(target, dict) else None
+        if not sep or not isinstance(target, dict) or parts[-1] not in target:
+            raise ValueError(f"Invalid override: {override}")
+        if field == "model" or isinstance(target[parts[-1]], dict):
+            raise ValueError(f"Invalid override: {override}")
+        target[parts[-1]] = raw if isinstance(target[parts[-1]], str) else yaml.safe_load(raw)
+    train = cfg["training"]
+    for field in ("steps", "micro_batch", "accumulation", "save_every", "seed"):
+        minimum = 0 if field in ("seed", "save_every") else 1
+        if type(train[field]) is not int or train[field] < minimum:
+            raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "openwam_alpha":
+        weights = cfg["model_args"].values()
+        if not all(type(w) in (int, float) and math.isfinite(w) and w >= 0 for w in weights) or not sum(weights):
+            raise ValueError("Expected nonnegative finite loss weights with a positive sum")
+    limit = train["max_grad_norm"]
+    if type(limit) not in (int, float) or not 0 < limit < float("inf"):
+        raise ValueError("Expected positive finite training.max_grad_norm")
+    if any(type(train[k]) is not bool for k in ("shuffle", "export")):
+        raise ValueError("Invalid clipping threshold, shuffle or export")
+    dist = cfg["distributed"]
+    if dist["backend"] not in ("torch", "hyper") or dist["strategy"] != "fsdp2":
+        raise ValueError("Expected torch or hyper with fsdp2")
+    if dist["device"] not in ("cpu", "cuda", "npu"):
+        raise ValueError("Expected cpu, cuda or npu")
+    for section, key in [(cfg, "pretrained"), (cfg["data"], "path"), (cfg["model_args"], "processor_path")]:
+        if section.get(key) is not None and not isinstance(section[key], str):
+            raise ValueError(f"Expected a path string for {key}")
+        if section.get(key):
+            section[key] = os.path.expandvars(os.path.expanduser(section[key]))
+    return cfg
+
+
+def check_assets(cfg: dict) -> None:
+    """Report missing model, processor and dataset together before backend initialization."""
+    if cfg["model"] == "smoke":
+        return
+    required = {"pretrained": cfg["pretrained"], "data.path": cfg["data"].get("path")}
+    if cfg["model"] == "groot_n17":
+        required["model_args.processor_path"] = cfg["model_args"].get("processor_path")
+    missing = [f"{k}={v}" for k, v in required.items() if not v or not Path(v).is_dir()]
+    for key, value in required.items():
+        if not value or not Path(value).is_dir():
+            continue
+        root = Path(value)
+        if key == "data.path":
+            files = ["meta/info.json"]
+            if cfg["model"] == "openwam_alpha":
+                files += ["meta/conversion.json", "meta/libero_normalization_stats.npy"]
+        elif key == "model_args.processor_path":
+            files = ["tokenizer.json", "preprocessor_config.json"]
+        else:
+            files = ["config.json"] if cfg["model"] == "groot_n17" else ["config.yaml", "tokenizer"]
+            if not any(root.glob("*.safetensors")):
+                missing.append(str(root / "*.safetensors"))
+        missing.extend(str(root / file) for file in files if not (root / file).exists())
+    if missing:
+        raise FileNotFoundError("Set ASSET_ROOT or override missing directories: " + ", ".join(missing))
