@@ -39,7 +39,7 @@ from .trainer import WorldTrainer
 def provenance(cfg: dict) -> dict:
     """Identify actual imports and the data and model descriptors used by this process."""
     packages = {}
-    for name in ("torch", "torch_npu", "hyper_parallel", "lerobot", "openwam", "embodied"):
+    for name in ("torch", "torch_npu", "hyper_parallel", "lerobot", "openwam", "fastwam", "embodied"):
         module = sys.modules.get(name)
         if not module or not module.__file__:
             continue
@@ -50,7 +50,7 @@ def provenance(cfg: dict) -> dict:
             version = None
         location = Path(module.__file__).resolve()
         packages[name] = dict(version=version, path=str(location))
-        if name in ("embodied", "hyper_parallel", "lerobot", "openwam"):
+        if name in ("embodied", "hyper_parallel", "lerobot", "openwam", "fastwam"):
             try:
                 git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=location.parent,
                                      capture_output=True, text=True, check=False, timeout=5)
@@ -59,8 +59,9 @@ def provenance(cfg: dict) -> dict:
             except (OSError, subprocess.TimeoutExpired):
                 pass
     descriptors = {}
-    for root, files in [(cfg["pretrained"], ("config.json", "config.yaml", "model.safetensors.index.json")),
-                        (cfg["data"].get("path"), ("meta/info.json", "meta/stats.json", "meta/conversion.json",
+    for root, files in [(cfg["pretrained"], ("config.json", "config.yaml", "model.safetensors.index.json",
+                                             "libero_uncond_2cam224_dataset_stats.json")),
+                        (cfg["data"].get("path"), ("meta/info.json", "meta/stats.json", "meta/pi05_stats.json", "meta/conversion.json",
                                                   "meta/libero_normalization_stats.npy"))]:
         if root:
             for name in files:
@@ -121,7 +122,7 @@ def run(cfg: dict, resume: Path | None = None) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Expose the same arguments to console scripts and model examples."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recipe", help="smoke, groot_n17, openwam_alpha or a YAML path")
+    parser.add_argument("recipe", help="smoke, groot_n17, pi05, openwam_alpha, fastwam or a YAML path")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--output-dir")
     parser.add_argument("--steps", type=int, help="Absolute number of optimizer updates")

@@ -1,0 +1,9 @@
+model: pi05
+pretrained: ${ASSET_ROOT}/hf_weights/pi05_libero_base
+model_args:
+  tokenizer_path: ${ASSET_ROOT}/hf_weights/pi05-paligemma-tokenizer
+data:
+  path: ${ASSET_ROOT}/data/LIBERO_LeRobot_v3/libero_spatial
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 1, micro_batch: 1, accumulation: 1, seed: 42}
+output_dir: outputs/pi05

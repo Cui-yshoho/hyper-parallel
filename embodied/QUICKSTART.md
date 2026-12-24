@@ -19,6 +19,8 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。OpenWAM 路径也需要 LeRobot v3 读取器、PyAV、Pillow 和 Accelerate。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
 
+[π0.5](src/embodied/models/pi05/AGENTS.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/AGENTS.md) 依赖 LeRobot、PyAV、Hydra 和 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)，按上游准备环境后使用 `python -m pip install --no-deps -e /path/to/FastWAM` 保留配置目录。按需准备相应模型的依赖和资产。
+
 将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/AGENTS.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/AGENTS.md) 准备以下目录。
 
 ```text
@@ -26,6 +28,15 @@ $ASSET_ROOT/
 ├── hf_weights/
 │   ├── GR00T-N1.7-3B/
 │   ├── Cosmos-Reason2-2B-processor/
+│   ├── pi05_libero_base/
+│   ├── pi05-paligemma-tokenizer/
+│   ├── fastwam/
+│   │   ├── libero_uncond_2cam224.pt
+│   │   └── libero_uncond_2cam224_dataset_stats.json
+│   ├── Wan2.2-TI2V-5B/
+│   │   ├── Wan2.2_VAE.pth
+│   │   ├── models_t5_umt5-xxl-enc-bf16.pth
+│   │   └── google/umt5-xxl/
 │   └── OpenWAM-Alpha-Pretrain-Foundation-Model/
 └── data/
     ├── LIBERO_LeRobot_v3/libero_spatial/
@@ -36,11 +47,15 @@ $ASSET_ROOT/
 export ASSET_ROOT=/path/to/assets
 embodied-train groot_n17 --check
 embodied-train openwam_alpha --check
+embodied-train pi05 --check
+embodied-train fastwam --check
 python examples/groot_n17/train.py --output-dir outputs/groot-one
 python examples/openwam_alpha/train.py --output-dir outputs/openwam-one
 ```
 
-`--check` 只检查配方和必需文件。用 `--set pretrained=/path/to/model --set data.path=/path/to/data` 覆盖路径，GR00T 还可设置 `--set model_args.processor_path=/path/to/processor`。两个样例固定单步。多步训练使用下方通用入口。
+`--check` 只检查配方和必需文件。用 `--set pretrained=/path/to/model --set data.path=/path/to/data` 覆盖路径，GR00T 还可设置 `--set model_args.processor_path=/path/to/processor`。样例默认单步。多步训练使用下方通用入口。
+
+π0.5 还需要 Spatial 目录下的 `meta/pi05_stats.json`。从训练集统计得到动作和状态各维的 q01、q99，按 LeRobot stats 格式保存。Fast-WAM 使用模型配套统计和同一套 NVIDIA Spatial v3 轨迹。两个新配方可分别用 `--set model_args.tokenizer_path=/path/to/tokenizer` 和 `--set model_args.wan_path=/path/to/Wan` 指定额外资产。
 
 ## 3. 双卡训练与导出
 
@@ -81,6 +96,23 @@ python -m embodied.evaluation.libero --policy-dir outputs/groot/export \
 python -m unittest discover -s tests/ut -v
 ```
 
+### 从导出策略预测一段动作
+
+下面的命令使用真实观测，不需要仿真器。训练时打开导出，再用独立进程重载。按需选取其中一套运行。
+
+```bash
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+embodied-train pi05 --steps 2 --export --output-dir outputs/pi05
+python -m embodied.evaluation.reload pi05 outputs/pi05/export
+python -m embodied.evaluation.predict pi05 outputs/pi05/export --index 96
+
+embodied-train fastwam --steps 2 --export --output-dir outputs/fastwam
+python -m embodied.evaluation.reload fastwam outputs/fastwam/export
+python -m embodied.evaluation.predict fastwam outputs/fastwam/export --index 96
+```
+
+`--index` 是数据集行号。两种模型都只读取当前观测作为预测条件，返回动作形状、每维有效数和反归一化后的 MAE。预测可用 `--data` 指定 Spatial 目录，Fast-WAM 重载和预测可用 `--wan-path` 指定冻结编码器。只使用可信的导出目录。两套模型环境都已准备好时，运行 `python -m unittest discover -s tests/st -v` 核对真实窗口、相机和训练范围。
+
 ## 5. 新增配方
 
 在 `src/embodied/models/` 增加延迟加载的 Recipe，在 `models/registry.py` 登记名称，提供 YAML、参数校验、模型说明和独立样例。Recipe 提供可索引数据集、模型、组批、优化器、导出接口和计数名称。模型返回可反向均值和独立日志分量。组批返回输入和均值分母。每步按全部微批和所有 rank 的分母做一次归约。自定义优化器需验证分片状态格式。增加单步、不同有效数累积、恢复与重载对照。
@@ -102,3 +134,19 @@ python -m unittest discover -s tests/ut -v
 本环境中 Torch 原生 FSDP2 在昇腾上打包超大梯度时出现偏差。对至少含 2³¹ 个元素的缓冲区，Torch 适配层按 rank 分段复制，配置中记录 `rankwise_gradient_packing`。OpenWAM-α 双卡首步梯度范数与两个未分片副本的平均梯度参考均为 0.886266。升级 PyTorch 或 torch_npu 后应重新核对该路径。
 
 短程验证只覆盖训练正确性。各行的全局 batch 可能不同。稳态吞吐、收敛和 LIBERO 闭环成功率仍需独立评测。
+
+### 第二批模型验证
+
+2026-12-24 在 `2d05d730` 加第二批配方改动上，使用上文相同的设备环境和采样规则，单卡微批和累积次数均为 1。两套配方共用 NVIDIA LIBERO Spatial v3。Fast-WAM 本次使用该数据源，未使用上游默认的 512 像素 no-noops 轨迹。以下是第 2 步的实测值。
+
+| 模型 | 卡数 | 损失 | 裁剪前梯度范数 | 每步计数 |
+| --- | ---: | ---: | ---: | --- |
+| π0.5 | 1 | 0.931958 | 5.056328 | 50 动作步 |
+| π0.5 | 2 | 0.925319 | 3.135403 | 100 动作步 |
+| Fast-WAM | 1 | 0.642383 | 7.499621 | 1 样本 |
+| Fast-WAM | 2 | 0.812112 | 6.332080 | 2 样本 |
+
+- 单卡及双卡 Torch、Hyper 均从第 1 步恢复，下一步的窗口、损失、监督计数和梯度范数与连续训练一致。
+- 双卡跨后端逐项比较第 2 步两个分片，模型状态和 AdamW 两阶矩相等。π0.5 每个分片包含 813 个模型状态项、208 组优化器状态。Fast-WAM 分别为 1651 项、1651 组，双卡视频和动作损失分别为 0.692467、0.119645。
+- π0.5 训练只调用动作专家内部层，冻结未使用的语言输出头以免权重衰减影响它。Fast-WAM 采用 BF16 参数和 AdamW 状态，检查点只保存 MoT 与状态投影及续训状态。没有与旧配方的 FP32 主权重路径做收敛对照。
+- 两种模型完成导出、独立进程重载和动作预测。在第 0 条轨迹的第 96 帧分别输出 50 和 32 步七维动作，掩码均保留 14 步。该单窗口检查只验证预测流程，不能用于策略排名。

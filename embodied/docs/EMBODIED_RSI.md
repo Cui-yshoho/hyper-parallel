@@ -8,7 +8,7 @@
 
 **RSI 先优化已有配方，后续支持从任务规格自主生成训练系统。** 框架为 Agent 提供可复跑的起点，也为评测团队提供基线。独立生成时，Agent 可以自行实现数据读取、训练循环与分布式执行，交付的工程可脱离新仓训练包运行。两种实现按同一套训练要求验收。
 
-[历史记录](reference/STATUS.md)覆盖 Hyper 分支上的四套配方。新项目已跑通两套真实配方的单卡训练、双后端更新、续训和导出重载，实际命令与限制见 [WorldTrainer 入门](../QUICKSTART.md)。GR00T 仍缺独立训练参考和有效策略基线。下文的自主生成流程与正式评测题均为设计方案。
+[历史记录](reference/STATUS.md)覆盖 Hyper 分支上的四套配方。新项目已跑通四套真实配方的单卡训练、双后端更新、续训和导出重载，实际命令与限制见 [WorldTrainer 入门](../QUICKSTART.md)。GR00T 仍缺独立训练参考和有效策略基线。下文的自主生成流程与正式评测题均为设计方案。
 
 ## 1 具身训练框架
 
@@ -85,12 +85,15 @@ embodied/
 │   ├── recipes/                  # 随包提供的训练配方
 │   └── evaluation/
 │       ├── reload.py             # 按模型重载导出目录
+│       ├── predict.py            # π0.5 与 Fast-WAM 单窗口动作预测
 │       ├── errors.py             # 离线动作与视频误差
 │       └── libero.py             # 公共回合执行与成功率统计
 ├── integrations/rlinf/           # 后续可选适配，独立于训练包
 ├── examples/                     # 各模型的单步样例
 │   ├── groot_n17/train.py
-│   └── openwam_alpha/train.py
+│   ├── openwam_alpha/train.py
+│   ├── pi05/train.py
+│   └── fastwam/train.py
 ├── tests/                        # 模型、双后端与续训回归
 ├── rsi/                          # 独立作业与工程生成
 ├── benchmarks/
@@ -355,10 +358,10 @@ flowchart TD
 | 训练任务 | 模型与上游入口 | Hyper 现状 | 新仓接入工作 |
 | --- | --- | --- | --- |
 | VLA | [GR00T N1.7](https://github.com/NVIDIA/Isaac-GR00T) | [LIBERO Spatial 配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml)已验证单步更新与双卡续训 | 完成微调，导出含动作归一化配置的策略并重载，运行多任务闭环 |
-| VLA | [π0.5](https://github.com/Physical-Intelligence/openpi) | [现有配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/pi05/recipes/libero_spatial.yaml)有[双卡恢复对照](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/scripts/verify_pi05_resume.py) | 迁移训练、续训和导出入口，补多任务策略评测 |
+| VLA | [π0.5](https://github.com/Physical-Intelligence/openpi) | [现有配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/pi05/recipes/libero_spatial.yaml)有[双卡恢复对照](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/scripts/verify_pi05_resume.py) | 训练、续训、导出和离线预测已接入，待补多任务策略评测 |
 | WM | [Cosmos-Predict2.5](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md) | 待接入 | 复跑 Bridge 的 13 帧样例。首帧和 12 步已知动作作为条件，只计算视频去噪损失 |
 | WAM | [OpenWAM-α](https://github.com/OpenWAM-Official/OpenWAM) | [双相机配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml)已做 CPU 缩小模型对照 | 用完整权重多卡训练，逐项核对源帧、视频与动作损失及参数更新 |
-| WAM | [Fast-WAM](https://github.com/yuantianyuan01/FastWAM) | [缩小模型更新](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml)和官方 VAE 编码已分别验证 | 用真实视频和完整权重串联在线 VAE 与联合训练，检查动作预测 |
+| WAM | [Fast-WAM](https://github.com/yuantianyuan01/FastWAM) | [缩小模型更新](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml)和官方 VAE 编码已分别验证 | 已用真实视频和完整权重验证在线 VAE、联合训练与动作预测 |
 | WAM | [Cosmos3-Nano](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md) | 待接入 | 复跑 DROID 策略训练，转换 DCP 权重，核对三路相机、初始状态和 32 步动作 |
 
 首批接入 GR00T 和 OpenWAM-α。Cosmos 系列先接 Bridge，再接 DROID。π0.5 可用于展示跨框架配置。π0.5 和 Fast-WAM 仍留作 RSI 迁移评测，流程冻结前不将两者的试验记录用于 Agent 调优。
@@ -435,7 +438,7 @@ architecture.load_checkpoint(str(weights), strict=True)
 <a name="evaluation"></a>
 ### 1.5 策略推理与仿真评测
 
-**首版以 GR00T 在 LIBERO Spatial 上完成多任务评测为目标。** [两套配方已完成导出和独立进程重载](../QUICKSTART.md)。重载检查权重和配置能否恢复，离线预测检查输出误差，仿真评测检查策略能否根据新观测持续调整动作并完成任务。
+**首版以 GR00T 在 LIBERO Spatial 上完成多任务评测为目标。** [四套配方已完成导出和独立进程重载](../QUICKSTART.md)。重载检查权重和配置能否恢复，离线预测检查输出误差，仿真评测检查策略能否根据新观测持续调整动作并完成任务。
 
 #### 从训练导出到策略推理
 
@@ -445,8 +448,10 @@ architecture.load_checkpoint(str(weights), strict=True)
 | --- | --- | --- |
 | GR00T N1.7 | [模型配方](../src/embodied/models/groot_n17/model.py)导出权重、配置与前后处理器。当前重载仍需原始模型和处理器路径 | 固定同一条观测与指令，对比导出前后的动作，核对双相机顺序、相对动作基准、反归一化和夹爪方向 |
 | OpenWAM-α | [模型配方](../src/embodied/models/openwam_alpha/model.py)导出权重、配置、分词器、转换规则和归一化统计。当前可重载网络 | 先接通离线动作与视频预测。具备从当前观测生成控制动作的路径后，再适配仿真回合 |
+| π0.5 | [模型配方](../src/embodied/models/pi05/model.py)导出权重和前后处理器。重载需要原分词器路径，已验证 50 步动作预测 | 用同一组初始状态复测 LIBERO 多任务闭环 |
+| Fast-WAM | [模型配方](../src/embodied/models/fastwam/model.py)导出专家、状态投影、配置与统计。重载需要 Wan 编码器，已验证 32 步动作预测 | 扩展到多条轨迹，核对不同任务的动作误差 |
 
-离线评测复用 [errors.py](../src/embodied/evaluation/errors.py)。动作还原到物理量纲，排除补齐步和无效坐标，按维度统计平均绝对误差。视频固定条件帧、随机种子与预测区间，在像素空间逐帧统计误差，掩码排除条件帧。两项均报告有效计数。
+[单窗口预测入口](../src/embodied/evaluation/predict.py)支持 π0.5 和 Fast-WAM，复跑命令见[入门指南](../QUICKSTART.md)。离线评测复用 [errors.py](../src/embodied/evaluation/errors.py)。动作还原到物理量纲，排除补齐步和无效坐标，按维度统计平均绝对误差。视频固定条件帧、随机种子与预测区间，在像素空间逐帧统计误差，掩码排除条件帧。两项均报告有效计数。
 
 #### GR00T 在 LIBERO 中的单回合执行流程
 

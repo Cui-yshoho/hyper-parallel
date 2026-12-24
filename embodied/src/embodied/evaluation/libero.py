@@ -168,6 +168,7 @@ def evaluate_libero(
 def main() -> None:
     """Load an exported policy and run the shared LIBERO evaluator."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", choices=["groot_n17", "pi05"], default="groot_n17")
     parser.add_argument("--policy-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device", default="npu:0")
@@ -184,11 +185,11 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     set_seed(args.seed)
-    model = reload_model("groot_n17", args.policy_dir).to(args.device)
-    with closing(LeRobotLiberoPolicy(model, args.policy_dir)) as policy:
+    model = reload_model(args.model, args.policy_dir).to(args.device)
+    with closing(LeRobotLiberoPolicy(model, args.policy_dir, input_device=torch.device(args.device))) as policy:
         result = evaluate_libero(policy, suite=args.suite, task_ids=args.task_ids, episodes=args.episodes,
                                  seed=args.seed, max_steps=args.max_steps, settle_steps=args.settle_steps)
-    result.update(model="groot_n17", policy_dir=str(args.policy_dir.resolve()))
+    result.update(model=args.model, policy_dir=str(args.policy_dir.resolve()))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)

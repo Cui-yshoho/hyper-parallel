@@ -2,7 +2,7 @@
 
 [文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步建设跨框架训练基准，准备 GR00T 的独立训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
+**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。第二批已接入 π0.5 和 Fast-WAM。** 同步建设跨框架训练基准，准备 GR00T 的独立训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
 
 新项目的[上手步骤与验证结果](../QUICKSTART.md)已更新。历史进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](reference/STATUS.md)。历史验证仅适用于旧分支。新项目按[开发边界与实验基准](../AGENTS.md)独立记录结果。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
 
@@ -25,7 +25,7 @@
 <tr>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#evaluation">推理与评测</a></strong></td>
 <td>核对 GR00T 导出前后的动作，接通 OpenWAM-α 离线预测</td>
-<td><strong>部分验证</strong>　两套模型均已<a href="../src/embodied/evaluation/reload.py">重载</a>。用固定观测核对 GR00T 动作还原和夹爪方向。将 OpenWAM-α 的动作与视频预测接入<a href="../src/embodied/evaluation/errors.py">误差统计</a>。</td>
+<td><strong>部分验证</strong>　四套模型均已<a href="../src/embodied/evaluation/reload.py">重载</a>，π0.5 和 Fast-WAM 已验证<a href="../src/embodied/evaluation/predict.py">单窗口动作预测</a>。用固定观测核对 GR00T 动作还原和夹爪方向。将 OpenWAM-α 的动作与视频预测接入<a href="../src/embodied/evaluation/errors.py">误差统计</a>。</td>
 </tr>
 <tr>
 <td>运行 GR00T 在 LIBERO Spatial 的多任务评测</td>
@@ -44,7 +44,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
-<td><strong>已有配方</strong>　<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/pi05/recipes/libero_spatial.yaml">现有配方</a>有<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/scripts/verify_pi05_resume.py">双卡恢复对照</a>。待接入训练与导出入口，补多任务评测。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/models/pi05/AGENTS.md">π0.5 配方</a>已验证单卡、双后端更新、断点恢复与导出策略的离线预测。多任务闭环待测。</td>
 </tr>
 <tr>
 <td><strong>WM</strong></td>
@@ -58,7 +58,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
-<td><strong>已有配方</strong>　<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml">缩小模型更新</a>与官方 VAE 编码已分别验证。待接入完整权重，跑通真实视频到动作预测的训练流程。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/models/fastwam/AGENTS.md">Fast-WAM 配方</a>已用完整权重验证在线 VAE、文本编码、双后端联合训练和离线动作预测。多任务闭环待测。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">Cosmos3-Nano</a> · DROID 策略训练</td>

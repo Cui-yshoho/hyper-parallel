@@ -1,0 +1,9 @@
+model: fastwam
+pretrained: ${ASSET_ROOT}/hf_weights/fastwam
+model_args:
+  wan_path: ${ASSET_ROOT}/hf_weights/Wan2.2-TI2V-5B
+data:
+  path: ${ASSET_ROOT}/data/LIBERO_LeRobot_v3/libero_spatial
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 1, micro_batch: 1, accumulation: 1, seed: 42}
+output_dir: outputs/fastwam

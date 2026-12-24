@@ -55,6 +55,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
         else:
             cfg.setdefault(key, default)
     model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": ""},
+                      "pi05": {"tokenizer_path": ""}, "fastwam": {"wan_path": ""},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
         raise ValueError("Unknown model_args or data fields")
@@ -91,7 +92,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
         raise ValueError("Expected torch or hyper with fsdp2")
     if dist["device"] not in ("cpu", "cuda", "npu"):
         raise ValueError("Expected cpu, cuda or npu")
-    for section, key in [(cfg, "pretrained"), (cfg["data"], "path"), (cfg["model_args"], "processor_path")]:
+    for section, key in [(cfg, "pretrained"), (cfg["data"], "path"), (cfg["model_args"], "processor_path"),
+                         (cfg["model_args"], "tokenizer_path"), (cfg["model_args"], "wan_path")]:
         if section.get(key) is not None and not isinstance(section[key], str):
             raise ValueError(f"Expected a path string for {key}")
         if section.get(key):
@@ -106,6 +108,10 @@ def check_assets(cfg: dict) -> None:
     required = {"pretrained": cfg["pretrained"], "data.path": cfg["data"].get("path")}
     if cfg["model"] == "groot_n17":
         required["model_args.processor_path"] = cfg["model_args"].get("processor_path")
+    if cfg["model"] == "pi05":
+        required["model_args.tokenizer_path"] = cfg["model_args"]["tokenizer_path"]
+    if cfg["model"] == "fastwam":
+        required["model_args.wan_path"] = cfg["model_args"]["wan_path"]
     missing = [f"{k}={v}" for k, v in required.items() if not v or not Path(v).is_dir()]
     for key, value in required.items():
         if not value or not Path(value).is_dir():
@@ -115,8 +121,18 @@ def check_assets(cfg: dict) -> None:
             files = ["meta/info.json"]
             if cfg["model"] == "openwam_alpha":
                 files += ["meta/conversion.json", "meta/libero_normalization_stats.npy"]
+            if cfg["model"] == "pi05":
+                files.append("meta/pi05_stats.json")
+        elif key == "model_args.tokenizer_path":
+            files = ["tokenizer.json", "tokenizer_config.json"]
+        elif key == "model_args.wan_path":
+            files = ["Wan2.2_VAE.pth", "models_t5_umt5-xxl-enc-bf16.pth", "google/umt5-xxl/tokenizer.json"]
         elif key == "model_args.processor_path":
             files = ["tokenizer.json", "preprocessor_config.json"]
+        elif cfg["model"] == "pi05":
+            files = ["config.json", "model.safetensors"]
+        elif cfg["model"] == "fastwam":
+            files = ["libero_uncond_2cam224.pt", "libero_uncond_2cam224_dataset_stats.json"]
         else:
             files = ["config.json"] if cfg["model"] == "groot_n17" else ["config.yaml", "tokenizer"]
             if not any(root.glob("*.safetensors")):

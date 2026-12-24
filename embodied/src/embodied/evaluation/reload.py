@@ -17,22 +17,33 @@
 
 import argparse
 import json
+import os
 from importlib import import_module
 from pathlib import Path
 
 import torch
 
 
-def reload_model(model: str, path: Path) -> torch.nn.Module:
+def reload_model(model: str, path: Path, *, wan_path: Path | None = None) -> torch.nn.Module:
     """Load a complete native export, including GR00T processor configuration."""
     if model == "smoke":
         policy = import_module("embodied.models.smoke").Policy(8, 4)
         policy.load_state_dict(torch.load(path / "policy.pt", map_location="cpu", weights_only=True))
-    elif model == "groot_n17":
-        cls = import_module("lerobot.policies.groot.modeling_groot").GrootPolicy
-        policy = cls.from_pretrained(path, local_files_only=True, strict=True)
+    elif model in ("groot_n17", "pi05"):
+        if model == "pi05":
+            policy = import_module("embodied.models.pi05.model").load_policy(path)
+        else:
+            cls = import_module("lerobot.policies.groot.modeling_groot").GrootPolicy
+            policy = cls.from_pretrained(path, local_files_only=True, strict=True)
         factory = import_module("lerobot.policies.factory")
         factory.make_pre_post_processors(policy_cfg=policy.config, pretrained_path=str(path))
+    elif model == "fastwam":
+        if wan_path is None and os.getenv("ASSET_ROOT"):
+            wan_path = Path(os.environ["ASSET_ROOT"]) / "hf_weights/Wan2.2-TI2V-5B"
+        if not wan_path or not wan_path.is_dir():
+            raise ValueError("FastWAM needs --wan-path or ASSET_ROOT for the frozen Wan encoders")
+        adapter = import_module("embodied.models.fastwam.model")
+        policy, _, _ = adapter.load_export(path, wan_path, torch.device("cpu"))
     elif model == "openwam_alpha":
         loader = import_module("embodied.models.openwam_alpha.checkpoint")
         policy, _ = loader.load_architecture(path)
@@ -44,10 +55,11 @@ def reload_model(model: str, path: Path) -> torch.nn.Module:
 def main() -> None:
     """Verify deployment artifacts without initializing a training backend."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha"])
+    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha", "pi05", "fastwam"])
     parser.add_argument("path", type=Path)
+    parser.add_argument("--wan-path", type=Path, help="Local Wan2.2 encoders for FastWAM")
     args = parser.parse_args()
-    policy = reload_model(args.model, args.path.resolve())
+    policy = reload_model(args.model, args.path.resolve(), wan_path=args.wan_path)
     count = 0
     for name, value in policy.named_parameters():
         if not torch.isfinite(value.detach()).all():
