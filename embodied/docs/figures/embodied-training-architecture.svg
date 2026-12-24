@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="870" viewBox="0 0 1440 870" role="img" aria-labelledby="title desc">
+<title id="title">具身训练框架总体架构</title><desc id="desc">模型任务通过统一的训练接口对接四类并行策略与 HyperParallel。RSI 独立评测候选方案。</desc>
+<defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#486381"/></marker></defs>
+<g font-family="'Noto Sans CJK SC','Microsoft YaHei','PingFang SC',sans-serif"><rect x="0" y="0" width="1440" height="870" rx="0" fill="white" stroke="white" stroke-width="1.6"/>
+<text x="36" y="55" text-anchor="start" font-size="36" font-weight="700" fill="#102f50">具身训练框架总体架构</text>
+<text x="1400" y="52" text-anchor="end" font-size="23" font-weight="500" fill="#46637a">HyperParallel   /   设计方案</text>
+<rect x="36" y="88" width="1080" height="120" rx="12" fill="#eff4fb" stroke="#eff4fb" stroke-width="1.6"/>
+<text x="117" y="156" text-anchor="middle" font-size="25" font-weight="700" fill="#19466b">模型任务</text>
+<text x="351" y="136" text-anchor="middle" font-size="24" font-weight="700" fill="#155286">动作预测 · VLA</text>
+<text x="351" y="178" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">GR00T N1.7 / π0.5</text>
+<text x="649" y="136" text-anchor="middle" font-size="24" font-weight="700" fill="#155286">视频预测 · WM</text>
+<text x="649" y="178" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">Cosmos 系列</text>
+<text x="947" y="136" text-anchor="middle" font-size="24" font-weight="700" fill="#155286">联合预测 · WAM</text>
+<text x="947" y="178" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">Fast-WAM / OpenWAM</text>
+<path d="M576 209V237" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="36" y="242" width="1080" height="94" rx="12" fill="#193d5e" stroke="#193d5e" stroke-width="1.6"/>
+<text x="130" y="298" text-anchor="middle" font-size="25" font-weight="700" fill="white">模型适配</text>
+<text x="340" y="298" text-anchor="middle" font-size="21" font-weight="400" fill="white">轨迹与采样窗口</text>
+<text x="555" y="298" text-anchor="middle" font-size="21" font-weight="400" fill="white">子模型与梯度依赖</text>
+<text x="770" y="298" text-anchor="middle" font-size="21" font-weight="400" fill="white">序列与掩码</text>
+<text x="985" y="298" text-anchor="middle" font-size="21" font-weight="400" fill="white">损失与监督计数</text>
+<path d="M576 337V365" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="36" y="370" width="1080" height="232" rx="12" fill="#f1f9f7" stroke="#85bdb4" stroke-width="1.6"/>
+<text x="59" y="412" text-anchor="start" font-size="25" font-weight="700" fill="#08645e">具身并行策略</text>
+<text x="1092" y="411" text-anchor="end" font-size="21" font-weight="500" fill="#08645e">拟扩展</text>
+<rect x="60" y="433" width="248" height="146" rx="8" fill="white" stroke="#c4dfdb" stroke-width="1.6"/>
+<text x="184" y="474" text-anchor="middle" font-size="23" font-weight="700" fill="#08645e">时空数据协同</text>
+<text x="184" y="519" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">时序对齐与读取复用</text>
+<text x="184" y="552" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">跨卡负载均衡</text>
+<rect x="322" y="433" width="248" height="146" rx="8" fill="white" stroke="#c4dfdb" stroke-width="1.6"/>
+<text x="446" y="474" text-anchor="middle" font-size="23" font-weight="700" fill="#08645e">异构子模型并行</text>
+<text x="446" y="519" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">分支独立分片</text>
+<text x="446" y="552" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">跨层特征调度</text>
+<rect x="584" y="433" width="248" height="146" rx="8" fill="white" stroke="#c4dfdb" stroke-width="1.6"/>
+<text x="708" y="474" text-anchor="middle" font-size="23" font-weight="700" fill="#08645e">时空长序列并行</text>
+<text x="708" y="519" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">视频序列切分</text>
+<text x="708" y="552" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">CP 与 FSDP 协同</text>
+<rect x="846" y="433" width="248" height="146" rx="8" fill="white" stroke="#c4dfdb" stroke-width="1.6"/>
+<text x="970" y="474" text-anchor="middle" font-size="23" font-weight="700" fill="#08645e">混合注意力并行</text>
+<text x="970" y="519" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">按可见范围分块</text>
+<text x="970" y="552" text-anchor="middle" font-size="21" font-weight="400" fill="#163552">按有效计算量分配</text>
+<path d="M576 603V633" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="36" y="638" width="1080" height="134" rx="12" fill="#e8eff9" stroke="#c0d2e6" stroke-width="1.6"/>
+<text x="58" y="680" text-anchor="start" font-size="25" font-weight="700" fill="#155286">HyperParallel 通用能力</text>
+<text x="1090" y="679" text-anchor="end" font-size="21" font-weight="500" fill="#155286">已有组件</text>
+<text x="183" y="736" text-anchor="middle" font-size="22" font-weight="500" fill="#155286">数据加载与组批</text>
+<text x="445" y="736" text-anchor="middle" font-size="22" font-weight="500" fill="#155286">设备网格与参数分片</text>
+<text x="707" y="736" text-anchor="middle" font-size="22" font-weight="500" fill="#155286">上下文并行</text>
+<text x="969" y="736" text-anchor="middle" font-size="22" font-weight="500" fill="#155286">重计算与卸载</text>
+<rect x="1184" y="88" width="220" height="684" rx="12" fill="#faf6ee" stroke="#dacaac" stroke-width="1.6"/>
+<text x="1294" y="143" text-anchor="middle" font-size="24" font-weight="700" fill="#825116">RSI 自动优化</text>
+<text x="1294" y="180" text-anchor="middle" font-size="20" font-weight="400" fill="#825116">拟接入</text>
+<rect x="1200" y="235" width="188" height="66" rx="8" fill="white" stroke="#dfd2b2" stroke-width="1.6"/>
+<text x="1294" y="277" text-anchor="middle" font-size="21" font-weight="500" fill="#634820">分析性能瓶颈</text>
+<path d="M1294 303v54" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="1200" y="363" width="188" height="66" rx="8" fill="white" stroke="#dfd2b2" stroke-width="1.6"/>
+<text x="1294" y="405" text-anchor="middle" font-size="21" font-weight="500" fill="#634820">生成候选策略</text>
+<path d="M1294 431v54" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="1200" y="491" width="188" height="66" rx="8" fill="white" stroke="#dfd2b2" stroke-width="1.6"/>
+<text x="1294" y="533" text-anchor="middle" font-size="21" font-weight="500" fill="#634820">独立验证</text>
+<path d="M1294 559v54" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="1200" y="619" width="188" height="66" rx="8" fill="white" stroke="#dfd2b2" stroke-width="1.6"/>
+<text x="1294" y="661" text-anchor="middle" font-size="21" font-weight="500" fill="#634820">更新优化规则</text>
+<path d="M1199 396H1120" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M1117 690H1150V524H1196" stroke="#486381" fill="none" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="36" y="831" text-anchor="start" font-size="22" font-weight="400" fill="#486381">四类并行策略可组合使用。RSI 提交候选配置，评测端独立验证训练等价性和端到端吞吐。</text>
+</g></svg>

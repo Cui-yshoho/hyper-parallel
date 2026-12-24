@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="382" viewBox="0 0 1120 382" role="img" aria-labelledby="title desc">
+<title id="title">四卡组批前后对照</title>
+<desc id="desc">同一组样本，每行代表一次训练。左侧各卡独立选流，右侧各卡在同一步选择同一类数据，读取不同样本。</desc>
+<rect width="1120" height="382" fill="white"/>
+<g text-anchor="middle" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="6" y="7" width="542" height="366" rx="15" fill="#f7f9fc" stroke="#dce4ed"/>
+<text x="277" y="47" font-size="24" fill="#153650" font-weight="700">优化前 · 各卡独立选择数据流</text>
+<text x="137" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 0</text>
+<text x="252" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 1</text>
+<text x="367" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 2</text>
+<text x="482" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 3</text>
+<text x="46" y="130" font-size="17" fill="#344b62" font-weight="500">第1步</text>
+<rect x="82" y="100" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="137" y="130" font-size="19" fill="#06675e" font-weight="600">图像 A</text>
+<rect x="197" y="100" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="252" y="130" font-size="19" fill="#19599a" font-weight="600">256p A</text>
+<rect x="312" y="100" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="367" y="130" font-size="19" fill="#554395" font-weight="600">480p A</text>
+<rect x="427" y="100" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="482" y="130" font-size="19" fill="#914307" font-weight="600">720p A</text>
+<text x="46" y="183" font-size="17" fill="#344b62" font-weight="500">第2步</text>
+<rect x="82" y="153" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="137" y="183" font-size="19" fill="#19599a" font-weight="600">256p B</text>
+<rect x="197" y="153" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="252" y="183" font-size="19" fill="#554395" font-weight="600">480p B</text>
+<rect x="312" y="153" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="367" y="183" font-size="19" fill="#914307" font-weight="600">720p B</text>
+<rect x="427" y="153" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="482" y="183" font-size="19" fill="#06675e" font-weight="600">图像 B</text>
+<text x="46" y="236" font-size="17" fill="#344b62" font-weight="500">第3步</text>
+<rect x="82" y="206" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="137" y="236" font-size="19" fill="#554395" font-weight="600">480p C</text>
+<rect x="197" y="206" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="252" y="236" font-size="19" fill="#914307" font-weight="600">720p C</text>
+<rect x="312" y="206" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="367" y="236" font-size="19" fill="#06675e" font-weight="600">图像 C</text>
+<rect x="427" y="206" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="482" y="236" font-size="19" fill="#19599a" font-weight="600">256p C</text>
+<text x="46" y="289" font-size="17" fill="#344b62" font-weight="500">第4步</text>
+<rect x="82" y="259" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="137" y="289" font-size="19" fill="#914307" font-weight="600">720p D</text>
+<rect x="197" y="259" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="252" y="289" font-size="19" fill="#06675e" font-weight="600">图像 D</text>
+<rect x="312" y="259" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="367" y="289" font-size="19" fill="#19599a" font-weight="600">256p D</text>
+<rect x="427" y="259" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="482" y="289" font-size="19" fill="#554395" font-weight="600">480p D</text>
+<text x="277" y="350" font-size="20" fill="#93470c" font-weight="600">同一步混合图像和视频，快卡等待慢卡</text>
+<rect x="572" y="7" width="542" height="366" rx="15" fill="#f7f9fc" stroke="#dce4ed"/>
+<text x="843" y="47" font-size="24" fill="#153650" font-weight="700">优化后 · 各卡同步选择数据流</text>
+<text x="703" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 0</text>
+<text x="818" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 1</text>
+<text x="933" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 2</text>
+<text x="1048" y="89" font-size="17" fill="#344b62" font-weight="500">GPU 3</text>
+<text x="612" y="130" font-size="17" fill="#344b62" font-weight="500">第1步</text>
+<rect x="648" y="100" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="703" y="130" font-size="19" fill="#06675e" font-weight="600">图像 A</text>
+<rect x="763" y="100" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="818" y="130" font-size="19" fill="#06675e" font-weight="600">图像 B</text>
+<rect x="878" y="100" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="933" y="130" font-size="19" fill="#06675e" font-weight="600">图像 C</text>
+<rect x="993" y="100" rx="6" width="110" height="46" fill="#d9f3ee"/>
+<text x="1048" y="130" font-size="19" fill="#06675e" font-weight="600">图像 D</text>
+<text x="612" y="183" font-size="17" fill="#344b62" font-weight="500">第2步</text>
+<rect x="648" y="153" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="703" y="183" font-size="19" fill="#19599a" font-weight="600">256p A</text>
+<rect x="763" y="153" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="818" y="183" font-size="19" fill="#19599a" font-weight="600">256p B</text>
+<rect x="878" y="153" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="933" y="183" font-size="19" fill="#19599a" font-weight="600">256p C</text>
+<rect x="993" y="153" rx="6" width="110" height="46" fill="#dcedff"/>
+<text x="1048" y="183" font-size="19" fill="#19599a" font-weight="600">256p D</text>
+<text x="612" y="236" font-size="17" fill="#344b62" font-weight="500">第3步</text>
+<rect x="648" y="206" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="703" y="236" font-size="19" fill="#554395" font-weight="600">480p A</text>
+<rect x="763" y="206" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="818" y="236" font-size="19" fill="#554395" font-weight="600">480p B</text>
+<rect x="878" y="206" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="933" y="236" font-size="19" fill="#554395" font-weight="600">480p C</text>
+<rect x="993" y="206" rx="6" width="110" height="46" fill="#e9e4fc"/>
+<text x="1048" y="236" font-size="19" fill="#554395" font-weight="600">480p D</text>
+<text x="612" y="289" font-size="17" fill="#344b62" font-weight="500">第4步</text>
+<rect x="648" y="259" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="703" y="289" font-size="19" fill="#914307" font-weight="600">720p A</text>
+<rect x="763" y="259" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="818" y="289" font-size="19" fill="#914307" font-weight="600">720p B</text>
+<rect x="878" y="259" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="933" y="289" font-size="19" fill="#914307" font-weight="600">720p C</text>
+<rect x="993" y="259" rx="6" width="110" height="46" fill="#ffe5cb"/>
+<text x="1048" y="289" font-size="19" fill="#914307" font-weight="600">720p D</text>
+<text x="843" y="350" font-size="20" fill="#08695d" font-weight="600">同一步处理同类样本，减少卡间等待</text>
+</g>
+</svg>
