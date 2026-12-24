@@ -63,7 +63,7 @@ class TestAccuracy(unittest.TestCase):
             argv = ["suite", "--models", "groot", "pi05", "--output", str(root)]
             outcomes = [{"status": "mismatch", "reason": "rank 0, step 1: loss"},
                         {"status": "sampled_match"},
-                        {name: {"status": "measured"} for name in ("torch", "hyper")}]
+                        {name: {"status": "measured"} for name in ("lerobot_step", "torch")}]
             with patch.object(sys, "argv", argv), patch.object(suite, "_run", side_effect=outcomes) as launch:
                 with self.assertRaises(SystemExit):
                     suite.main()

@@ -17,7 +17,9 @@
 
 import json
 import random
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -30,6 +32,7 @@ from embodied.train import provenance
 from embodied.trainer import WorldTrainer
 
 from ..capture import capture
+from .reference import Reference
 from ..metrics import measure_rank
 
 
@@ -38,7 +41,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
     batch, window = plan["batch"], plan["measurement"]
     options = {"training.seed": plan["seed"], "training.steps": window["warmup"] + window["updates"],
                "training.micro_batch": batch["micro"], "training.accumulation": batch["accumulation"],
-               "training.save_every": 0, "training.export": False, "distributed.backend": name,
+               "training.save_every": 0, "training.export": False,
+               "distributed.backend": "torch" if name.endswith("_step") else name,
                "distributed.device": plan["hardware"]["device"]}
     cfg = load_config(plan["model"], [f"{key}={value}" for key, value in options.items()])
     cfg["output_dir"] = str(output)
@@ -51,7 +55,16 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         np.random.seed(seed)
         torch.manual_seed(seed)
         recipe = get_model(cfg["model"])(cfg, backend.device)
-        trainer = WorldTrainer(cfg, recipe, backend)
+        matched = plan["implementations"][0].endswith("_step")
+        if name.endswith("_step"):
+            trainer = Reference(cfg, recipe, backend)
+        else:
+            trainer = WorldTrainer(cfg, recipe, backend)
+        if matched and plan["model"] in ("fastwam", "openwam_alpha"):
+            for group in trainer.optimizer.param_groups:
+                group["foreach"] = False
+                if plan["model"] == "fastwam":
+                    group["betas"] = (0.9, 0.95)
         torch.manual_seed(seed + backend.rank)
         rows = []
 
@@ -64,21 +77,31 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         if diagnostic:
             record = capture(trainer, cfg["training"]["steps"], output)
         else:
-            record = measure_rank(
-                plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
-                api.reset_peak_memory_stats if api else lambda: None,
-                (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
-            )
+            # LeRobot resets the CUDA peak on every update. Preserve the full measurement window.
+            suppress_reset = name == "lerobot_step" and backend.kind == "cuda"
+            reset_peak = api.reset_peak_memory_stats if api else lambda: None
+            with patch.object(api, "reset_peak_memory_stats", lambda *a, **kw: None) if suppress_reset else nullcontext():
+                record = measure_rank(
+                    plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
+                    reset_peak,
+                    (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
+                )
             if backend.rank == 0:
                 with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
                     for row in rows:
                         print(json.dumps(row, allow_nan=False), file=stream)
         train = cfg["training"]
-        effective = dict(model=cfg["model"], backend=backend.name, devices=backend.size, seed=seed,
+        effective = dict(model=cfg["model"], backend=name if matched else backend.name, devices=backend.size, seed=seed,
                          strategy=cfg["distributed"]["strategy"] if backend.size > 1 else "single",
                          micro=train["micro_batch"], accumulation=train["accumulation"],
                          global_batch=train["micro_batch"] * train["accumulation"] * backend.size,
                          steps=trainer.step, rankwise_gradient_packing=backend.large_npu_group)
+        if matched:
+            effective["scope"] = "matched_update"
+            effective["optimizer_groups"] = [
+                {k: g.get(k) for k in ("lr", "betas", "eps", "weight_decay", "foreach")}
+                for g in trainer.optimizer.param_groups
+            ]
         (output / f"resolved-{backend.rank}.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         cfg.pop("output_dir")
         return dict(record=record, environment=dict(device=backend.device.type, torch=str(torch.__version__)),

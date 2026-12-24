@@ -1,0 +1,9 @@
+model: groot_n17
+stage: sft
+dataset: libero_spatial
+seed: 42
+hardware: {device: npu, devices: 1}
+batch: {global: 1, micro: 1, accumulation: 1}
+parallel: {strategy: single, data_parallel_size: 1}
+measurement: {mode: end_to_end_online, warmup: 10, updates: 50, repeats: 3}
+implementations: [lerobot, torch]

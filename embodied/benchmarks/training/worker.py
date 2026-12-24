@@ -27,6 +27,8 @@ def main() -> None:
     output = Path(directory)
     if name == "lerobot":
         from .adapters.lerobot import run
+    elif name in ("openwam", "fastwam"):
+        from .adapters.wan_native import run
     else:
         from .adapters.world import run
     result = run(plan, name, output, diagnostic=True) if flags == ["--diagnostic"] else run(plan, name, output)

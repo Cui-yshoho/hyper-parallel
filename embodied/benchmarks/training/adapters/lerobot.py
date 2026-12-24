@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""Single-device GR00T reference for LeRobot b07adcc5, isolated from WorldTrainer."""
+"""Single-device GR00T and π0.5 reference for LeRobot b07adcc5, isolated from WorldTrainer."""
 
 import json
 import os
@@ -27,16 +27,26 @@ import torch
 
 
 def arguments(plan: dict, output: Path) -> list[str]:
-    """Build local-only training options for NVIDIA raw GR00T N1.7 weights."""
+    """Build local-only options for raw GR00T or converted LeRobot π0.5 weights."""
     root = Path(os.environ["ASSET_ROOT"]).resolve()
     weights = root / "hf_weights/GR00T-N1.7-3B"
     dataset = root / "data/LIBERO_LeRobot_v3/libero_spatial"
-    for file in (weights / "config.json", dataset / "meta/info.json"):
+    policy = ["--policy.type=groot", f"--policy.base_model_path={weights}",
+              "--policy.embodiment_tag=libero_sim", "--policy.optimizer_fused=false",
+              "--policy.use_flash_attention=false"]
+    required = [weights / "config.json"]
+    if plan["model"] == "pi05":
+        weights = Path(os.environ["LEROBOT_PI05_PATH"]).resolve()
+        required = [weights / filename for filename in ("config.json", "model.safetensors",
+                                                       "policy_preprocessor.json", "policy_postprocessor.json")]
+        policy = [f"--policy.path={weights}", "--policy.train_expert_only=true", "--policy.dtype=float32",
+                  "--policy.compile_model=false", "--policy.gradient_checkpointing=false",
+                  '--rename_map={"observation.images.wrist_image":"observation.images.image2"}']
+    for file in (*required, dataset / "meta/info.json"):
         if not file.is_file():
             raise FileNotFoundError(file)
     window = plan["measurement"]
-    return ["lerobot-train", "--policy.type=groot", f"--policy.base_model_path={weights}",
-            "--policy.embodiment_tag=libero_sim", "--policy.optimizer_fused=false",
+    return ["lerobot-train", *policy,
             "--policy.push_to_hub=false", f"--policy.device={plan['hardware']['device']}",
             "--dataset.repo_id=nvidia/LIBERO_LeRobot_v3", f"--dataset.root={dataset}",
             "--dataset.video_backend=pyav", f"--batch_size={plan['batch']['micro']}",
@@ -59,17 +69,20 @@ def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
         nonlocal api
         accelerator = create(cfg)
         device = accelerator.device.type
+        pi = plan["model"] == "pi05"
         if (accelerator.num_processes != 1 or accelerator.gradient_accumulation_steps != 1
-                or device != plan["hardware"]["device"] or cfg.policy.type != "groot"):
-            raise ValueError("LeRobot runtime differs from single-device GR00T plan")
+                or device != plan["hardware"]["device"] or cfg.policy.type != ("pi05" if pi else "groot")):
+            raise ValueError("LeRobot runtime differs from single-device plan")
         root = Path(os.environ["ASSET_ROOT"]).resolve()
-        if (Path(cfg.policy.base_model_path).resolve() != (root / "hf_weights/GR00T-N1.7-3B").resolve()
+        weights = cfg.policy.pretrained_path if pi else cfg.policy.base_model_path
+        expected = Path(os.environ["LEROBOT_PI05_PATH"]) if pi else root / "hf_weights/GR00T-N1.7-3B"
+        if (Path(weights).resolve() != expected.resolve()
                 or Path(cfg.dataset.root).resolve() != (root / "data/LIBERO_LeRobot_v3/libero_spatial").resolve()):
             raise ValueError("Unexpected LeRobot asset paths")
         api = getattr(torch, device) if device != "cpu" else None
         result["environment"] = dict(device=device, torch=str(torch.__version__))
-        result["assets"] = dict(weights=str(cfg.policy.base_model_path), data=str(cfg.dataset.root))
-        result["effective_config"] = dict(model="groot_n17", backend="lerobot", strategy="single",
+        result["assets"] = dict(weights=str(weights), data=str(cfg.dataset.root))
+        result["effective_config"] = dict(model=plan["model"], backend="lerobot", strategy="single",
                                           devices=1, micro=cfg.batch_size, accumulation=1,
                                           global_batch=cfg.batch_size, steps=cfg.steps, seed=cfg.seed)
         (output / "native_config.json").write_text(json.dumps(cfg.to_dict(), default=str), encoding="utf-8")
@@ -90,7 +103,11 @@ def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
             yield batch
 
     def step(*args, **kwargs):
-        response = update(*args, **kwargs)
+        if api is torch.cuda:
+            with patch.object(api, "reset_peak_memory_stats", lambda *a, **kw: None):
+                response = update(*args, **kwargs)
+        else:
+            response = update(*args, **kwargs)
         accelerator = kwargs["accelerator"]
         if not accelerator.sync_gradients or accelerator.optimizer_step_was_skipped:
             raise ValueError("Incomplete LeRobot optimizer update")

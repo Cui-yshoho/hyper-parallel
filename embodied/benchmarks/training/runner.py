@@ -46,6 +46,10 @@ from .metrics import summarize_window, validate_plan
 from .report import archive, validate_execution
 
 
+REFERENCES = {"groot_n17": "lerobot_step", "pi05": "lerobot_step",
+              "openwam_alpha": "openwam_step", "fastwam": "fastwam_step"}
+
+
 def support(plan: dict, name: str) -> None:
     """Fail closed on unsupported experiments instead of substituting defaults."""
     models = {"smoke": "synthetic", "groot_n17": "libero_spatial", "pi05": "libero_spatial",
@@ -70,9 +74,16 @@ def support(plan: dict, name: str) -> None:
     expected = "single" if count == 1 else "fsdp2"
     if plan["parallel"]["strategy"] != expected:
         raise ValueError(f"Expected {expected} for {count} devices")
-    if name == "lerobot":
-        if count != 1 or plan["model"] != "groot_n17" or plan["batch"]["accumulation"] != 1:
-            raise ValueError("LeRobot requires single-device GR00T with accumulation=1")
+    if name in REFERENCES.values():
+        if (REFERENCES.get(plan["model"]) != name or count != 1 or plan["batch"]["accumulation"] != 1
+                or plan["implementations"] != [name, "torch"]):
+            raise ValueError("Expected the matching upstream step and single-device WorldTrainer")
+    elif name in ("lerobot", "openwam", "fastwam"):
+        if (count != 1 or REFERENCES.get(plan["model"]) != name + "_step"
+                or plan["batch"]["accumulation"] != 1):
+            raise ValueError("Expected the matching native trainer on one device with accumulation=1")
+        if name == "fastwam" and device != "cuda":
+            raise ValueError("Native FastWAM requires CUDA. Use the matched update on NPU.")
     elif name not in ("torch", "hyper") or (name == "hyper" and count == 1):
         raise ValueError("Expected torch, multi-device hyper or single-device lerobot")
 
@@ -96,7 +107,16 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
                   timeout: int, diagnostic: bool = False) -> str:
     """Run the selected backend once in a clean process or torchrun group."""
     command = [python]
-    if count > 1:
+    if name == "fastwam":
+        checkout = Path(os.environ["FASTWAM_ROOT"]).resolve()
+        source = checkout / "scripts/accelerate_configs/accelerate_zero1_ds.yaml"
+        config = yaml.safe_load(source.read_text(encoding="utf-8"))
+        ds = config["deepspeed_config"]
+        ds["deepspeed_config_file"] = str(checkout / ds["deepspeed_config_file"])
+        local = directory / "accelerate.yaml"
+        local.write_text(yaml.safe_dump(config), encoding="utf-8")
+        command.extend(["-m", "accelerate.commands.launch", "--config_file", str(local), "--num_processes", "1"])
+    elif count > 1 or name == "openwam":
         command.extend(["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={count}"])
     command.extend(["-m", "benchmarks.training.worker", str(root / "plan.json"), name, str(directory)])
     if diagnostic:
@@ -136,7 +156,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("plan", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--lerobot-python", default=sys.executable)
+    parser.add_argument("--reference-python", "--lerobot-python", default=sys.executable)
     parser.add_argument("--timeout", type=int, default=3600, help="Seconds per repeat")
     args = parser.parse_args()
     source = args.plan.read_text(encoding="utf-8")
@@ -154,7 +174,7 @@ def main() -> None:
         except ValueError as exc:
             results[name] = dict(status="unsupported", reason=str(exc))
             continue
-        python = args.lerobot_python if name == "lerobot" else sys.executable
+        python = args.reference_python if name in ("lerobot", "fastwam", "openwam") else sys.executable
         try:
             results[name] = _run(plan, source, name, root, python, args.timeout)
         except subprocess.TimeoutExpired as exc:

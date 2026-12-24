@@ -27,7 +27,7 @@ import yaml
 
 from .metrics import validate_plan
 from .report import validate_execution
-from .runner import launch_worker, support
+from .runner import REFERENCES, launch_worker, support
 
 
 def _diff(left, right, path, stats, atol=0.0, rtol=0.0):
@@ -89,7 +89,7 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
             if data["record"]["rank"] != rank:
                 raise ValueError("Unexpected rank")
             recipe = data["assets"]["recipe"]
-            if recipe["distributed"].pop("backend") != name:
+            if recipe["distributed"].pop("backend") != ("torch" if name.endswith("_step") else name):
                 raise ValueError("Wrong recipe backend")
             metadata.append([data["record"], recipe, data["assets"]["provenance"]["descriptor_sha256"],
                              data["environment"]])
@@ -130,7 +130,7 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
 
 
 def main() -> None:
-    """Compare Torch with Hyper, or repeat the CPU smoke path to check reproducibility."""
+    """Compare an upstream update with WorldTrainer or run a backend diagnostic."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
     parser.add_argument("--output", type=Path, required=True)
@@ -148,8 +148,8 @@ def main() -> None:
     names = plan["implementations"]
     if names == ["torch"] and plan["model"] == "smoke":
         names = ["torch", "torch"]
-    elif names != ["torch", "hyper"]:
-        parser.error("Expected [torch, hyper] on the same layout or the smoke plan")
+    elif names not in (["torch", "hyper"], [REFERENCES.get(plan["model"]), "torch"]):
+        parser.error("Expected upstream step vs WorldTrainer, Torch vs Hyper, or smoke")
     for name in names:
         support(plan, name)
     plan["measurement"].update(warmup=0, repeats=1, updates=args.steps)

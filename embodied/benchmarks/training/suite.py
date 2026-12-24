@@ -42,12 +42,16 @@ def _rows(plan, check, performance):
     for name in plan["implementations"]:
         entry = performance.get(name, {})
         stats = entry.get("statistics", {})
-        row = dict(model=plan["model"], backend=name, devices=plan["hardware"]["devices"],
+        matched = plan["implementations"][0].endswith("_step")
+        native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
+        label = "WorldTrainer" if (matched or native) and name == "torch" else name
+        scope = "matched_update" if matched else "native_loop" if native else "backend"
+        row = dict(model=plan["model"], implementation=label, scope=scope, devices=plan["hardware"]["devices"],
                    global_batch=plan["batch"]["global"], accuracy=check["status"],
                    performance=entry.get("status", performance.get("status", "not_run")),
                    reason=check.get("reason") or entry.get("reason") or performance.get("reason", ""))
         for metric in ("loss", "grad_norm"):
-            source = metric if name == "torch" else f"candidate_{metric}"
+            source = metric if name == plan["implementations"][0] else f"candidate_{metric}"
             row[f"last_{metric}"] = next(
                 (v[source] for v in reversed(check.get("observations", [])) if v["rank"] == 0), "")
         for key in ("metrics", "grad", "delta", "moments"):
@@ -65,38 +69,55 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--models", nargs="+", choices=(*MODELS, "smoke"), default=MODELS)
+    parser.add_argument("--track", choices=("reference", "native", "backends"), default="reference")
     parser.add_argument("--phase", choices=("accuracy", "performance", "both"), default="both")
+    parser.add_argument("--device", choices=("cuda", "npu"))
+    parser.add_argument("--reference-python", default=sys.executable, help="Native trainer interpreter")
+    parser.add_argument("--atol", type=float, default=0.0)
+    parser.add_argument("--rtol", type=float, default=0.0)
     parser.add_argument("--steps", type=int, default=2, help="Untimed diagnostic updates")
     parser.add_argument("--timeout", type=int, default=3600, help="Seconds per worker launch")
     args = parser.parse_args()
     if len(set(args.models)) != len(args.models) or min(args.steps, args.timeout) <= 0:
         parser.error("Models must be unique and timeouts and steps positive")
+    if args.track == "native":
+        if args.phase == "accuracy" or "smoke" in args.models:
+            parser.error("Native trainers support performance only on real models")
+        args.phase = "performance"
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     failed = False
     with (root / "results.csv").open("x", encoding="utf-8-sig", newline="") as stream:
         writer = None
         for model in args.models:
-            plan = CONFIGS / f"{model}.yaml"
+            configs = CONFIGS / args.track if args.track != "backends" and model != "smoke" else CONFIGS
+            plan = configs / f"{model}.yaml"
             folder = root / model
             folder.mkdir()
+            if args.device and model != "smoke":
+                config = yaml.safe_load(plan.read_text(encoding="utf-8"))
+                config["hardware"]["device"] = args.device
+                plan = folder / "plan.yaml"
+                plan.write_text(yaml.safe_dump(config), encoding="utf-8")
             timeout = ["--timeout", str(args.timeout)]
             check = {"status": "not_run"}
             performance = {}
             if args.phase != "performance":
-                check = _run("accuracy", plan, folder / "accuracy", [*timeout, "--steps", str(args.steps)],
+                check = _run("accuracy", plan, folder / "accuracy", [*timeout, "--steps", str(args.steps),
+                             "--rtol", str(args.rtol), "--atol", str(args.atol)],
                              "accuracy.json")
             if check["status"] not in ("not_run", "sampled_match"):
                 failed = True
             elif args.phase != "accuracy":
-                performance = _run("runner", plan, folder / "performance", timeout, "comparison.json")
+                performance = _run("runner", plan, folder / "performance",
+                                   [*timeout, "--reference-python", args.reference_python], "comparison.json")
             for row in _rows(yaml.safe_load(plan.read_text(encoding="utf-8")), check, performance):
                 if writer is None:
                     writer = csv.DictWriter(stream, fieldnames=list(row))
                     writer.writeheader()
                 writer.writerow(row)
                 stream.flush()
-                print(row["model"], row["backend"], row["accuracy"], row["performance"], flush=True)
+                print(row["model"], row["implementation"], row["accuracy"], row["performance"], flush=True)
                 if args.phase != "accuracy" and row["performance"] != "measured":
                     failed = True
     if failed:

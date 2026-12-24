@@ -16,6 +16,7 @@
 """Diagnostic-only observation of WorldTrainer inputs and local optimizer shards."""
 
 import hashlib
+from contextlib import ExitStack
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -80,7 +81,24 @@ def _update(trainer):
         rng.append(dict(cpu=fingerprint(torch.get_rng_state()),
                         device=fingerprint(api.get_rng_state()) if api else None))
 
-    with trainer.model.register_forward_pre_hook(record_rng), patch.object(trainer.recipe, "batch", observe):
+    # LeRobot clears gradients inside update_policy, so sample both sides before optimizer.step.
+    gradients = {}
+
+    def before_step(_optimizer, _args, _kwargs):
+        views = {id(param): view for param, view in trainer.shards}
+        for key, param in params.items():
+            view = views.get(id(param), param)
+            if view.grad is not None:
+                gradients[key] = _sample(view.grad).tolist()
+
+    with ExitStack() as stack:
+        target = getattr(trainer, "forward_target", trainer.model)
+        if target is None:
+            stack.enter_context(patch.object(trainer, "observe_rng", record_rng))
+        else:
+            stack.enter_context(target.register_forward_pre_hook(record_rng))
+        stack.enter_context(trainer.optimizer.register_step_pre_hook(before_step))
+        stack.enter_context(patch.object(trainer.recipe, "batch", observe))
         row = trainer.update()
     views = {id(param): view for param, view in trainer.shards}
     probes = {}
@@ -96,7 +114,7 @@ def _update(trainer):
         view = views.get(id(param), param)
         state = trainer.optimizer.state.get(view, {})
         probes[key] = dict(shape=list(local(param).shape), dtype=str(param.dtype), initial=prior.tolist(),
-                           grad=None if view.grad is None else _sample(view.grad).tolist(),
+                           grad=gradients.get(key),
                            delta=(after - prior).tolist(),
                            moments={k: _sample(state[k]).tolist() for k in ("exp_avg", "exp_avg_sq") if k in state})
     metrics = {key: value for key, value in row.items()
