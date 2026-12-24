@@ -6,6 +6,8 @@
 
 进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](STATUS.md)。现有验证限于 Hyper 分支。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
 
+**模型接入约定**　每个模型随代码提供 [AGENTS.md 和单步样例](EMBODIED_RSI.md#agent-ready)。开发者、Agent 与 CI 共用同一入口和输出格式。
+
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
 <tbody>
@@ -13,7 +15,7 @@
 <td rowspan="3"><strong>具身训练框架</strong></td>
 <td><strong>Trainer</strong></td>
 <td>构建 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 与<a href="EMBODIED_RSI.md#backends">双后端</a></td>
-<td><strong>待开发</strong>　参考 Hyper 的 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324">训练循环</a>和<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，验证单卡及两种 FSDP2 的梯度累积、参数更新和同后端<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">断点恢复</a>。</td>
+<td><strong>待开发</strong>　参考 Hyper 的 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324">训练循环</a>和<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，验证单卡及两种 FSDP2 的梯度累积、参数更新和同后端<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">断点恢复</a>，输出<a href="EMBODIED_RSI.md#training-feedback">配置、逐步指标和运行摘要</a>。</td>
 </tr>
 <tr>
 <td><strong>DataPipeline</strong></td>
@@ -29,7 +31,7 @@
 <td rowspan="6"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
-<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">现有配方</a>已验证单步更新和双卡续训。按<a href="EMBODIED_RSI.md#groot-integration">数据集元信息构建策略</a>，核对有效动作数，完成微调和多任务闭环。</td>
+<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">现有配方</a>已验证单步更新和双卡续训。按<a href="EMBODIED_RSI.md#groot-integration">数据集元信息构建策略</a>，单步核对动作掩码和参数更新，完成微调和多任务闭环。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
@@ -43,7 +45,7 @@
 <tr>
 <td rowspan="3"><strong>WAM</strong></td>
 <td><a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM-α</a> · 双相机视频与动作联合训练</td>
-<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">现有配方</a>已完成 CPU 缩小模型对照。按<a href="EMBODIED_RSI.md#openwam-integration">原生加载顺序</a>恢复完整权重，复测多卡联合更新和两项损失。</td>
+<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">现有配方</a>已完成 CPU 缩小模型对照。按<a href="EMBODIED_RSI.md#openwam-integration">原生加载顺序</a>恢复完整权重，单步检查冻结参数与两项损失，再复测多卡更新。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
@@ -62,7 +64,7 @@
 <tr>
 <td rowspan="2"><strong>试验与交付</strong></td>
 <td>在 GR00T 配方副本上自动试跑与回退</td>
-<td><strong>待开发</strong>　已有<a href="../../../scripts/smoke_groot_n17.py">单步检查脚本</a>。待实现按题面权限修改副本、运行公开检查，失败时回退并计入卡时，预算用尽即停止。</td>
+<td><strong>待开发</strong>　已有<a href="../../../scripts/smoke_groot_n17.py">单步检查脚本</a>。在授权副本复跑同一窗口，对比摘要与指标。失败时回退并计入卡时，预算用尽即停止。</td>
 </tr>
 <tr>
 <td>打包候选工程并在干净环境复跑</td>
@@ -96,11 +98,11 @@
 <td rowspan="2"><strong>公共工程</strong></td>
 <td rowspan="2"><strong>建仓与发布</strong></td>
 <td>发布独立训练包并建立 CI 回归</td>
-<td><strong>待建设</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper。按后端独立安装，回归首批配方的训练、续训和重载。Torch 测试环境不装 Hyper。</td>
+<td><strong>待建设</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper。按后端独立安装，运行单步样例并检查三份输出，回归续训与重载。Torch 测试环境不装 Hyper。</td>
 </tr>
 <tr>
-<td>发布两套入门示例与模型贡献指南</td>
-<td><strong>待建设</strong>　整理 GR00T 和 OpenWAM-α 的数据准备、权重获取、训练与评测步骤，列出支持的硬件及依赖版本。</td>
+<td>发布模型 AGENTS.md、单步样例与贡献指南</td>
+<td><strong>待建设</strong>　先为 GR00T 和 OpenWAM-α 提供资产准备、运行命令与预期结果，注明硬件、依赖版本和评测步骤。</td>
 </tr>
 </tbody>
 </table>
