@@ -29,10 +29,11 @@ from embodied.models.registry import get_model
 from embodied.train import provenance
 from embodied.trainer import WorldTrainer
 
+from ..capture import capture
 from ..metrics import measure_rank
 
 
-def run(plan: dict, name: str, output: Path) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dict:
     """Train a fresh model and return this rank's evidence after synchronization."""
     batch, window = plan["batch"], plan["measurement"]
     options = {"training.seed": plan["seed"], "training.steps": window["warmup"] + window["updates"],
@@ -60,15 +61,18 @@ def run(plan: dict, name: str, output: Path) -> dict:
             return len(row["window_ids"])
 
         api = backend.api
-        record = measure_rank(
-            plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
-            api.reset_peak_memory_stats if api else lambda: None,
-            (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
-        )
-        if backend.rank == 0:
-            with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
-                for row in rows:
-                    print(json.dumps(row, allow_nan=False), file=stream)
+        if diagnostic:
+            record = capture(trainer, cfg["training"]["steps"], output)
+        else:
+            record = measure_rank(
+                plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
+                api.reset_peak_memory_stats if api else lambda: None,
+                (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
+            )
+            if backend.rank == 0:
+                with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
+                    for row in rows:
+                        print(json.dumps(row, allow_nan=False), file=stream)
         train = cfg["training"]
         effective = dict(model=cfg["model"], backend=backend.name, devices=backend.size, seed=seed,
                          strategy=cfg["distributed"]["strategy"] if backend.size > 1 else "single",

@@ -1,4 +1,4 @@
-# Planning template only. Record actual assets and environment with each run.
+# WorldTrainer SFT comparison on two NPUs. See README.md for upstream differences.
 model: groot_n17
 stage: sft
 dataset: libero_spatial

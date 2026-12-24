@@ -22,14 +22,14 @@ from pathlib import Path
 
 def main() -> None:
     """Import only the selected implementation in its own Python environment."""
-    plan_path, name, directory = sys.argv[1:]
+    plan_path, name, directory, *flags = sys.argv[1:]
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     output = Path(directory)
     if name == "lerobot":
         from .adapters.lerobot import run
     else:
         from .adapters.world import run
-    result = run(plan, name, output)
+    result = run(plan, name, output, diagnostic=True) if flags == ["--diagnostic"] else run(plan, name, output)
     rank = result["record"]["rank"]
     with (output / f"rank-{rank}.json").open("x", encoding="utf-8") as stream:
         json.dump(result, stream, allow_nan=False)

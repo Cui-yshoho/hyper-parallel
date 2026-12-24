@@ -92,6 +92,21 @@ def _launch(command, directory, timeout):
                 proc.wait()
 
 
+def launch_worker(python: str, name: str, root: Path, directory: Path, count: int,
+                  timeout: int, diagnostic: bool = False) -> str:
+    """Run the selected backend once in a clean process or torchrun group."""
+    command = [python]
+    if count > 1:
+        command.extend(["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={count}"])
+    command.extend(["-m", "benchmarks.training.worker", str(root / "plan.json"), name, str(directory)])
+    if diagnostic:
+        command.append("--diagnostic")
+    line = shlex.join(command)
+    (directory / "command.txt").write_text(line, encoding="utf-8")
+    _launch(command, directory, timeout)
+    return line
+
+
 def _run(plan, source, name, root, python, timeout):
     commands, repeats = [], []
     evidence = None
@@ -99,13 +114,7 @@ def _run(plan, source, name, root, python, timeout):
     for index in range(plan["measurement"]["repeats"]):
         directory = root / name / str(index)
         directory.mkdir(parents=True)
-        command = [python]
-        if count > 1:
-            command.extend(["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={count}"])
-        command.extend(["-m", "benchmarks.training.worker", str(root / "plan.json"), name, str(directory)])
-        commands.append(shlex.join(command))
-        (directory / "command.txt").write_text(commands[-1], encoding="utf-8")
-        _launch(command, directory, timeout)
+        commands.append(launch_worker(python, name, root, directory, count, timeout))
         records = []
         for rank in range(count):
             data = json.loads((directory / f"rank-{rank}.json").read_text(encoding="utf-8"))

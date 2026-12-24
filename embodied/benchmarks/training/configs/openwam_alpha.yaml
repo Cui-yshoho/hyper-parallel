@@ -1,0 +1,10 @@
+# WorldTrainer SFT comparison on two NPUs. See README.md for upstream differences.
+model: openwam_alpha
+stage: sft
+dataset: openwam_libero
+seed: 42
+hardware: {device: npu, devices: 2}
+batch: {global: 2, micro: 1, accumulation: 1}
+parallel: {strategy: fsdp2, data_parallel_size: 2}
+measurement: {mode: end_to_end_online, warmup: 10, updates: 50, repeats: 3}
+implementations: [torch, hyper]
