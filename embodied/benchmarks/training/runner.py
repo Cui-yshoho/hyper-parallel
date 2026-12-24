@@ -91,7 +91,7 @@ def support(plan: dict, name: str) -> None:
 def _launch(command, directory, timeout):
     with (directory / "run.log").open("x", encoding="utf-8") as log:
         env = os.environ.copy()
-        if directory.parent.name == "lerobot":
+        if "lerobot" in command:
             env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         try:

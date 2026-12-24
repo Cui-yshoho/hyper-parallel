@@ -99,7 +99,7 @@ class _Loader:
             yield batch
 
 
-def observe(bootstrap, accelerator_cls, plan: dict) -> tuple[dict, list]:
+def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, list]:
     """Wrap prepared loader and optimizer without replacing the official training loop."""
     window = plan["measurement"]
     run = SimpleNamespace(steps=0, warmup=window["warmup"], start=None, pending=False,
@@ -122,6 +122,8 @@ def observe(bootstrap, accelerator_cls, plan: dict) -> tuple[dict, list]:
             result = original(*pos, **kw)
             if not run.pending or not acc.sync_gradients or acc.optimizer_step_was_skipped:
                 raise ValueError("Incomplete native update")
+            if trace:
+                trace.finish()
             run.pending = False
             run.steps += 1
             if run.steps == run.warmup + window["updates"]:
@@ -147,7 +149,7 @@ def observe(bootstrap, accelerator_cls, plan: dict) -> tuple[dict, list]:
     return run.record, [float(value) for value in run.losses]
 
 
-def run(plan: dict, name: str, output: Path) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
     """Run this adapter inside a disposable one-rank upstream launcher."""
     from accelerate import Accelerator
 
@@ -158,8 +160,19 @@ def run(plan: dict, name: str, output: Path) -> dict:
     os.environ.update(WANDB_MODE="disabled", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     (output / "native_argv.json").write_text(json.dumps(argv), encoding="utf-8")
+
+    def bootstrap():
+        runpy.run_path(argv[0], run_name="__main__")
+
     with patch.object(sys, "argv", argv):
-        record, losses = observe(lambda: runpy.run_path(argv[0], run_name="__main__"), Accelerator, plan)
+        if diagnostic:
+            from ..native_trace import upstream
+
+            with upstream(plan, output, Accelerator) as trace:
+                _, losses = observe(bootstrap, Accelerator, plan, trace)
+                record = trace.record()
+        else:
+            record, losses = observe(bootstrap, Accelerator, plan)
     with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
         for index, value in enumerate(losses, 1):
             print(json.dumps(dict(step=index, loss=value), allow_nan=False), file=stream)

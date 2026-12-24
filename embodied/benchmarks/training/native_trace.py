@@ -1,0 +1,263 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Observe independent, single-rank training loops without transferring batches between them."""
+
+import json
+import random
+from contextlib import ExitStack, contextmanager
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from .capture import _sample, fingerprint
+
+
+def _seed(seed):
+    random.seed(seed)
+    np.random.seed(seed % 2**32)
+    torch.manual_seed(seed)
+
+
+def _locations(optimizer, zero):
+    """Map each logical parameter to its actual Adam tensor, including single-rank ZeRO-1/2."""
+    if zero is None:
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                yield param, param, 0, group
+        return
+    # DeepSpeed calls the underlying optimizer once per group, temporarily hiding the others.
+    indices = {id(p): i for i, p in enumerate(zero.single_partition_of_fp32_groups)}
+    for group in optimizer.param_groups:
+        master, = group["params"]
+        index = indices[id(master)]
+        flat = zero.bit16_groups_flat[index]
+        for param in zero.bit16_groups[index]:
+            offset = (param.data_ptr() - flat.data_ptr()) // flat.element_size()
+            if offset < 0 or offset + param.numel() > min(flat.numel(), master.numel()):
+                raise ValueError("Cannot map a partitioned ZeRO parameter on one device")
+            yield param, master, offset, group
+
+
+class Trace:
+    """Capture actual source windows, model inputs and parameter updates in a fresh worker."""
+
+    def __init__(self, plan, output, stack):
+        self.plan, self.stack = plan, stack
+        self.model = plan["model"]
+        self.stream = stack.enter_context((output / "trace-0.jsonl").open("x", encoding="utf-8"))
+        self.steps = 0
+        self.sources = []
+        self.inputs = {}
+        self.zero = None
+        self.optimizer = None
+        self.probes = None
+        self.losses = {}
+
+    def loader(self, loader):
+        """Set only sampling order. Keep upstream readers, transforms and collate functions."""
+        if loader.num_workers or loader.batch_size != 1:
+            raise ValueError("Native diagnostics require batch size 1 and num_workers=0")
+        loader.batch_sampler.sampler = torch.utils.data.SequentialSampler(loader.dataset)
+        dataset = loader.dataset
+        if self.model == "fastwam":
+            dataset = dataset.lerobot_dataset.multi_dataset
+        if self.model == "openwam_alpha":
+            original = dataset._getitem_impl
+
+            def read(index):
+                result = original(index)
+                episode = int(np.searchsorted(dataset._cum_n_starts, index, side="right") - 1)
+                frame = (index - int(dataset._cum_n_starts[episode])) * dataset._window_stride
+                self.sources.append(dict(episode=int(dataset._eps_df.iloc[episode]["episode_index"]),
+                                         frame=int(frame)))
+                return result
+
+            self.stack.enter_context(patch.object(dataset, "_getitem_impl", read))
+        elif self.model == "fastwam":
+            original = type(dataset).__getitem__
+
+            def read(instance, index):
+                result = original(instance, index)
+                if instance is dataset:
+                    self.source(result)
+                return result
+
+            self.stack.enter_context(patch.object(type(dataset), "__getitem__", read))
+
+    def source(self, batch):
+        self.sources.append(dict(episode=int(batch["episode_index"]), frame=int(batch["frame_index"])))
+
+    def attach(self, model, optimizer, zero=None):
+        """Both processes observe equivalent boundaries on their own model instances."""
+        if self.optimizer is not None:
+            raise ValueError("Multiple training optimizers")
+        self.optimizer, self.zero = optimizer, zero
+        if self.model == "fastwam":
+            modules = torch.nn.ModuleDict({"mot": model.mot, "proprio_encoder": model.proprio_encoder})
+            build = model.build_inputs
+
+            def build_inputs(sample, *args, **kwargs):
+                self.inputs["sample"] = fingerprint({k: sample[k] for k in (
+                    "video", "proprio", "action", "action_is_pad", "image_is_pad")})
+                result = build(sample, *args, **kwargs)
+                self.inputs["encoded"] = fingerprint(result)
+                self.seed_forward()
+                return result
+
+            self.stack.enter_context(patch.object(model, "build_inputs", build_inputs))
+            method = "training_loss"
+        elif self.model == "openwam_alpha":
+            modules, method = model, "compute_loss"
+            prepare = model.prepare_inputs
+
+            def prepare_inputs(batch, *args, **kwargs):
+                item, = batch
+                # Observe either PIL or uint8 collation without touching the batch sent upstream.
+                sample = {k: item[k] for k in ("action", "action_mask", "proprio", "proprio_mask",
+                                                "video_mask", "prompt", "video")}
+                if isinstance(sample["video"], list):
+                    sample["video"] = np.stack([np.asarray(frame) for frame in sample["video"]])
+                self.inputs["sample"] = fingerprint(sample)
+                return prepare(batch, *args, **kwargs)
+
+            self.stack.enter_context(patch.object(model, "prepare_inputs", prepare_inputs))
+        else:
+            modules, method = model, "forward"
+        self.params = {id(p): n for n, p in modules.named_parameters() if p.requires_grad}
+        original = getattr(model, method)
+
+        def forward(*args, **kwargs):
+            if self.losses:
+                raise ValueError("Multiple forwards per diagnostic update")
+            if self.model != "fastwam":
+                self.inputs["model"] = fingerprint(kwargs if method == "compute_loss" else args[0])
+                self.seed_forward()
+            result = original(*args, **kwargs)
+            if isinstance(result, dict):
+                loss, parts = result["loss"], result
+            else:
+                loss, parts = result
+            self.losses = {"loss": float(loss.detach())}
+            for key in ("loss_video", "loss_action"):
+                if parts and key in parts:
+                    self.losses[key] = float(parts[key])
+            return result
+
+        self.stack.enter_context(patch.object(model, method, forward))
+        self.stack.enter_context(optimizer.register_step_pre_hook(self.before_step))
+        self.stack.enter_context(optimizer.register_step_post_hook(self.after_step))
+
+    def seed_forward(self):
+        seed = self.plan["seed"] + self.steps
+        _seed(seed)
+        kind = self.plan["hardware"]["device"]
+        self.rng = {"cpu": fingerprint(torch.get_rng_state())}
+        if kind != "cpu":
+            self.rng[kind] = fingerprint(getattr(torch, kind).get_rng_state())
+
+    def before_step(self, optimizer, _args, _kwargs):
+        if (self.probes is not None and self.zero is None) or not self.inputs or not self.losses:
+            raise ValueError("Expected one observed forward before each optimizer update")
+        if self.probes is None:
+            self.probes, self.positions, self.norms = {}, {}, []
+        self.scheduled = [(group, group["lr"]) for group in optimizer.param_groups]
+        for group in optimizer.param_groups:
+            # Diagnose fixed-LR updates, independently of short-run scheduler warmup.
+            if "initial_lr" in group:
+                group["lr"] = group["initial_lr"]
+        for param, master, offset, group in _locations(optimizer, self.zero):
+            if master.grad is None:
+                continue
+            key = self.params[id(param)]
+            grad = master.grad.detach().view(-1).narrow(0, offset, param.numel())
+            if key in self.probes:
+                raise ValueError("Repeated optimizer parameter")
+            self.norms.append(torch.linalg.vector_norm(grad.float()).square())
+            self.positions[key] = (param, master, offset)
+            self.probes[key] = dict(initial=_sample(param), grad=_sample(grad).tolist(),
+                                    dtype=str(param.dtype), shape=list(param.shape), lr=float(group["lr"]))
+
+    def after_step(self, _optimizer, _args, _kwargs):
+        for group, scheduled_lr in self.scheduled:
+            group["lr"] = scheduled_lr
+
+    def finish(self):
+        """Read moments after the update, including after ZeRO has copied master weights back."""
+        if not self.probes or not self.sources:
+            raise ValueError("Missing optimizer update or ambiguous source window")
+        if self.zero is not None and len(self.probes) != len(self.params):
+            raise ValueError("Incomplete ZeRO optimizer groups")
+        self.norm = float(torch.stack(self.norms).sum().sqrt())
+        for key, (param, master, offset) in self.positions.items():
+            probe = self.probes[key]
+            state = self.optimizer.state[master]
+            probe["moments"] = {
+                k: _sample(state[k].view(-1).narrow(0, offset, param.numel())).tolist()
+                for k in ("exp_avg", "exp_avg_sq")
+            }
+            probe["delta"] = (_sample(param) - probe["initial"]).tolist()
+            probe["initial"] = probe["initial"].tolist()
+        self.steps += 1
+        row = dict(metrics=dict(step=self.steps, grad_norm=self.norm, **self.losses),
+                   sources=[self.sources.pop(0)], inputs=self.inputs, rng=self.rng, probes=self.probes)
+        print(json.dumps(row, allow_nan=False), file=self.stream, flush=True)
+        self.inputs, self.losses, self.probes = {}, {}, None
+
+    def record(self):
+        if self.steps != self.plan["measurement"]["updates"] or self.probes is not None:
+            raise ValueError("Incomplete native diagnostic")
+        return dict(rank=0, steps=self.steps, scope="independent_pipeline")
+
+
+@contextmanager
+def upstream(plan, output, accelerator):
+    """Observe the real training optimizer, underneath the Accelerate wrapper."""
+    with ExitStack() as stack:
+        trace = Trace(plan, output, stack)
+        prepare = accelerator.prepare
+
+        def instrument(acc, *args, **kwargs):
+            if len(args) < 3 or not isinstance(args[1], torch.optim.Optimizer):
+                return prepare(acc, *args, **kwargs)
+            trace.loader(args[2])
+            result = prepare(acc, *args, **kwargs)
+            engine = getattr(result[0], "optimizer", None)
+            zero = engine if hasattr(engine, "bit16_groups") else None
+            trace.attach(acc.unwrap_model(result[0]), zero.optimizer if zero is not None else args[1], zero)
+            return result
+
+        stack.enter_context(patch.object(accelerator, "prepare", instrument))
+        yield trace
+
+
+def world_trace(trainer, plan, output):
+    """Run the real WorldTrainer reader and update with no access to reference samples."""
+    with ExitStack() as stack:
+        trace = Trace(plan, output, stack)
+        model = trainer.model
+        if plan["model"] == "fastwam":
+            model = trainer.recipe.policy
+        elif plan["model"] == "pi05":
+            model = model.policy
+        elif plan["model"] == "openwam_alpha":
+            model = model.architecture
+        trace.attach(model, trainer.optimizer)
+        for _ in range(plan["measurement"]["updates"]):
+            row = trainer.update()
+            trace.sources = row["source_windows"]
+            trace.finish()
+        return trace.record()

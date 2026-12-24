@@ -129,11 +129,69 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
     return results
 
 
+def compare_native(plan, root, names, report, atol, rtol):
+    """Compare independently observed updates, retaining both losses even on an input mismatch."""
+    steps = plan["measurement"]["updates"]
+    folders = [root / part for part in ("reference", "candidate")]
+    for folder, name in zip(folders, names):
+        data = json.loads((folder / "rank-0.json").read_text(encoding="utf-8"))
+        validate_execution(plan, name, data)
+        if data["record"] != dict(rank=0, steps=steps, scope="independent_pipeline"):
+            raise ValueError("Missing independent training evidence")
+    report.update(scope="independent_pipeline", observations=[], differences=[])
+    with (folders[0] / "trace-0.jsonl").open() as first, (folders[1] / "trace-0.jsonl").open() as second:
+        for step in range(1, steps + 1):
+            left, right = (json.loads(stream.readline()) for stream in (first, second))
+            for entry in (left, right):
+                metrics = entry["metrics"]
+                if (metrics["step"] != step or len(entry["sources"]) != 1 or not entry["inputs"]
+                        or not entry["probes"] or not entry["rng"]
+                        or not all(math.isfinite(metrics[k]) for k in ("loss", "grad_norm"))):
+                    raise ValueError(f"Incomplete native trace at step {step}")
+                if set(entry["sources"][0]) != {"episode", "frame"}:
+                    raise ValueError("Missing episode/frame identity")
+                for probe in entry["probes"].values():
+                    if (not probe["grad"] or not probe["initial"] or not probe["delta"]
+                            or not all(probe["moments"][k] for k in ("exp_avg", "exp_avg_sq"))):
+                        raise ValueError("Missing gradient, parameter or optimizer samples")
+            stats = {}
+            row = dict(step=step, rank=0, errors=stats, sources=left["sources"], candidate_sources=right["sources"],
+                       loss=left["metrics"]["loss"], candidate_loss=right["metrics"]["loss"],
+                       grad_norm=left["metrics"]["grad_norm"], candidate_grad_norm=right["metrics"]["grad_norm"])
+            report["observations"].append(row)
+
+            def check(key, a, b, exact=False):
+                result = {"max_abs": 0.0}
+                try:
+                    _diff(a, b, key, result, 0 if exact else atol, 0 if exact else rtol)
+                except ValueError as exc:
+                    report["differences"].append(dict(step=step, field=key, reason=str(exc)))
+                    # The first discrepancy is not the maximum over the whole tensor.
+                    result["max_abs"] = None
+                stats[key] = result
+
+            for key in ("sources", "inputs", "rng", "metrics"):
+                check(key, left[key], right[key], exact=key != "metrics")
+            for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments"):
+                check(key, *({name: item[key] for name, item in entry["probes"].items()}
+                             for entry in (left, right)),
+                      exact=key in ("shape", "dtype", "lr") or (key == "initial" and step == 1))
+            for entry in (left, right):
+                if not any(any(p["delta"]) for p in entry["probes"].values()):
+                    report["differences"].append(dict(step=step, field="delta", reason="No sampled update"))
+        if first.read().strip() or second.read().strip():
+            raise ValueError("Unexpected extra updates")
+    if report["differences"]:
+        error = report["differences"][0]
+        raise ValueError(f"step {error['step']}: {error['reason']}")
+
+
 def main() -> None:
     """Compare an upstream update with WorldTrainer or run a backend diagnostic."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reference-python", default=sys.executable)
     parser.add_argument("--steps", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--atol", type=float, default=0.0)
@@ -146,7 +204,11 @@ def main() -> None:
     plan = yaml.safe_load(args.plan.read_text(encoding="utf-8"))
     validate_plan(plan)
     names = plan["implementations"]
-    if names == ["torch"] and plan["model"] == "smoke":
+    native = names == [REFERENCES.get(plan["model"], "").removesuffix("_step"), "torch"]
+    if native:
+        if plan["batch"]["micro"] != 1:
+            parser.error("Independent diagnostic requires one sample per step")
+    elif names == ["torch"] and plan["model"] == "smoke":
         names = ["torch", "torch"]
     elif names not in (["torch", "hyper"], [REFERENCES.get(plan["model"]), "torch"]):
         parser.error("Expected upstream step vs WorldTrainer, Torch vs Hyper, or smoke")
@@ -162,9 +224,13 @@ def main() -> None:
         for directory, name in zip(("reference", "candidate"), names):
             folder = root / directory
             folder.mkdir()
-            launch_worker(sys.executable, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
+            python = args.reference_python if native and directory == "reference" else sys.executable
+            launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
         report["status"] = "mismatch"
-        report["observations"] = compare(plan, root, names, args.atol, args.rtol)
+        if native:
+            compare_native(plan, root, names, report, args.atol, args.rtol)
+        else:
+            report["observations"] = compare(plan, root, names, args.atol, args.rtol)
         report["status"] = "sampled_match"
     except (ValueError, RuntimeError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as exc:
         report["reason"] = str(exc)

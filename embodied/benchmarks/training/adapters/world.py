@@ -32,8 +32,8 @@ from embodied.train import provenance
 from embodied.trainer import WorldTrainer
 
 from ..capture import capture
-from .reference import Reference
 from ..metrics import measure_rank
+from .reference import Reference
 
 
 def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dict:
@@ -60,7 +60,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
             trainer = Reference(cfg, recipe, backend)
         else:
             trainer = WorldTrainer(cfg, recipe, backend)
-        if matched and plan["model"] in ("fastwam", "openwam_alpha"):
+        native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
+        if (matched or native) and plan["model"] in ("fastwam", "openwam_alpha"):
             for group in trainer.optimizer.param_groups:
                 group["foreach"] = False
                 if plan["model"] == "fastwam":
@@ -74,7 +75,11 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
             return len(row["window_ids"])
 
         api = backend.api
-        if diagnostic:
+        if diagnostic and native:
+            from ..native_trace import world_trace
+
+            record = world_trace(trainer, plan, output)
+        elif diagnostic:
             record = capture(trainer, cfg["training"]["steps"], output)
         else:
             # LeRobot resets the CUDA peak on every update. Preserve the full measurement window.
@@ -96,8 +101,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
                          micro=train["micro_batch"], accumulation=train["accumulation"],
                          global_batch=train["micro_batch"] * train["accumulation"] * backend.size,
                          steps=trainer.step, rankwise_gradient_packing=backend.large_npu_group)
-        if matched:
-            effective["scope"] = "matched_update"
+        if matched or native:
+            effective["scope"] = "matched_update" if matched else "native_loop"
             effective["optimizer_groups"] = [
                 {k: g.get(k) for k in ("lr", "betas", "eps", "weight_decay", "foreach")}
                 for g in trainer.optimizer.param_groups

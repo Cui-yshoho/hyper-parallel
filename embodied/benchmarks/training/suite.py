@@ -46,7 +46,8 @@ def _rows(plan, check, performance):
         native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
         label = "WorldTrainer" if (matched or native) and name == "torch" else name
         scope = "matched_update" if matched else "native_loop" if native else "backend"
-        row = dict(model=plan["model"], implementation=label, scope=scope, devices=plan["hardware"]["devices"],
+        row = dict(model=plan["model"], implementation=label, scope=scope,
+                   device=plan["hardware"]["device"], devices=plan["hardware"]["devices"],
                    global_batch=plan["batch"]["global"], accuracy=check["status"],
                    performance=entry.get("status", performance.get("status", "not_run")),
                    reason=check.get("reason") or entry.get("reason") or performance.get("reason", ""))
@@ -55,8 +56,8 @@ def _rows(plan, check, performance):
             row[f"last_{metric}"] = next(
                 (v[source] for v in reversed(check.get("observations", [])) if v["rank"] == 0), "")
         for key in ("metrics", "grad", "delta", "moments"):
-            row[f"{key}_max_abs"] = max(
-                (v["errors"][key]["max_abs"] for v in check.get("observations", [])), default="")
+            values = [v["errors"].get(key, {}).get("max_abs") for v in check.get("observations", [])]
+            row[f"{key}_max_abs"] = max(values, default="") if None not in values else ""
         for field in ("median", "minimum", "maximum"):
             row["samples_per_s_" + field] = stats.get("samples_per_s", {}).get(field, "")
         for kind in ("allocated", "reserved"):
@@ -69,7 +70,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--models", nargs="+", choices=(*MODELS, "smoke"), default=MODELS)
-    parser.add_argument("--track", choices=("reference", "native", "backends"), default="reference")
+    parser.add_argument("--track", choices=("reference", "native", "backends"), default="native")
     parser.add_argument("--phase", choices=("accuracy", "performance", "both"), default="both")
     parser.add_argument("--device", choices=("cuda", "npu"))
     parser.add_argument("--reference-python", default=sys.executable, help="Native trainer interpreter")
@@ -80,10 +81,6 @@ def main() -> None:
     args = parser.parse_args()
     if len(set(args.models)) != len(args.models) or min(args.steps, args.timeout) <= 0:
         parser.error("Models must be unique and timeouts and steps positive")
-    if args.track == "native":
-        if args.phase == "accuracy" or "smoke" in args.models:
-            parser.error("Native trainers support performance only on real models")
-        args.phase = "performance"
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     failed = False
@@ -103,9 +100,9 @@ def main() -> None:
             check = {"status": "not_run"}
             performance = {}
             if args.phase != "performance":
-                check = _run("accuracy", plan, folder / "accuracy", [*timeout, "--steps", str(args.steps),
-                             "--rtol", str(args.rtol), "--atol", str(args.atol)],
-                             "accuracy.json")
+                options = [*timeout, "--steps", str(args.steps), "--rtol", str(args.rtol),
+                           "--atol", str(args.atol), "--reference-python", args.reference_python]
+                check = _run("accuracy", plan, folder / "accuracy", options, "accuracy.json")
             if check["status"] not in ("not_run", "sampled_match"):
                 failed = True
             elif args.phase != "accuracy":

@@ -55,7 +55,7 @@ def arguments(plan: dict, output: Path) -> list[str]:
             "--log_freq=0", "--num_workers=0"]
 
 
-def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
+def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> dict:
     """Time native fetch through optimizer completion without replacing the training loop."""
     create, cycle, update = native.make_accelerator, native.cycle, native.update_policy
     window = plan["measurement"]
@@ -98,6 +98,8 @@ def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
                     api.reset_peak_memory_stats()
                 start = time.perf_counter()
             batch = next(iterator)
+            if trace:
+                trace.source(batch)
             if start is not None:
                 counts.append(len(batch["index"]))
             yield batch
@@ -111,6 +113,8 @@ def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
         accelerator = kwargs["accelerator"]
         if not accelerator.sync_gradients or accelerator.optimizer_step_was_skipped:
             raise ValueError("Incomplete LeRobot optimizer update")
+        if trace:
+            trace.finish()
         if len(counts) == window["updates"]:
             if api:
                 api.synchronize()
@@ -131,12 +135,20 @@ def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
     return result
 
 
-def run(plan: dict, name: str, output: Path) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
     """Run the external framework using its own installed dependencies."""
     from lerobot.scripts import lerobot_train
 
     argv = arguments(plan, output)
-    result = observe(lerobot_train, argv, plan, output)
+    if diagnostic:
+        from accelerate import Accelerator
+        from ..native_trace import upstream
+
+        with upstream(plan, output, Accelerator) as trace:
+            result = observe(lerobot_train, argv, plan, output, trace)
+            result["record"] = trace.record()
+    else:
+        result = observe(lerobot_train, argv, plan, output)
     result["environment"][name] = version("lerobot")
     (output / "native_argv.json").write_text(json.dumps(argv), encoding="utf-8")
     return result

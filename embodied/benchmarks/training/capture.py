@@ -25,7 +25,10 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from embodied.distributed.backend import local
+
+def local(tensor):
+    """Keep trace helpers importable in an upstream-only Python environment."""
+    return tensor.to_local() if hasattr(tensor, "to_local") else tensor
 
 
 def fingerprint(value):
