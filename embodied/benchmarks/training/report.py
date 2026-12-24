@@ -1,0 +1,86 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Validate a plan or archive one implementation's measured windows.
+
+Run from embodied/ with Python 3.10+ and PyYAML:
+    python -m benchmarks.training.report benchmarks/training/configs/groot.yaml
+    python -m benchmarks.training.report plan.yaml --records run.json --output results/run-001
+
+The input JSON contains implementation, plan (the actual measurement plan),
+environment (versions, hardware), assets (weights, dataset revisions),
+effective_config (native training options), command and repeats. Each repeat
+is a list of measure_rank results in arbitrary rank order. Supply independent
+runs with fresh state. Do not include secrets in the command or config.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import yaml
+
+from .metrics import summarize_repeats, validate_plan
+
+
+def archive(source: str, raw: str, output: Path) -> dict:
+    """Validate and preserve one performance observation without overwriting earlier runs."""
+    plan = yaml.safe_load(source)
+    validate_plan(plan)
+    payload = json.loads(raw)
+    if not isinstance(payload, dict) or payload.get("plan") != plan:
+        raise ValueError("Recorded plan differs from requested plan")
+    name = payload.get("implementation")
+    if name not in plan["implementations"]:
+        raise ValueError("Implementation not requested")
+    for key in ("environment", "assets", "effective_config"):
+        if not isinstance(payload.get(key), dict) or not payload[key]:
+            raise ValueError(f"Missing {key}")
+    if not isinstance(payload.get("command"), str) or not payload["command"].strip():
+        raise ValueError("Missing command")
+    result = summarize_repeats(plan, payload.get("repeats"))
+    result.update(implementation=name, model=plan["model"], mode=plan["measurement"]["mode"],
+                  quality_verified=False)
+    summary = json.dumps(result, indent=2, allow_nan=False)
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "plan.yaml").write_text(source, encoding="utf-8")
+    (output / "records.json").write_text(raw, encoding="utf-8")
+    (output / "summary.json").write_text(summary + "\n", encoding="utf-8")
+    return result
+
+
+def main() -> None:
+    """Check measurement settings or archive a single implementation."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("plan", type=Path)
+    parser.add_argument("--records", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if (args.records is None) != (args.output is None):
+        parser.error("Supply --records and --output together")
+    try:
+        source = args.plan.read_text(encoding="utf-8")
+        if args.records is None:
+            validate_plan(yaml.safe_load(source))
+            print("Measurement settings valid. Backend support and training quality are unverified.")
+            return
+        result = archive(source, args.records.read_text(encoding="utf-8"), args.output)
+        print(json.dumps(result["statistics"], indent=2))
+    except (ValueError, OSError, yaml.YAMLError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
