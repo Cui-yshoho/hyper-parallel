@@ -1,0 +1,81 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Run the packaged WorldTrainer update path with device-window timing."""
+
+import json
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.distributed as dist
+
+from embodied.config import check_assets, load_config
+from embodied.distributed.backend import init_backend
+from embodied.models.registry import get_model
+from embodied.train import provenance
+from embodied.trainer import WorldTrainer
+
+from ..metrics import measure_rank
+
+
+def run(plan: dict, name: str, output: Path) -> dict:
+    """Train a fresh model and return this rank's evidence after synchronization."""
+    batch, window = plan["batch"], plan["measurement"]
+    options = {"training.seed": plan["seed"], "training.steps": window["warmup"] + window["updates"],
+               "training.micro_batch": batch["micro"], "training.accumulation": batch["accumulation"],
+               "training.save_every": 0, "training.export": False, "distributed.backend": name,
+               "distributed.device": plan["hardware"]["device"]}
+    cfg = load_config(plan["model"], [f"{key}={value}" for key, value in options.items()])
+    cfg["output_dir"] = str(output)
+    check_assets(cfg)
+    with init_backend(cfg["distributed"]) as backend:
+        if backend.size != plan["hardware"]["devices"]:
+            raise ValueError("Unexpected process count")
+        seed = cfg["training"]["seed"]
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        recipe = get_model(cfg["model"])(cfg, backend.device)
+        trainer = WorldTrainer(cfg, recipe, backend)
+        torch.manual_seed(seed + backend.rank)
+        rows = []
+
+        def update():
+            row = trainer.update()
+            rows.append(row)
+            return len(row["window_ids"])
+
+        api = backend.api
+        record = measure_rank(
+            plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
+            api.reset_peak_memory_stats if api else lambda: None,
+            (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
+        )
+        if backend.rank == 0:
+            with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
+                for row in rows:
+                    print(json.dumps(row, allow_nan=False), file=stream)
+        train = cfg["training"]
+        effective = dict(model=cfg["model"], backend=backend.name, devices=backend.size, seed=seed,
+                         strategy=cfg["distributed"]["strategy"] if backend.size > 1 else "single",
+                         micro=train["micro_batch"], accumulation=train["accumulation"],
+                         global_batch=train["micro_batch"] * train["accumulation"] * backend.size,
+                         steps=trainer.step, rankwise_gradient_packing=backend.large_npu_group)
+        (output / f"resolved-{backend.rank}.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        cfg.pop("output_dir")
+        return dict(record=record, environment=dict(device=backend.device.type, torch=str(torch.__version__)),
+                    assets=dict(recipe=cfg, provenance=provenance(cfg)), effective_config=effective)

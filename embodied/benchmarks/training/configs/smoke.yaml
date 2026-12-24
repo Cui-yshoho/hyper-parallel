@@ -1,0 +1,9 @@
+model: smoke
+stage: sft
+dataset: synthetic
+seed: 42
+hardware: {device: cpu, devices: 1}
+batch: {global: 2, micro: 1, accumulation: 2}
+parallel: {strategy: single, data_parallel_size: 1}
+measurement: {mode: end_to_end_online, warmup: 1, updates: 3, repeats: 2}
+implementations: [torch]

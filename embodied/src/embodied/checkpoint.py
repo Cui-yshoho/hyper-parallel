@@ -15,8 +15,10 @@
 
 """Same-layout checkpointing for root-sharded models and AdamW."""
 
+import hashlib
 import json
 import random
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -25,11 +27,38 @@ import torch
 from .distributed.backend import Backend, local
 
 
+def descriptor_hashes(cfg: dict) -> dict:
+    """Fingerprint small asset descriptors. Weight shards and videos are not hashed."""
+    descriptors = {}
+    for field, names in (("wan_path", ("google/umt5-xxl/tokenizer.json",)),
+                         ("tokenizer_path", ("tokenizer.json", "tokenizer_config.json")),
+                         ("processor_path", ("tokenizer.json", "preprocessor_config.json"))):
+        root = cfg["model_args"].get(field)
+        if root:
+            for name in names:
+                path = Path(root) / name
+                if path.is_file():
+                    descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for root, files in [(cfg["pretrained"], ("config.json", "config.yaml", "processor_config.json",
+                                             "model.safetensors.index.json",
+                                             "libero_uncond_2cam224_dataset_stats.json")),
+                        (cfg["data"].get("path"), ("meta/info.json", "meta/stats.json", "meta/pi05_stats.json",
+                                                  "meta/conversion.json",
+                                                  "meta/libero_normalization_stats.npy"))]:
+        if root:
+            for name in files:
+                path = Path(root) / name
+                if path.is_file():
+                    descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return descriptors
+
+
 def signature(cfg: dict, backend: Backend) -> dict:
     """Allow a longer target run and different output options on restart."""
     settings = {k: v for k, v in cfg["training"].items() if k not in ("steps", "save_every", "export")}
     return dict(model=cfg["model"], args=cfg["model_args"], weights=cfg["pretrained"], data=cfg["data"],
-                distributed=cfg["distributed"], size=backend.size, settings=settings)
+                distributed=cfg["distributed"], size=backend.size, settings=settings,
+                descriptor_sha256=descriptor_hashes(cfg))
 
 
 def save(path: Path, cfg: dict, backend: Backend, model, optimizer, step: int) -> None:
@@ -55,7 +84,12 @@ def save(path: Path, cfg: dict, backend: Backend, model, optimizer, step: int) -
 def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
     """Rebind local Adam moments to the live mesh without serializing process groups."""
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["signature"] != signature(cfg, backend):
+    expected = signature(cfg, backend)
+    if "descriptor_sha256" not in manifest["signature"]:
+        # Legacy manifests only recorded paths. Make this weaker guarantee visible.
+        warnings.warn("Legacy checkpoint has no descriptor hashes. Only paths can be checked.", stacklevel=2)
+        expected.pop("descriptor_sha256")
+    if manifest["signature"] != expected:
         raise ValueError("Resume requires the same assets, backend, world size and update settings")
     state = torch.load(path / f"rank-{backend.rank}.pt", map_location="cpu", weights_only=True, mmap=True)
     if state["step"] != manifest["step"] or state["rank"] != backend.rank:

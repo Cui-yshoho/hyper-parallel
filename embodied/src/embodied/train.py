@@ -17,7 +17,6 @@
 
 import argparse
 import json
-import hashlib
 import subprocess
 from importlib import metadata
 import os
@@ -29,7 +28,7 @@ import numpy as np
 import torch
 import yaml
 
-from .checkpoint import export
+from .checkpoint import descriptor_hashes, export
 from .config import check_assets, load_config
 from .distributed.backend import init_backend
 from .models.registry import get_model
@@ -58,17 +57,7 @@ def provenance(cfg: dict) -> dict:
                     packages[name]["commit"] = git.stdout.strip()
             except (OSError, subprocess.TimeoutExpired):
                 pass
-    descriptors = {}
-    for root, files in [(cfg["pretrained"], ("config.json", "config.yaml", "model.safetensors.index.json",
-                                             "libero_uncond_2cam224_dataset_stats.json")),
-                        (cfg["data"].get("path"), ("meta/info.json", "meta/stats.json", "meta/pi05_stats.json", "meta/conversion.json",
-                                                  "meta/libero_normalization_stats.npy"))]:
-        if root:
-            for name in files:
-                path = Path(root) / name
-                if path.is_file():
-                    descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return {"packages": packages, "descriptor_sha256": descriptors}
+    return {"packages": packages, "descriptor_sha256": descriptor_hashes(cfg)}
 
 
 def run(cfg: dict, resume: Path | None = None) -> None:

@@ -1,0 +1,125 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Single-device GR00T reference for LeRobot b07adcc5, isolated from WorldTrainer."""
+
+import json
+import os
+import sys
+import time
+from importlib.metadata import version
+from pathlib import Path
+from unittest.mock import patch
+
+import torch
+
+
+def arguments(plan: dict, output: Path) -> list[str]:
+    """Build local-only training options for NVIDIA raw GR00T N1.7 weights."""
+    root = Path(os.environ["ASSET_ROOT"]).resolve()
+    weights = root / "hf_weights/GR00T-N1.7-3B"
+    dataset = root / "data/LIBERO_LeRobot_v3/libero_spatial"
+    for file in (weights / "config.json", dataset / "meta/info.json"):
+        if not file.is_file():
+            raise FileNotFoundError(file)
+    window = plan["measurement"]
+    return ["lerobot-train", "--policy.type=groot", f"--policy.base_model_path={weights}",
+            "--policy.embodiment_tag=libero_sim", "--policy.optimizer_fused=false",
+            "--policy.push_to_hub=false", f"--policy.device={plan['hardware']['device']}",
+            "--dataset.repo_id=nvidia/LIBERO_LeRobot_v3", f"--dataset.root={dataset}",
+            "--dataset.video_backend=pyav", f"--batch_size={plan['batch']['micro']}",
+            f"--steps={window['warmup'] + window['updates']}", f"--seed={plan['seed']}",
+            f"--output_dir={output / 'native'}", "--save_checkpoint=false", "--env_eval_freq=0",
+            "--log_freq=0", "--num_workers=0"]
+
+
+def observe(native, argv: list[str], plan: dict, output: Path) -> dict:
+    """Time native fetch through optimizer completion without replacing the training loop."""
+    create, cycle, update = native.make_accelerator, native.cycle, native.update_policy
+    window = plan["measurement"]
+    counts = []
+    rows = []
+    result = {}
+    api = None
+    start = None
+
+    def setup(cfg):
+        nonlocal api
+        accelerator = create(cfg)
+        device = accelerator.device.type
+        if (accelerator.num_processes != 1 or accelerator.gradient_accumulation_steps != 1
+                or device != plan["hardware"]["device"] or cfg.policy.type != "groot"):
+            raise ValueError("LeRobot runtime differs from single-device GR00T plan")
+        root = Path(os.environ["ASSET_ROOT"]).resolve()
+        if (Path(cfg.policy.base_model_path).resolve() != (root / "hf_weights/GR00T-N1.7-3B").resolve()
+                or Path(cfg.dataset.root).resolve() != (root / "data/LIBERO_LeRobot_v3/libero_spatial").resolve()):
+            raise ValueError("Unexpected LeRobot asset paths")
+        api = getattr(torch, device) if device != "cpu" else None
+        result["environment"] = dict(device=device, torch=str(torch.__version__))
+        result["assets"] = dict(weights=str(cfg.policy.base_model_path), data=str(cfg.dataset.root))
+        result["effective_config"] = dict(model="groot_n17", backend="lerobot", strategy="single",
+                                          devices=1, micro=cfg.batch_size, accumulation=1,
+                                          global_batch=cfg.batch_size, steps=cfg.steps, seed=cfg.seed)
+        (output / "native_config.json").write_text(json.dumps(cfg.to_dict(), default=str), encoding="utf-8")
+        return accelerator
+
+    def batches(loader):
+        nonlocal start
+        iterator = cycle(loader)
+        while True:
+            if len(rows) == window["warmup"]:
+                if api:
+                    api.synchronize()
+                    api.reset_peak_memory_stats()
+                start = time.perf_counter()
+            batch = next(iterator)
+            if start is not None:
+                counts.append(len(batch["index"]))
+            yield batch
+
+    def step(*args, **kwargs):
+        response = update(*args, **kwargs)
+        accelerator = kwargs["accelerator"]
+        if not accelerator.sync_gradients or accelerator.optimizer_step_was_skipped:
+            raise ValueError("Incomplete LeRobot optimizer update")
+        if len(counts) == window["updates"]:
+            if api:
+                api.synchronize()
+            result["record"] = dict(rank=0, elapsed_s=time.perf_counter() - start, global_samples=counts,
+                                    peak_allocated_bytes=api.max_memory_allocated() if api else 0,
+                                    peak_reserved_bytes=api.max_memory_reserved() if api else 0)
+        rows.append(dict(step=len(rows) + 1, loss=float(response[0].loss.val)))
+        return response
+
+    with patch.object(sys, "argv", argv), patch.multiple(native, make_accelerator=setup, cycle=batches,
+                                                        update_policy=step):
+        native.main()
+    if len(rows) != window["warmup"] + window["updates"] or "record" not in result:
+        raise ValueError("Incomplete LeRobot window or incompatible training API")
+    with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
+        for row in rows:
+            print(json.dumps(row, allow_nan=False), file=stream)
+    return result
+
+
+def run(plan: dict, name: str, output: Path) -> dict:
+    """Run the external framework using its own installed dependencies."""
+    from lerobot.scripts import lerobot_train
+
+    argv = arguments(plan, output)
+    result = observe(lerobot_train, argv, plan, output)
+    result["environment"][name] = version("lerobot")
+    (output / "native_argv.json").write_text(json.dumps(argv), encoding="utf-8")
+    return result

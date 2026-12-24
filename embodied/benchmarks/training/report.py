@@ -35,6 +35,24 @@ import yaml
 from .metrics import summarize_repeats, validate_plan
 
 
+def validate_execution(plan: dict, name: str, payload: dict) -> None:
+    """Reject contradictory runtime evidence before aggregating any samples."""
+    device = plan["hardware"].get("device")
+    strategy = plan["parallel"].get("strategy")
+    batch = plan["batch"]
+    window = plan["measurement"]
+    if not device or payload["environment"].get("device") != device:
+        raise ValueError("Runtime device mismatch")
+    expected = dict(model=plan["model"], backend=name, devices=plan["hardware"]["devices"],
+                    strategy=strategy, seed=plan.get("seed"), global_batch=batch["global"],
+                    micro=batch["micro"], accumulation=batch["accumulation"],
+                    steps=window["updates"] + window["warmup"])
+    for key, value in expected.items():
+        actual = payload["effective_config"].get(key)
+        if value is None or type(actual) is not type(value) or actual != value:
+            raise ValueError(f"Runtime {key} mismatch: expected {value!r}, got {actual!r}")
+
+
 def archive(source: str, raw: str, output: Path) -> dict:
     """Validate and preserve one performance observation without overwriting earlier runs."""
     plan = yaml.safe_load(source)
@@ -50,6 +68,7 @@ def archive(source: str, raw: str, output: Path) -> dict:
             raise ValueError(f"Missing {key}")
     if not isinstance(payload.get("command"), str) or not payload["command"].strip():
         raise ValueError("Missing command")
+    validate_execution(plan, name, payload)
     result = summarize_repeats(plan, payload.get("repeats"))
     result.update(implementation=name, model=plan["model"], mode=plan["measurement"]["mode"],
                   quality_verified=False)

@@ -97,14 +97,23 @@ class TestTrainingBenchmark(unittest.TestCase):
     def test_archive(self) -> None:
         """Preserve inputs, refuse collisions and never infer quality from timing."""
         source = yaml.safe_dump(self.plan)
-        payload = dict(plan=self.plan, implementation="torch", environment={"device": "synthetic"},
-                       assets={"weights": "fixture"}, effective_config={"batch": 2},
+        payload = dict(plan=self.plan, implementation="torch", environment={"device": "npu"},
+                       assets={"weights": "fixture"}, effective_config=dict(
+                           model="groot_n17", backend="torch", devices=2, strategy="fsdp2",
+                           global_batch=2, micro=1, accumulation=1, steps=3, seed=42),
                        command="fixture", repeats=[self.records] * 3)
         raw = json.dumps(payload)
         with tempfile.TemporaryDirectory() as root:
             output = Path(root) / "run"
             with self.assertRaisesRegex(ValueError, "differs"):
                 archive(source, json.dumps(dict(payload, plan={})), output)
+            for field, wrong in (("backend", "hyper"), ("global_batch", 8), ("devices", 1),
+                                 ("strategy", "ddp"), ("steps", 2), ("seed", 0), ("micro", True)):
+                with self.subTest(field=field), patch.dict(payload["effective_config"], {field: wrong}):
+                    with self.assertRaisesRegex(ValueError, field):
+                        archive(source, json.dumps(payload), output)
+            with self.assertRaisesRegex(ValueError, "device"):
+                archive(source, json.dumps(dict(payload, environment={"device": "cpu"})), output)
             self.assertFalse(output.exists())
             archive(source, raw, output)
             self.assertFalse(json.loads((output / "summary.json").read_text())["quality_verified"])

@@ -64,8 +64,9 @@ class WorldTrainer:
         start = time.perf_counter()
         self.model.zero_grad(set_to_none=True)
         self.optimizer.zero_grad(set_to_none=True)
+        fetch_start = time.perf_counter()
         batches, ids = self.windows.fetch(self.step)
-        wait = time.perf_counter() - start
+        wait = time.perf_counter() - fetch_start
         total = b.reduce(sum(count for _, count in batches))
         if not total:
             raise ValueError("No supervised elements in update")
@@ -109,7 +110,11 @@ class WorldTrainer:
                    step_time_ms=b.reduce(duration, dist.ReduceOp.MAX) * 1000,
                    data_wait_ms=b.reduce(wait, dist.ReduceOp.MAX) * 1000,
                    **{self.recipe.count_name: int(total)})
-        sources = sum(b.gather(self.windows.sources), [])
+        # Host timings include blocking work but do not force extra device synchronizations.
+        details = b.gather((self.windows.sources, self.windows.read_seconds, self.windows.prepare_seconds))
+        sources = sum((detail[0] for detail in details), [])
+        row["dataset_read_host_ms"] = max(detail[1] for detail in details) * 1000
+        row["batch_prepare_host_ms"] = max(detail[2] for detail in details) * 1000
         if sources:
             row["source_windows"] = sources
         if b.api:

@@ -1,0 +1,142 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Integration checks with a real CPU trainer and a stand-in for the LeRobot runtime."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import yaml
+
+from benchmarks.training.adapters.lerobot import arguments, observe
+from benchmarks.training.runner import main, support
+from embodied.config import load_config
+from embodied.train import run
+
+CONFIGS = Path(__file__).resolve().parents[2] / "benchmarks/training/configs"
+
+
+class TestRunner(unittest.TestCase):
+    """Check process boundaries and evidence against fixed plans."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_real_world_trainer(self) -> None:
+        """Restart from the same seed and exclude warmup from throughput."""
+        out = self.root / "results"
+        argv = ["runner", str(CONFIGS / "smoke.yaml"), "--output", str(out)]
+        with patch.object(sys, "argv", argv):
+            main()
+            with self.assertRaises(FileExistsError):
+                main()
+        rows = []
+        for index in range(2):
+            path = out / "torch" / str(index) / "metrics.jsonl"
+            rows.append([json.loads(line) for line in path.read_text().splitlines()])
+        self.assertEqual(len(rows[0]), 4)
+        self.assertEqual([r["loss"] for r in rows[0]], [r["loss"] for r in rows[1]])
+        self.assertIn("batch_prepare_host_ms", rows[0][0])
+        self.assertIn("dataset_read_host_ms", rows[0][0])
+        result = json.loads((out / "comparison.json").read_text())["torch"]
+        self.assertEqual(result["statistics"]["samples"]["median"], 6)
+        self.assertFalse(result["quality_verified"])
+
+    def test_unsupported_layout(self) -> None:
+        """Prevent silent downgrade and single-rank Hyper attribution."""
+        plan = yaml.safe_load((CONFIGS / "groot.yaml").read_text())
+        support(plan, "hyper")
+        with self.assertRaises(ValueError):
+            support(plan, "lerobot")
+        plan["parallel"]["strategy"] = "ddp"
+        with self.assertRaises(ValueError):
+            support(plan, "torch")
+        with self.assertRaises(ValueError):
+            support(yaml.safe_load((CONFIGS / "smoke.yaml").read_text()), "hyper")
+
+    def test_worker_failure(self) -> None:
+        """A worker exit cannot produce a successful archive."""
+        plan = yaml.safe_load((CONFIGS / "groot_single.yaml").read_text())
+        plan["implementations"] = ["lerobot"]
+        path = self.root / "plan.yaml"
+        path.write_text(yaml.safe_dump(plan))
+        output = self.root / "failed"
+        argv = ["runner", str(path), "--output", str(output), "--lerobot-python", "/bin/false"]
+        with patch.object(sys, "argv", argv), self.assertRaises(SystemExit):
+            main()
+        self.assertEqual(json.loads((output / "comparison.json").read_text())["lerobot"]["status"], "failed")
+        self.assertFalse((output / "lerobot/archive").exists())
+
+    def test_external(self) -> None:
+        """Verify native hooks include data loading, count real indices and restore the module."""
+        plan = yaml.safe_load((CONFIGS / "groot_single.yaml").read_text())
+        plan["hardware"]["device"] = "cpu"
+        plan["measurement"].update(warmup=1, updates=2)
+        support(plan, "lerobot")
+        weights = self.root / "hf_weights/GR00T-N1.7-3B"
+        dataset = self.root / "data/LIBERO_LeRobot_v3/libero_spatial"
+        for path in (weights / "config.json", dataset / "meta/info.json"):
+            path.parent.mkdir(parents=True)
+            path.write_text("{}")
+        with patch.dict(os.environ, ASSET_ROOT=str(self.root)):
+            argv = arguments(plan, self.root)
+        self.assertIn("--steps=3", argv)
+        self.assertIn("--policy.push_to_hub=false", argv)
+        accelerator = SimpleNamespace(device=SimpleNamespace(type="cpu"), num_processes=1,
+                                      gradient_accumulation_steps=1, sync_gradients=True,
+                                      optimizer_step_was_skipped=False)
+        cfg = SimpleNamespace(policy=SimpleNamespace(type="groot", base_model_path=weights),
+                              dataset=SimpleNamespace(root=dataset), seed=42, steps=3, batch_size=1,
+                              to_dict=lambda: {})
+        native = SimpleNamespace(make_accelerator=lambda _: accelerator, cycle=iter,
+                                 update_policy=lambda **kw: (SimpleNamespace(loss=SimpleNamespace(val=0.1)), {}))
+
+        def train():
+            acc = native.make_accelerator(cfg)
+            batches = native.cycle([{"index": [i]} for i in range(3)])
+            for _ in range(3):
+                native.update_policy(batch=next(batches), accelerator=acc)
+
+        native.main = train
+        with patch.dict(os.environ, ASSET_ROOT=str(self.root)):
+            result = observe(native, argv, plan, self.root)
+        self.assertIs(native.cycle, iter)
+        self.assertEqual(result["record"]["global_samples"], [1, 1])
+        accelerator.optimizer_step_was_skipped = True
+        with patch.dict(os.environ, ASSET_ROOT=str(self.root)), self.assertRaisesRegex(ValueError, "Incomplete"):
+            observe(native, argv, plan, self.root)
+
+    def test_resume_rejects_changed_metadata(self) -> None:
+        """A path can remain constant while its statistics change."""
+        cfg = load_config("smoke", ["training.steps=2"])
+        cfg["data"]["path"] = str(self.root)
+        stats = self.root / "meta/stats.json"
+        stats.parent.mkdir()
+        stats.write_text("{}")
+        cfg["output_dir"] = str(self.root / "first")
+        run(cfg)
+        stats.write_text('{"mean": 1}')
+        cfg["training"]["steps"] = 3
+        cfg["output_dir"] = str(self.root / "second")
+        with self.assertRaisesRegex(ValueError, "Resume requires"):
+            run(cfg, self.root / "first/step-2")
