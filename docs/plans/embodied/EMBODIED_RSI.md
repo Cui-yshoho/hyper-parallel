@@ -1,6 +1,6 @@
 # 面向具身智能的 AI 原生训练系统 · 独立建仓方案
 
-[开发任务表](IMPLEMENTATION_TASKS.md) · [总体方案](DESIGN_NOTES.md) · [实验进展](STATUS.md) · [独立验收协议](ACCEPTANCE.md)
+[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [开发任务表](IMPLEMENTATION_TASKS.md)
 
 [代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime)
 

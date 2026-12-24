@@ -1,6 +1,6 @@
 # 具身训练框架与 RSI · 开发任务表
 
-[架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md) · [模型与训练记录](hyper-embodied-training-plan.md)
+[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md)
 
 **首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步准备 GR00T 的训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
 
