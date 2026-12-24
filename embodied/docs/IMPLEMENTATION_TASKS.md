@@ -1,8 +1,8 @@
 # 具身训练框架与 RSI · 开发任务表
 
-[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md)
+[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步准备 GR00T 的训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
+**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步建设跨框架训练基准，准备 GR00T 的独立训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
 
 进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](reference/STATUS.md)。历史验证仅适用于旧分支。新项目按[开发边界与实验基准](../AGENTS.md)独立记录结果。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
 
@@ -77,22 +77,22 @@
 </tr>
 <tr>
 <td rowspan="4"><strong>Benchmark</strong></td>
-<td rowspan="2"><strong>GR00T 首题</strong></td>
-<td>建立 LIBERO Spatial 独立训练参考</td>
-<td><strong>待标定</strong>　按<a href="reference/ACCEPTANCE.md">验收协议</a>独立运行 LeRobot，对照微调前后策略和 Hyper 配方的多任务成功率，确定质量门槛并冻结基线。</td>
+<td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">训练对照</a></strong></td>
+<td>从同一份配置启动不同训练实现</td>
+<td><strong>已有方案</strong>　先接 Torch、Hyper 和 LeRobot，再接 OpenWAM 官方入口。生成原生配置和差异表，标出不支持的组合及原因。</td>
 </tr>
 <tr>
-<td>将候选题制成 Harbor 任务包</td>
-<td><strong>已有草案</strong>　<a href="reference/rsi-tasks/GR00T-DRAFT.md">题面</a>待人工审核。补齐 instruction.md、task.toml、公开样例和验收入口，在昇腾双卡验证启动、超时回收与文件转交。</td>
+<td>实现精度对照、计时和报告归档</td>
+<td><strong>待开发</strong>　核对 GR00T 动作掩码与 OpenWAM-α 视频、动作目标，重放输入检查梯度和更新。分别记录预加载、在线和缓存模式的吞吐、显存及复跑配置。</td>
 </tr>
 <tr>
-<td rowspan="2"><strong>独立 Judge</strong></td>
-<td>实现训练正确性检查与负例测试</td>
-<td><strong>待开发</strong>　核对逐步样本、有效动作数、梯度与参数更新。用错帧、掩码翻转、错误归约和漏更新检查判题结果。</td>
+<td rowspan="2"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">RSI 验收</a></strong></td>
+<td>标定 GR00T 基线并制作 Harbor 任务包</td>
+<td><strong>已有草案</strong>　审核<a href="reference/rsi-tasks/GR00T-DRAFT.md">题面</a>，用 LeRobot 独立训练核对 LIBERO 效果，冻结新项目未优化基线与质量门槛。在昇腾双卡验证启动、超时回收和工程转交。</td>
 </tr>
 <tr>
-<td>独立复测策略效果与端到端耗时</td>
-<td><strong>已有协议</strong>　从相同初始状态依次复跑基线、候选和基线。核对训练量、收敛与 LIBERO 成功率，达标后报告加速比和波动。</td>
+<td>实现独立 Judge 并复测端到端加速比</td>
+<td><strong>已有<a href="reference/ACCEPTANCE.md">验收协议</a></strong>　用错帧、掩码翻转、错误归约和漏更新测试判题程序。依次复跑基线、候选和基线，训练量、收敛和 LIBERO 成功率达标后报告加速比与波动。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>公共工程</strong></td>

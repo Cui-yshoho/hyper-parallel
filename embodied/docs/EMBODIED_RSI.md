@@ -1,8 +1,8 @@
 # 面向具身智能的 AI 原生训练系统 · 独立建仓方案
 
-[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [开发任务表](IMPLEMENTATION_TASKS.md)
+[文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [开发任务表](IMPLEMENTATION_TASKS.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime)
+[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime) · [训练对照](#training-benchmark) · [RSI 验收](#rsi-benchmark)
 
 **首版交付一个能独立安装的训练包。** 先接入 GR00T N1.7 和 OpenWAM-α，共用 WorldTrainer、数据读取与检查点管理。用户按模型名选择配方，按需选用 HyperParallel 或 PyTorch 原生 FSDP2。常规训练无需启动 Agent。
 
@@ -86,7 +86,19 @@ embodied/
 │   └── openwam_alpha/train.py
 ├── tests/                        # 模型、双后端与续训回归
 ├── rsi/                          # 独立作业与工程生成
-├── benchmarks/                   # Harbor 题目与验收入口
+├── benchmarks/
+│   ├── training/
+│   │   ├── configs/              # 跨框架实验配置
+│   │   ├── adapters/             # 各实现的配置、启动命令和指标映射
+│   │   ├── runner.py             # 调度独立进程与重复试验
+│   │   ├── metrics.py            # 统计耗时、吞吐与显存
+│   │   └── report.py             # 生成配置差异表与对照报告
+│   ├── rsi/
+│   │   ├── tasks/                # Harbor 题面、公开样例和环境定义
+│   │   └── verifier/             # 独立复测与判题入口
+│   └── common/
+│       ├── environment.py        # 记录软硬件环境与实际加载版本
+│       └── artifacts.py          # 保存配置、日志和产物清单
 └── docs/
 ```
 
@@ -99,14 +111,14 @@ embodied/
 | `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot 和模型原生处理器，支持按窗口回放 |
 | `evaluation/` | 重载导出模型，计算动作与视频误差，运行 LIBERO 闭环 | 训练用户可以独立调用。正式成绩由评测端复测后写入 |
 | `rsi/` | 管理任务、预算和试验，修改已有工程或生成独立工程，打包交付 | 通过作业入口启动候选，按需调用 HyperInfraRSI 工具 |
-| `benchmarks/` | 题面、公开样例、工作量定义、正确性检查与计分协议 | 优先采用 Harbor 运行标准题。隐藏样本、冻结参考和正式成绩由独立端保管 |
+| `benchmarks/` | `training/` 对照不同训练实现，`rsi/` 验收 Agent 交付的工程 | `common/` 复用环境记录和产物归档代码。隐藏样本、冻结参考和成绩写权限由独立评测端保管 |
 | `distributed/` | 按配置选择一种后端，管理设备网格、分片、梯度同步、裁剪和分布式存储 | 按需导入，原生 PyTorch 路径可在未安装 Hyper 的环境中运行 |
 
 新仓独立发布安装包、兼容矩阵、模型文档与贡献指南，统一接收模型适配和性能问题。通用分片、通信和数据调度能力继续在 HyperParallel 维护。
 
 **代码归属。** 官方模型仓维护网络实现，具身仓维护模型接入、训练语义、数据和评测。已有 Hyper 具身分支保留为对照。新仓直接调用通用分布式接口，逐项核对既有训练结果，避免复制 Hyper 整套配置系统。
 
-**发布与评测分开推进。** 首版发布要求见[实施顺序](#release-plan)。同步建设任务规格、公开样例和独立判题程序。完整策略效果与性能基线通过标定后再开展正式加速评测，框架发布无需等待 RSI 搜索和生成能力完成。
+**发布与评测分开推进。** 首版同步建设跨框架训练基准，准备 GR00T 公开样例和判题程序。独立训练参考与策略质量门槛标定后，再开展正式 RSI 评测。框架发布无需等待 RSI 搜索和生成能力完成，详见[实施顺序](#release-plan)。
 
 <a name="unified-trainer"></a>
 ### 1.2 WorldTrainer 与训练入口
@@ -345,7 +357,7 @@ flowchart TD
 | WAM | [Fast-WAM](https://github.com/yuantianyuan01/FastWAM) | [缩小模型更新](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml)和官方 VAE 编码已分别验证 | 用真实视频和完整权重串联在线 VAE 与联合训练，检查动作预测 |
 | WAM | [Cosmos3-Nano](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md) | 待接入 | 复跑 DROID 策略训练，转换 DCP 权重，核对三路相机、初始状态和 32 步动作 |
 
-首批接入 GR00T 和 OpenWAM-α。Cosmos 系列先接 Bridge，再接 DROID。π0.5 和 Fast-WAM 保留为跨模型迁移评测任务，待 RSI 流程冻结后再用于试验。
+首批接入 GR00T 和 OpenWAM-α。Cosmos 系列先接 Bridge，再接 DROID。π0.5 可用于展示跨框架配置。π0.5 和 Fast-WAM 仍留作 RSI 迁移评测，流程冻结前不将两者的试验记录用于 Agent 调优。
 
 <a name="groot-integration"></a>
 #### GR00T N1.7 · 从 LIBERO 观测到动作监督
@@ -598,21 +610,42 @@ WorldTrainer、模型适配代码和数据管线是新仓内部接口。任务�
 
 RSI 首轮只接入离线分析与计时检查，先用独立进程跑通完整流程。编译、仿真和热更新按实测瓶颈逐项接入，避免新模型接入被图捕获或仿真覆盖率阻塞。
 
-## 3 Benchmark · GR00T 等效训练加速
+## 3 Benchmark · 跨框架训练对照与 RSI 独立验收
+
+| 评测 | 要回答的问题 | 交付结果 |
+| --- | --- | --- |
+| Training Benchmark | 同一模型换训练实现，时间和显存差在哪一步？ | 配置差异表、精度对照和性能报告 |
+| RSI Benchmark | Agent 提交的工程能否保持策略效果，并缩短同等训练量的耗时？ | 独立复测记录、质量结论和达标后的加速比 |
+
+两者共用[作业接口](#job-contract)、环境记录和产物归档。日常训练报告用于定位问题。正式成绩由独立 Judge 从提交的工程重新测量。
+
+<a name="training-benchmark"></a>
+### 3.1 Training Benchmark · 用同一份配置复跑不同实现
+
+先用 **GR00T N1.7** 对照 LeRobot 和项目内 Torch、Hyper 两条路径，核对动作掩码、有效坐标归约和参数更新。**OpenWAM-α** 先对照官方下游微调，再核对多源预训练的采样比例和视频、动作两项训练目标。预训练、继续预训练和不同参数范围的微调分别建档。
+
+1. **运行前列出差异。** 项目内两种后端共用模型配方。外部适配器生成原生配置和启动命令，由 `runner.py` 在各自环境中启动独立进程。逐项核对权重、样本顺序、可训练参数、全局 batch、精度和并行策略。方案中 π0.5 双卡 DDP 仅为配置示例。遇到未支持的策略，记录原因并跳过该项，禁止自动切换到 FSDP2。
+2. **先核对输入和更新。** 各实现独立处理同一批原始样本，比较窗口、掩码和监督计数。再重放相同的处理后输入、噪声和时间步，比较分项损失、梯度和参数更新，记录首次偏差。
+3. **分开测量取数与计算。** 分别报告预加载、在线端到端和缓存模式。若预加载吞吐接近、在线吞吐差距明显，优先检查取数等待、视频解码和在线编码。全局吞吐按实际全局样本数除以最慢卡的测量窗口耗时计算，同时报告峰值显存。
+
+官方默认配置、同配置对照和各自优化结果分栏展示。只有硬件、训练语义、并行策略和计时范围一致且精度通过的结果，才计算同配置吞吐比。配置字段、重复次数与归档要求见[跨框架训练基准](TRAINING_BENCHMARK.md)。
+
+<a name="rsi-benchmark"></a>
+### 3.2 RSI Benchmark · GR00T 等效训练加速
 
 **领域专家决定训练目标和允许改动的范围，评测维护者校准并冻结判题程序。** Agent 可以提出题目草案、生成测试用例和运行公开检查。只有审核后的题目进入正式题库。普通用户选择已发布任务即可。
 
-### 3.1 建立 LIBERO Spatial 独立训练参考
+#### 建立 LIBERO Spatial 独立训练参考
 
 > 在题目分配的昇腾设备上，缩短 GR00T N1.7 在 LIBERO Spatial 上完成指定训练量的时间。保持输入、动作监督、更新语义和策略效果符合题目要求，交付可独立复跑的工程。
 
-[GR00T 候选题](reference/rsi-tasks/GR00T-DRAFT.md)仍待人工审核和标定。先核对 NVIDIA 官方实现的输入、动作表示与训练目标，独立运行 LeRobot 并记录与 Hyper 共享的依赖。两条路径使用相同初始权重、数据版本和有效训练量。
+[GR00T 候选题](reference/rsi-tasks/GR00T-DRAFT.md)仍待人工审核和标定。先核对 NVIDIA 官方实现的输入、动作表示与训练目标，独立运行 LeRobot 并记录与新项目共享的依赖。两条路径使用相同初始权重、数据版本和有效训练量。
 
-在相同的 LIBERO 任务和初始状态下，分别评测微调前策略、LeRobot 微调策略和 Hyper 微调策略。按[验收协议](reference/ACCEPTANCE.md)核对学习曲线、多任务成功率和重复运行波动。确认参考可重跑且训练有效后，冻结 Hyper 工程、数值容差、策略质量门槛和计时规则。
+在相同的 LIBERO 任务和初始状态下，分别评测微调前策略、LeRobot 微调策略和新项目未优化配方训练出的策略。按[验收协议](reference/ACCEPTANCE.md)核对学习曲线、多任务成功率和重复运行波动。确认训练有效且可复现后，冻结新项目的 Hyper FSDP2 未优化版本、数值容差、策略质量门槛和计时规则。旧分支只供核对训练语义。
 
-### 3.2 将候选题制成 Harbor 任务包
+#### 将候选题制成 Harbor 任务包
 
-拟在新仓以 `benchmarks/tasks/groot_libero/` 组织首题。下表列出开发分工，文件名以 Harbor 约定和本项目拟定内容区分。
+拟在新仓以 `benchmarks/rsi/tasks/groot_libero/` 组织首题。下表列出开发分工，文件名以 Harbor 约定和本项目拟定内容区分。
 
 | 文件或资产 | 负责人 | 具体内容 |
 | --- | --- | --- |
@@ -623,7 +656,7 @@ RSI 首轮只接入离线分析与计时检查，先用独立进程跑通完整�
 | `tests/test.sh` 与 `tests/verify.py` | 评测维护者 | 前者由 Harbor 调用，后者是本题的验收入口，调度独立复测并写入 `/logs/verifier/reward.json` |
 | 独立端资产 | 任务方 | 隐藏轨迹、随机种子、可信基线与原始记录。与公开题目按版本绑定，不随候选工程交付 |
 
-#### Harbor 与 RSI-Infra Bench 的代码参考
+##### Harbor 与 RSI-Infra Bench 的代码参考
 
 [RSI-Infra Bench 的评测协议](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/docs/eval-protocol.md)规定每道题的代码版本、训练工作量、设备、数值要求和计时规则。[Harbor](https://github.com/harbor-framework/harbor/blob/b53b8134e1241686dca7759af188f987ecc48e8b/src/harbor/trial/trial.py#L583-L668)负责组织一次 Agent 运行及后续验证。下面按 [LLaVA 题目](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/tasks/llava/instruction.md)实际使用的 Harbor 0.24.0 说明接入方式，源码链接均固定到所查版本。
 
@@ -638,7 +671,7 @@ RSI 首轮只接入离线分析与计时检查，先用独立进程跑通完整�
 
 **先验证昇腾执行环境。** 用最小双卡样例检查设备分配与回收、HCCL 初始化、超时后整组退出、文件转交和独立环境复跑。验证 Agent 不可改写判题逻辑或奖励文件。若现有运行环境无法满足隔离要求，先通过集群独立作业执行复测，保留统一题面与验收接口。
 
-### 3.3 独立 Judge 的正确性检查与负例测试
+#### 独立 Judge 的正确性检查与负例测试
 
 LLaVA [数据检查](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/tasks/llava/instruction.md#L116-L130)核对每个优化器步的全局样本及重复次数，允许样本改变所在设备和微步。具身训练同样应允许重新分卡，同时核对轨迹窗口、源帧、动作与监督范围。
 
@@ -646,9 +679,9 @@ LLaVA [数据检查](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfb
 
 **判题程序先跑正例和负例。** 正常重放应通过正确性检查，原样提交不应获得加速奖励。分别注入相机错帧、动作掩码翻转、重复样本、错误归约和漏更新。例如双卡有效动作数分别为 1 和 3，损失和分别为 2 和 12，全局均值应为 3.5。若先求局部均值再平均得到 3，判题器必须拒绝。漏判时修正检查并重新标定。
 
-### 3.4 独立复测策略效果与端到端耗时
+#### 独立复测策略效果与端到端耗时
 
-产品入口和 Benchmark 共用[作业接口](#job-contract)与公开自测工具。日常训练由任务服务直接调度。正式评测或对照实验由 Harbor 控制单次试验的时限和环境，自研 Pipeline 作为参评 Agent 运行，只能使用题目分配的资源。Harbor 调用独立 Judge，Pipeline 无权选择最终复测结果。
+日常跨框架对照由训练基准工具直接运行，无需 Harbor。正式 RSI 评测或 Agent 对照实验由 Harbor 控制单次试验的时限和环境，自研 Pipeline 作为参评 Agent 运行，只能使用题目分配的资源。Harbor 调用独立 Judge，Pipeline 无权选择最终复测结果。
 
 ```mermaid
 sequenceDiagram
@@ -701,7 +734,8 @@ LLaVA 采用同容器断网复测，[验收脚本](https://github.com/DAGroup-PK
 | 阶段 | 交付内容 | 完成条件 |
 | --- | --- | --- |
 | 首版训练框架 | 训练包、Hyper 与 Torch 两种后端、数据和评测工具、GR00T 与 OpenWAM-α 配方 | 两套模型分别验证单卡、两种 FSDP2 的更新与同后端续训，导出模型可独立重载。Torch 路径在未安装 Hyper 和 RSI 的环境回归 |
-| 同步准备 Benchmark | GR00T 独立训练参考、Harbor 任务包、正确性检查和复测脚本 | 参考与质量门槛已标定，判题程序通过正负例检查，昇腾双卡可回收资源并转交工程 |
+| 同步建设 Training Benchmark | GR00T、OpenWAM-α 的配置适配、精度对照与性能报告 | 可从同一配置复跑支持的实现，定位首个差异，按计时范围查找基线 |
+| 标定 RSI Benchmark | GR00T 独立训练参考、Harbor 任务包、判题和复测脚本 | 质量门槛已标定，判题程序通过正负例检查，昇腾双卡可回收资源并转交工程 |
 | 接通 RSI 试验 | 会话或模型页启动、配方副本试跑与回退、工程打包与复跑 | 重复提交不重复占卡，断线后可查询和恢复，超预算停止。独立端能从交付包复跑并返回结果 |
 | 扩展模型与自主生成 | 按[模型接入顺序](#models)补齐其余四套配方。独立生成以 GR00T 为首个用例 | 各模型分别交付可运行配方。生成工程在未安装新仓训练包的环境完成多卡更新、续训和策略导出 |
 
@@ -710,6 +744,8 @@ LLaVA 采用同容器断网复测，[验收脚本](https://github.com/DAGroup-PK
 ### 4.2 用户收到的交付件
 
 **常规训练**直接提供训练记录、可恢复检查点、导出模型和对应处理器配置。
+
+**跨框架训练对照**提供原始及生效配置、差异表、环境与版本清单、复跑命令、逐步 `metrics.jsonl`、汇总 `summary.json` 和对比报告。
 
 **优化与生成任务**在任务页显示进度、停止原因、已消耗卡时和验收状态。用户可下载以下交付件，复跑无需再次调用智能体。
 
