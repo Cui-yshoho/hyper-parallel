@@ -2,9 +2,9 @@
 
 [文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [开发任务表](IMPLEMENTATION_TASKS.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime) · [训练对照](#training-benchmark) · [RSI 验收](#rsi-benchmark)
+[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime) · [策略推理与仿真](#evaluation) · [RL 对接](#rl-integration) · [训练对照](#training-benchmark) · [RSI 验收](#rsi-benchmark)
 
-**首版交付一个能独立安装的训练包。** 先接入 GR00T N1.7 和 OpenWAM-α，共用 WorldTrainer、数据读取与检查点管理。用户按模型名选择配方，按需选用 HyperParallel 或 PyTorch 原生 FSDP2。常规训练无需启动 Agent。
+**首版交付一个能独立安装的训练包。** 先接入 GR00T N1.7 和 OpenWAM-α，共用 WorldTrainer、数据读取与检查点管理。用户按模型名选择配方，按需选用 HyperParallel 或 PyTorch 原生 FSDP2。常规训练无需启动 Agent。 首版以 GR00T 微调后的策略推理和 LIBERO 多任务评测为交付目标，OpenWAM-α 先评测动作与视频预测。后续按需对接外部强化学习框架。
 
 **RSI 先优化已有配方，后续支持从任务规格自主生成训练系统。** 框架为 Agent 提供可复跑的起点，也为评测团队提供基线。独立生成时，Agent 可以自行实现数据读取、训练循环与分布式执行，交付的工程可脱离新仓训练包运行。两种实现按同一套训练要求验收。
 
@@ -27,7 +27,13 @@ flowchart TD
     D["DataPipeline"] -->|轨迹批次| T
     T -->|调用前向| R["模型适配代码"]
     T -->|同步与分片| H["HyperParallel 或 PyTorch"]
-    T --> W["检查点与导出模型"]
+    T --> W["续训检查点"]
+    T -->|按需导出| X["模型权重与处理器"]
+    X --> I["策略推理"]
+    I -->|动作| L["LIBERO"]
+    L -->|下一步观测| I
+    L --> Q["分任务成功率"]
+    X --> O["离线动作与视频误差"]
     U -->|优化或生成| P["RSI Pipeline"]
     C -->|已有工程| P
     S["任务规格与授权资产"] --> P
@@ -58,7 +64,7 @@ embodied/
 │   │   ├── groot_n17/
 │   │   │   ├── AGENTS.md
 │   │   │   ├── model.py          # 策略构建与动作损失
-│   │   │   └── processor.py      # 观测、动作及有效掩码
+│   │   │   └── libero.py         # GR00T 观测与控制动作转换
 │   │   ├── openwam_alpha/
 │   │   │   ├── AGENTS.md
 │   │   │   ├── model.py          # 联合前向与参数分组
@@ -76,11 +82,12 @@ embodied/
 │   ├── distributed/
 │   │   ├── hyper.py
 │   │   └── torch.py
+│   ├── recipes/                  # 随包提供的训练配方
 │   └── evaluation/
-│       ├── libero.py
-│       ├── action.py
-│       └── video.py
-├── recipes/                      # 按模型维护 YAML
+│       ├── reload.py             # 按模型重载导出目录
+│       ├── errors.py             # 离线动作与视频误差
+│       └── libero.py             # 公共回合执行与成功率统计
+├── integrations/rlinf/           # 后续可选适配，独立于训练包
 ├── examples/                     # 各模型的单步样例
 │   ├── groot_n17/train.py
 │   └── openwam_alpha/train.py
@@ -107,9 +114,10 @@ embodied/
 | 新仓模块（拟） | 维护职责 | 与其他项目的关系 |
 | --- | --- | --- |
 | `train.py`、`trainer.py`、`checkpoint.py` | 构建训练对象，调度反向和更新，保存与恢复训练状态 | 参考 Hyper 已有实现，训练包自行维护公共接口 |
-| `models/` | 按模型维护权重映射、原生前向、损失与处理器配置 | 优先接入发布方实现，登记可复跑的版本与资产来源 |
+| `models/` | 按模型维护权重映射、原生前向、损失、处理器和策略推理 | 优先接入发布方实现，登记可复跑的版本与资产来源 |
 | `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot 和模型原生处理器，支持按窗口回放 |
 | `evaluation/` | 重载导出模型，计算动作与视频误差，运行 LIBERO 闭环 | 训练用户可以独立调用。正式成绩由评测端复测后写入 |
+| `integrations/rlinf/`（规划） | 将模型的批量采样和训练前向接入 RLinf | 环境交互、轨迹收集与强化学习更新交给外部框架，常规训练无需安装 RLinf |
 | `rsi/` | 管理任务、预算和试验，修改已有工程或生成独立工程，打包交付 | 通过作业入口启动候选，按需调用 HyperInfraRSI 工具 |
 | `benchmarks/` | `training/` 对照不同训练实现，`rsi/` 验收 Agent 交付的工程 | `common/` 复用环境记录和产物归档代码。隐藏样本、冻结参考和成绩写权限由独立评测端保管 |
 | `distributed/` | 按配置选择一种后端，管理设备网格、分片、梯度同步、裁剪和分布式存储 | 按需导入，原生 PyTorch 路径可在未安装 Hyper 的环境中运行 |
@@ -140,24 +148,20 @@ flowchart TD
     D -->|轨迹批次| T["WorldTrainer"]
     S -->|前向与损失| T
     T -->|保存进度| C["checkpoint.py"]
-    T -->|导出模型| V["evaluation/"]
+    T -->|训练完成| K["train.py 按需调用 checkpoint.export"]
+    K -->|Recipe.export| V["export/"]
+    V -->|独立进程| Z["evaluation/reload.py"]
 ```
 
-图中两套模型和两种后端均按配方择一加载。以新仓拟定的 Python 接口为例，先读数据集元信息，供 GR00T 构建策略和处理器使用。再按模型声明冻结参数、执行分片，最后用分片后的参数构建优化器。
+[训练入口](../src/embodied/train.py)按名称加载一个模型配方和一个后端。[WorldTrainer](../src/embodied/trainer.py)创建采样窗口，先对模型分片，再用配方构建优化器。以下摘录省略了资产检查、随机种子和日志。
 
 ```python
-def train(cfg):
-    spec = get_model(cfg.model)
-    with init_backend(cfg.distributed) as backend:
-        meta = read_metadata(cfg.data)
-        processor = spec.build_processor(cfg, meta)
-        loader = build_loader(cfg.data, processor, backend)
-        model = spec.build_model(cfg, meta)
-        model = backend.parallelize(model, cfg.distributed)
-        optimizer = build_optimizer(model, cfg.training)
-        trainer = WorldTrainer(model, loader, optimizer, backend, cfg.training)
-        trainer.fit()
-        trainer.export(cfg.output_dir)
+with init_backend(cfg["distributed"]) as backend:
+    recipe = get_model(cfg["model"])(cfg, backend.device)
+    trainer = WorldTrainer(cfg, recipe, backend)
+    trainer.fit(resume)
+    if cfg["training"]["export"]:
+        export(recipe, backend, trainer.model, output, trainer.step)
 ```
 
 模型注册表只保存名称和对应的包路径，选中模型后才加载依赖。YAML 描述模型、数据和训练参数，不再嵌套 `_target_` 或方法调用列表，Python 明确写出构建顺序。完整解析配置随训练结果保存，包括默认值、模型版本、数据版本和后端。
@@ -379,7 +383,7 @@ distributed:
 output_dir: outputs/groot_n17
 ```
 
-1. **读取轨迹。** `groot_n17/processor.py` 依据[策略配置与帧偏移](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L34-L57)选取相机画面、状态和动作区间。复用 LeRobot 的预处理器和视觉语言处理器，保留 `action_mask`。
+1. **读取轨迹。** [GR00T 配方](../src/embodied/models/groot_n17/model.py)将策略配置传给 LeRobot 构建数据集，使用数据集元信息和统计量初始化处理器。`Recipe.batch` 组批后按 `action_mask` 统计有效动作坐标。
 2. **构建模型。** `groot_n17/model.py` 使用[基础权重与数据集元信息](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)构建策略。现有策略内部直接调用子模型的 `forward`，首版在最外层包装 FSDP2，训练时经 `model(batch)` 触发分片钩子。
 3. **训练与交付。** 模型返回动作损失和有效元素数。若题目要求全局均值，先汇总各卡和累积窗口的有效计数，再按后端梯度归约方式缩放。导出策略、处理器和归一化配置，在独立进程重载后运行 LIBERO。
 
@@ -429,17 +433,54 @@ architecture.load_checkpoint(str(weights), strict=True)
 | OpenWAM-α 联合训练 | 提供双相机窗口与动作序列 | 调用原生联合前向，保留视频与动作指标 | 用总损失反向，分项记录 |
 
 <a name="evaluation"></a>
-### 1.5 Evaluation · 模型导出与效果评测
+### 1.5 策略推理与仿真评测
 
-训练结束后，使用导出的权重、模型配置、处理器和归一化统计，在独立进程重载模型。评测结果关联模型版本、数据版本和样本标识，便于定位具体轨迹上的误差。
+**首版以 GR00T 在 LIBERO Spatial 上完成多任务评测为目标。** [两套配方已完成导出和独立进程重载](../QUICKSTART.md)。重载检查权重和配置能否恢复，离线预测检查输出误差，仿真评测检查策略能否根据新观测持续调整动作并完成任务。
 
-| 评测任务 | 运行方式 | 输出 |
+#### 从训练导出到策略推理
+
+启用 `--export` 后，[checkpoint.export](../src/embodied/checkpoint.py) 调用模型的 `Recipe.export` 写入 `export/`。评测进程通过 [reload_model](../src/embodied/evaluation/reload.py) 恢复原生模型并切换到评测模式。续训使用另存的训练检查点。仿真依赖仅在运行闭环时加载。
+
+| 模型 | 当前代码 | 下一步 |
 | --- | --- | --- |
-| 动作预测 | 在相同观测窗口下，按模型约定还原动作坐标和量纲，排除补齐步与无效维度 | 分动作维度的误差与有效元素数 |
-| 视频预测 | 固定条件帧、动作、随机种子和预测区间，仅比较目标帧。联合预测任务另报动作误差 | 按预测步统计的视频误差与有效帧数 |
-| LIBERO 闭环 | 复用 Hyper 的[策略构建](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/evaluation/libero.py#L42-L77)与[回合执行](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/evaluation/libero.py#L95-L138)，在相同任务和初始状态下比较策略 | 各任务成功回合数、总回合数、成功率和失败记录 |
+| GR00T N1.7 | [模型配方](../src/embodied/models/groot_n17/model.py)导出权重、配置与前后处理器。当前重载仍需原始模型和处理器路径 | 固定同一条观测与指令，对比导出前后的动作，核对双相机顺序、相对动作基准、反归一化和夹爪方向 |
+| OpenWAM-α | [模型配方](../src/embodied/models/openwam_alpha/model.py)导出权重、配置、分词器、转换规则和归一化统计。当前可重载网络 | 先接通离线动作与视频预测。具备从当前观测生成控制动作的路径后，再适配仿真回合 |
 
-[历史记录](reference/STATUS.md)中 GR00T 和 π0.5 各有一次闭环试跑，只能确认策略能加载并执行。首题仍需独立 LeRobot 参考和多任务结果。Evaluation 提供日常评测工具，正式 Judge 自行重载候选并在隐藏样本上复测。
+离线评测复用 [errors.py](../src/embodied/evaluation/errors.py)。动作还原到物理量纲，排除补齐步和无效坐标，按维度统计平均绝对误差。视频固定条件帧、随机种子与预测区间，在像素空间逐帧统计误差，掩码排除条件帧。两项均报告有效计数。
+
+#### GR00T 在 LIBERO 中的单回合执行流程
+
+```mermaid
+sequenceDiagram
+    participant E as 评测程序
+    participant P as GR00T 策略
+    participant L as LIBERO 环境
+    E->>P: reset 清空动作队列和处理器状态
+    E->>L: 按任务和种子重置环境
+    L-->>E: 初始观测
+    loop 直到成功、终止、截断或达到步数上限
+        E->>P: 当前观测和任务指令
+        P-->>E: 一步控制动作
+        E->>L: 检查七维动作后执行
+        L-->>E: 新观测、奖励和任务状态
+    end
+    E->>E: 记录回合结果并按任务汇总
+```
+
+[模型适配器](../src/embodied/models/groot_n17/libero.py)负责把主相机、腕部相机、机器人状态和指令转换为模型输入，调用 `select_action`，再将输出转换为环境动作。[公共评测程序](../src/embodied/evaluation/libero.py)只要求策略提供 `reset`、`act` 和 `close`。七维动作是 LIBERO 控制器的约定。当前命令行入口加载 GR00T，其他策略可实现同一接口后调用 `evaluate_libero`。
+
+**成功率按任务统计。** 固定任务列表、初始状态、种子、仿真预热步数和回合上限，配对比较微调前后的策略。以 `info["is_success"]` 判定成功，报告成功回合数、总回合数、成功率和 95% 置信区间。达到步数上限仍未成功的回合计入分母。另需保存初始状态标识和结束原因，执行异常单列，回合缺失时标记结果不完整。
+
+[旧分支的试跑](reference/STATUS.md)仅供追溯。新项目尚缺多任务结果。日常评测使用公开任务，正式 RSI 验收由独立 Judge 在隐藏任务上重新执行。仿真耗时与训练吞吐分开报告。
+
+<a name="rl-integration"></a>
+#### 强化学习扩展 · 先对接 RLinf
+
+首版聚焦 PT、SFT 和策略评测。GR00T 闭环稳定后，优先评估 [RLinf 的策略接口](https://rlinf.readthedocs.io/zh-cn/latest/rst_source/reference/api/models.html)。适配代码放在可选的 `integrations/rlinf/`，保留 WorldTrainer 现有训练循环。
+
+1. **先复现策略行为。** 从同一份 SFT 导出目录加载权重和处理器，按 `BasePolicy.predict_action_batch` 接入批量观测。固定采样条件，逐环境对照单回合策略的动作顺序、执行步数和重置行为。
+2. **再对接策略更新。** 现有 `act` 只返回控制动作。结合所选算法实现 `forward` 和 `default_forward`，核对采样时需保留的模型输入、动作和策略版本。若算法依赖动作对数概率或价值估计，先确认模型能够提供相应输出并复算，再启用更新。
+3. **复用同一套评测。** 由 RLinf 负责[轨迹收集](https://rlinf.readthedocs.io/en/release-v0.4/rst_source/concepts/trajectory_collector.html)、奖励处理和策略更新。将更新后的权重转换回可重载格式，在相同 LIBERO 任务和初始状态下与 SFT 策略比较。
 
 <a name="agent-ready"></a>
 ### 1.6 面向 Agent 的模型接入与单步验证
@@ -729,21 +770,23 @@ LLaVA 采用同容器断网复测，[验收脚本](https://github.com/DAGroup-PK
 <a name="release-plan"></a>
 ### 4.1 发布与联调顺序
 
-[开发任务表](IMPLEMENTATION_TASKS.md)按交付件列出 19 项工作。下表说明各阶段可以交付什么，以及哪些工作可并行开展。
+[开发任务表](IMPLEMENTATION_TASKS.md)按交付件列出 21 项工作。下表说明各阶段可以交付什么，以及哪些工作可并行开展。
 
 | 阶段 | 交付内容 | 完成条件 |
 | --- | --- | --- |
 | 首版训练框架 | 训练包、Hyper 与 Torch 两种后端、数据和评测工具、GR00T 与 OpenWAM-α 配方 | 两套模型分别验证单卡、两种 FSDP2 的更新与同后端续训，导出模型可独立重载。Torch 路径在未安装 Hyper 和 RSI 的环境回归 |
+| 首版策略评测 | GR00T 策略推理、LIBERO 多任务报告和 OpenWAM-α 离线预测 | 导出前后动作可对照，回合可按任务与初始状态复跑，离线报告含有效计数 |
 | 同步建设 Training Benchmark | GR00T、OpenWAM-α 的配置适配、精度对照与性能报告 | 可从同一配置复跑支持的实现，定位首个差异，按计时范围查找基线 |
 | 标定 RSI Benchmark | GR00T 独立训练参考、Harbor 任务包、判题和复测脚本 | 质量门槛已标定，判题程序通过正负例检查，昇腾双卡可回收资源并转交工程 |
 | 接通 RSI 试验 | 会话或模型页启动、配方副本试跑与回退、工程打包与复跑 | 重复提交不重复占卡，断线后可查询和恢复，超预算停止。独立端能从交付包复跑并返回结果 |
 | 扩展模型与自主生成 | 按[模型接入顺序](#models)补齐其余四套配方。独立生成以 GR00T 为首个用例 | 各模型分别交付可运行配方。生成工程在未安装新仓训练包的环境完成多卡更新、续训和策略导出 |
+| 后续 RL 对接 | GR00T 与 RLinf 的可选适配样例 | 先复现批量采样，再按选定算法验证更新，导回策略并复用 LIBERO 评测 |
 
 **公共工程与首版同步交付。** 参考 Hyper 的[安装脚本](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/setup.py)梳理依赖，单独发布训练包，RSI 和 Harbor 按需安装。CI 分后端执行[单步样例](#one-step)，检查三份输出的格式和更新结果，再验证续训与重载。两套入门示例分别给出数据准备、权重获取、训练和评测步骤。模型贡献指南列出适配接口、回归样例及支持的硬件和依赖版本。
 
 ### 4.2 用户收到的交付件
 
-**常规训练**直接提供训练记录、可恢复检查点、导出模型和对应处理器配置。
+**常规训练**直接提供训练记录、可恢复检查点、导出模型和对应处理器配置。 运行评测后另附离线误差或分任务成功率、回合明细与环境配置。
 
 **跨框架训练对照**提供原始及生效配置、差异表、环境与版本清单、复跑命令、逐步 `metrics.jsonl`、汇总 `summary.json` 和对比报告。
 

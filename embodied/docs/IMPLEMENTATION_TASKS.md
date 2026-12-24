@@ -12,7 +12,7 @@
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
 <tbody>
 <tr>
-<td rowspan="3"><strong>具身训练框架</strong></td>
+<td rowspan="5"><strong>具身训练框架</strong></td>
 <td><strong>Trainer</strong></td>
 <td>构建 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 与<a href="EMBODIED_RSI.md#backends">双后端</a></td>
 <td><strong>已跑通</strong>　<a href="../src/embodied/trainer.py">WorldTrainer</a> 支持单卡、Torch 和 Hyper FSDP2，已验证双卡更新、同后端续训和 GR00T 梯度累积。</td>
@@ -23,15 +23,24 @@
 <td><strong>已接入</strong>　两套真实配方共用<a href="../src/embodied/data/loader.py">窗口采样</a>，记录轨迹编号和起始帧。待补齐相机逐帧回放记录。</td>
 </tr>
 <tr>
-<td><strong>Evaluation</strong></td>
-<td>导出并重载策略，评测动作和视频预测</td>
-<td><strong>部分验证</strong>　两种模型均已导出并在独立进程<a href="../src/embodied/evaluation/reload.py">重载</a>。待验证 LIBERO 闭环和离线预测误差。</td>
+<td rowspan="2"><strong><a href="EMBODIED_RSI.md#evaluation">推理与评测</a></strong></td>
+<td>核对 GR00T 导出前后的动作，接通 OpenWAM-α 离线预测</td>
+<td><strong>部分验证</strong>　两套模型均已<a href="../src/embodied/evaluation/reload.py">重载</a>。用固定观测核对 GR00T 动作还原和夹爪方向。将 OpenWAM-α 的动作与视频预测接入<a href="../src/embodied/evaluation/errors.py">误差统计</a>。</td>
+</tr>
+<tr>
+<td>运行 GR00T 在 LIBERO Spatial 的多任务评测</td>
+<td><strong>已有入口</strong>　已实现<a href="../src/embodied/models/groot_n17/libero.py">策略推理</a>和<a href="../src/embodied/evaluation/libero.py">回合统计</a>。补记初始状态和结束原因，配对复跑微调前后策略，报告各任务成功率与置信区间。</td>
+</tr>
+<tr>
+<td><strong><a href="EMBODIED_RSI.md#rl-integration">RL 对接</a></strong></td>
+<td>用 GR00T 导出策略对接 RLinf</td>
+<td><strong>后续评估</strong>　闭环稳定后先核对批量采样与回合重置，再按算法补齐训练前向和采样记录。由 RLinf 更新策略，导回权重后复测 LIBERO。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
-<td><strong>已接入</strong>　<a href="../src/embodied/models/groot_n17/AGENTS.md">新配方</a>已验证动作掩码计数、单卡和双卡续训。待完成微调和多任务闭环。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/models/groot_n17/AGENTS.md">新配方</a>已验证动作掩码计数、单卡和双卡续训。待完成微调并交付权重、处理器及原始依赖路径清单。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
