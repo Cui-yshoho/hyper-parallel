@@ -4,6 +4,7 @@
 | --- | --- |
 | [**方案设计**](DESIGN_NOTES.md) | 已定稿的技术报告。介绍具身训练的特点、模型与数据生态、并行需求和 RSI 研究方向。 |
 | [**开发任务表**](IMPLEMENTATION_TASKS.md) | 按训练框架、Models、RSI Pipeline、Benchmark 和公共工程列出 19 项交付任务及进展。 |
+| [**跨框架训练基准**](TRAINING_BENCHMARK.md) | PT 与 SFT 的参考实现、统一配置、精度对照、性能测量和基线管理。 |
 | [**整体架构方案**](EMBODIED_RSI.md) | 独立建仓的工程设计。包含代码目录、双后端、模型接入、Agent 单步验证和独立验收。 |
 
 [项目首页](../README.md) · [开发边界与实验基准](../AGENTS.md)

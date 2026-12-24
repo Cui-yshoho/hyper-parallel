@@ -1,6 +1,6 @@
 # 具身训练框架与 RSI
 
-[方案设计](docs/DESIGN_NOTES.md) · [开发任务表](docs/IMPLEMENTATION_TASKS.md) · [整体架构方案](docs/EMBODIED_RSI.md)
+[方案设计](docs/DESIGN_NOTES.md) · [开发任务表](docs/IMPLEMENTATION_TASKS.md) · [整体架构方案](docs/EMBODIED_RSI.md) · [跨框架训练基准](docs/TRAINING_BENCHMARK.md)
 
 这里是独立具身训练项目的开发目录，暂用 `embodied` 作为目录名。当前仅建立文档与开发约定，训练代码、打包和 CI 尚未接入。首批模型为 GR00T N1.7 和 OpenWAM-α。
 
