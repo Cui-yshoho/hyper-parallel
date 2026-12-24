@@ -2,9 +2,9 @@
 
 [架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md) · [模型与训练记录](hyper-embodied-training-plan.md)
 
-**首版优先交付训练框架、GR00T N1.7 和 OpenWAM-α 两套配方及独立安装包。** 同步准备 GR00T 的训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
+**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。** 同步准备 GR00T 的训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
 
-进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/ebc7cae94de8cc6a741e7a02bb40a8dea53e5469)与[验证记录](STATUS.md)。已有配方仍需迁移到新仓。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
+进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](STATUS.md)。现有验证限于 Hyper 分支。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -12,13 +12,13 @@
 <tr>
 <td rowspan="3"><strong>具身训练框架</strong></td>
 <td><strong>Trainer</strong></td>
-<td>联合构建 WorldTrainer 与 ModelRuntime</td>
-<td><strong>待迁移</strong>　复用 Hyper 的 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324">训练循环</a>和<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，统一单卡训练、FSDP2 梯度累积、参数更新和<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">断点恢复</a>。</td>
+<td>构建 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 与<a href="EMBODIED_RSI.md#backends">双后端</a></td>
+<td><strong>待开发</strong>　参考 Hyper 的 <a href="../../../hyper_parallel/trainer/vlm_trainer.py#L264-L324">训练循环</a>和<a href="../../../hyper_parallel/models/embodied.py">模型构建逻辑</a>，验证单卡及两种 FSDP2 的梯度累积、参数更新和同后端<a href="../../../hyper_parallel/trainer/callbacks/checkpoint_callback.py#L312-L350">断点恢复</a>。</td>
 </tr>
 <tr>
 <td><strong>DataPipeline</strong></td>
 <td>接入轨迹读取、预处理与组批</td>
-<td><strong>待适配</strong>　已有 <a href="../../../hyper_parallel/data/embodied/dataset.py">LeRobot 读取入口</a>、<a href="../../../hyper_parallel/data/embodied/processor.py">模型处理器</a>和<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批</a>。待按窗口回放各路相机画面、动作与有效掩码。</td>
+<td><strong>待适配</strong>　已有 <a href="../../../hyper_parallel/data/embodied/dataset.py">LeRobot 读取入口</a>、<a href="../../../hyper_parallel/data/embodied/processor.py">模型处理器</a>和<a href="../../../hyper_parallel/data/batching/__init__.py">固定组批</a>。按模型名加载处理器，回放各路画面、动作与掩码。</td>
 </tr>
 <tr>
 <td><strong>Evaluation</strong></td>
@@ -29,11 +29,11 @@
 <td rowspan="6"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
-<td><strong>首批迁移</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">现有配方</a>已验证单步更新和双卡续训。待完成全程微调并重载策略，跑多任务闭环。</td>
+<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml">现有配方</a>已验证单步更新和双卡续训。按<a href="EMBODIED_RSI.md#groot-integration">数据集元信息构建策略</a>，核对有效动作数，完成微调和多任务闭环。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
-<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml">现有配方</a>有<a href="../../../scripts/verify_pi05_resume.py">双卡恢复对照</a>。待迁移训练与导出入口，补多任务评测。</td>
+<td><strong>已有配方</strong>　<a href="../../../hyper_parallel/models/pi05/recipes/libero_spatial.yaml">现有配方</a>有<a href="../../../scripts/verify_pi05_resume.py">双卡恢复对照</a>。待接入训练与导出入口，补多任务评测。</td>
 </tr>
 <tr>
 <td><strong>WM</strong></td>
@@ -43,7 +43,7 @@
 <tr>
 <td rowspan="3"><strong>WAM</strong></td>
 <td><a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM-α</a> · 双相机视频与动作联合训练</td>
-<td><strong>首批迁移</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">现有配方</a>已完成 CPU 缩小模型对照。待用完整权重跑多卡训练，核对两项损失和参数更新。</td>
+<td><strong>首批接入</strong>　<a href="../../../hyper_parallel/models/openwam_alpha/recipes/libero.yaml">现有配方</a>已完成 CPU 缩小模型对照。按<a href="EMBODIED_RSI.md#openwam-integration">原生加载顺序</a>恢复完整权重，复测多卡联合更新和两项损失。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
@@ -96,7 +96,7 @@
 <td rowspan="2"><strong>公共工程</strong></td>
 <td rowspan="2"><strong>建仓与发布</strong></td>
 <td>发布独立训练包并建立 CI 回归</td>
-<td><strong>待建设</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper。新仓拆分可选依赖，在未安装 RSI 的环境回归首批配方的训练、续训与重载。</td>
+<td><strong>待建设</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper。按后端独立安装，回归首批配方的训练、续训和重载。Torch 测试环境不装 Hyper。</td>
 </tr>
 <tr>
 <td>发布两套入门示例与模型贡献指南</td>
