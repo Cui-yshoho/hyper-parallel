@@ -1,6 +1,8 @@
-# 独立具身训练框架 · 开发任务表
+# 具身训练框架与 RSI · 开发任务表
 
 [架构方案](EMBODIED_RSI.md) · [实验进展](STATUS.md) · [验收协议](ACCEPTANCE.md) · [模型与训练记录](hyper-embodied-training-plan.md)
+
+**当前优先交付训练框架。** 首版完成独立安装、GR00T 与 OpenWAM-α 训练、多卡续训和导出重载。同步建设独立参考与 Judge。后续先优化和重构已有工程，再从规格生成独立训练系统。见[实施顺序](EMBODIED_RSI.md#release-plan)。
 
 **进展口径**　依据 [HyperParallel 具身分支 bdd1f644](https://github.com/Cui-yshoho/hyper-parallel/tree/bdd1f64435cdf65f071bbc35e7bb2d8bcb3758c1) 的代码与历史记录。已有配方和短程验证不代表新仓完成迁移。待适配表示已有可复用组件，仍需接入具身任务。
 
@@ -113,8 +115,8 @@
 </tr>
 <tr>
 <td rowspan="4"><strong>分布式训练</strong></td>
-<td>后端接口</td>
-<td><strong>待开发</strong>　从<a href="../../../hyper_parallel/models/embodied.py">具身构建入口</a>抽出统一的启动、恢复、更新检查和导出接口。</td>
+<td>分布式后端适配</td>
+<td><strong>待开发</strong>　从<a href="../../../hyper_parallel/models/embodied.py">具身构建入口</a>分离设备网格、分片与同步配置，先接 HyperParallel。</td>
 </tr>
 <tr>
 <td>HyperParallel FSDP2</td>
@@ -125,8 +127,8 @@
 <td><strong>待开发</strong>　用同一份输入和权重建立对照，验证判题程序不依赖 Hyper 对象。</td>
 </tr>
 <tr>
-<td>专用训练实现</td>
-<td><strong>待开发</strong>　约定外部工程启动方式、参数映射和交付格式，允许替换训练循环。</td>
+<td>训练作业接口</td>
+<td><strong>待开发</strong>　按<a href="EMBODIED_RSI.md#job-contract">作业接口</a>提供启动、恢复、参数映射和导出，供独立端复跑。</td>
 </tr>
 <tr>
 <td rowspan="4"><strong>并行与通信优化</strong></td>
@@ -200,10 +202,28 @@
 <td><strong>待开发</strong>　先保留上游启动入口作参考，再适配算子和权重加载。单卡数值对齐后验证 FSDP2，长视频再测 CP。</td>
 </tr>
 <tr>
-<td rowspan="25"><strong>RSI Pipeline</strong></td>
+<td rowspan="4"><strong>公共工程</strong></td>
+<td rowspan="4"><strong>建仓与发布</strong></td>
+<td>独立建仓与安装包</td>
+<td><strong>待开发</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper，具身新仓需单独打包并拆分可选依赖。</td>
+</tr>
+<tr>
+<td>CI 回归</td>
+<td><strong>待开发</strong>　在不安装 RSI 的环境验证两套配方，覆盖 CPU 用例、昇腾多卡、续训与重载。</td>
+</tr>
+<tr>
+<td>版本与兼容性</td>
+<td><strong>待开发</strong>　按模型维护训练后端、硬件与依赖版本矩阵。</td>
+</tr>
+<tr>
+<td>使用文档与社区</td>
+<td><strong>待建设</strong>　将现有配方整理为入门示例，补充模型、题目贡献指南。</td>
+</tr>
+<tr>
+<td rowspan="30"><strong>RSI Pipeline</strong></td>
 <td rowspan="5"><strong>AI 入口与任务管理</strong></td>
 <td>自然语言启动</td>
-<td><strong>待开发</strong>　将用户需求转成模型、数据、资源和质量要求，调用训练入口。</td>
+<td><strong>待开发</strong>　将用户需求转成模型、数据、资源和质量要求，按常规训练、优化或生成分派任务。</td>
 </tr>
 <tr>
 <td>任务模板匹配</td>
@@ -239,13 +259,13 @@
 <td><strong>待适配</strong>　利用上游算子与通信分析结果，定位拖慢完整更新的阶段。</td>
 </tr>
 <tr>
-<td rowspan="4"><strong>自主优化</strong></td>
+<td rowspan="5"><strong>已有工程优化与重构</strong></td>
 <td>优化计划</td>
 <td><strong>待开发</strong>　按诊断证据生成假设，限定可修改范围与停止条件。</td>
 </tr>
 <tr>
-<td>代码与配置生成</td>
-<td><strong>待开发</strong>　在副本生成补丁，记录父版本、依赖和预期收益。</td>
+<td>框架内优化</td>
+<td><strong>待开发</strong>　在配方副本生成补丁，保留并核验题面指定的 Hyper 执行路径。</td>
 </tr>
 <tr>
 <td>并行策略搜索</td>
@@ -254,6 +274,27 @@
 <tr>
 <td>离线仿真</td>
 <td><strong>待适配</strong>　评估 HyperInfraRSI 仿真覆盖率，用昇腾实测校准耗时和显存。</td>
+</tr>
+<tr>
+<td>开放重构</td>
+<td><strong>待开发</strong>　从同一副本出发，允许替换训练循环、数据管线与后端，记录实际使用的组件。</td>
+</tr>
+<tr>
+<td rowspan="4"><strong><a href="EMBODIED_RSI.md#generation">从规格自主生成</a></strong></td>
+<td>任务规格解析</td>
+<td><strong>后续开发</strong>　读取模型资产、样本计划、动作约定、更新规则和资源上限，检查规格是否完整。</td>
+</tr>
+<tr>
+<td>初始工程生成</td>
+<td><strong>后续开发</strong>　从空工作区生成数据读取、权重加载、前向和更新代码，跑通公开样例。</td>
+</tr>
+<tr>
+<td>多卡训练与恢复</td>
+<td><strong>后续开发</strong>　生成并行配置、同步、保存、恢复和导出逻辑，核对多卡更新。</td>
+</tr>
+<tr>
+<td>独立构建与复跑</td>
+<td><strong>后续开发</strong>　移除对原工作区和新仓训练包的依赖，按题面允许的库重建环境。</td>
 </tr>
 <tr>
 <td rowspan="4"><strong>实验管理</strong></td>
@@ -300,7 +341,7 @@
 </tr>
 <tr>
 <td>一键复跑</td>
-<td><strong>待开发</strong>　在干净环境验证无需 Agent 即可复跑。</td>
+<td><strong>待开发</strong>　用交付包和授权资产直接启动，无需再次调用 Agent。</td>
 </tr>
 <tr>
 <td>性能与质量报告</td>
@@ -322,7 +363,7 @@
 </tr>
 <tr>
 <td>独立验收环境</td>
-<td><strong>待开发</strong>　只转交候选工程，隔离隐藏样本、判题程序与成绩写权限。</td>
+<td><strong>待开发</strong>　生成题不下发参考工程，隔离隐藏样本、判题程序与成绩写权限。</td>
 </tr>
 <tr>
 <td>资源回收</td>
@@ -368,7 +409,7 @@
 </tr>
 <tr>
 <td>评分与回传</td>
-<td><strong>待开发</strong>　质量通过后计算加速比，区分候选失败与环境异常。</td>
+<td><strong>待开发</strong>　分开记录训练达标与加速收益，区分候选失败与环境异常。</td>
 </tr>
 <tr>
 <td rowspan="4"><strong>对照评测</strong></td>
@@ -377,7 +418,7 @@
 </tr>
 <tr>
 <td>从规格生成工程</td>
-<td><strong>已有方案</strong>　比较是否提供 Hyper 对达标率与卡时的影响。</td>
+<td><strong>已有方案</strong>　两组均从空工作区开始，仅改变是否提供 Hyper，比较达标率与卡时。</td>
 </tr>
 <tr>
 <td>跨 Agent 成本对比</td>
@@ -386,24 +427,6 @@
 <tr>
 <td>自改进能力评测</td>
 <td><strong>已有方案</strong>　对照固定流程和逐代更新流程，计入规则更新成本。</td>
-</tr>
-<tr>
-<td rowspan="4"><strong>公共工程</strong></td>
-<td rowspan="4"><strong>建仓与发布</strong></td>
-<td>独立建仓与安装包</td>
-<td><strong>待开发</strong>　现有<a href="../../../setup.py">安装脚本</a>属于 Hyper，具身新仓需单独打包并拆分可选依赖。</td>
-</tr>
-<tr>
-<td>CI 回归</td>
-<td><strong>待开发</strong>　迁移 CPU 用例，新增昇腾多卡和模型接入回归。</td>
-</tr>
-<tr>
-<td>版本与兼容性</td>
-<td><strong>待开发</strong>　按模型维护训练后端、硬件与依赖版本矩阵。</td>
-</tr>
-<tr>
-<td>使用文档与社区</td>
-<td><strong>待建设</strong>　将现有配方整理为入门示例，补充模型、题目贡献指南。</td>
 </tr>
 </tbody>
 </table>
