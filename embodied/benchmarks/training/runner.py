@@ -38,6 +38,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -88,14 +89,27 @@ def support(plan: dict, name: str) -> None:
         raise ValueError("Expected torch, multi-device hyper or single-device lerobot")
 
 
-def _launch(command, directory, timeout):
+def _launch(command, directory, timeout, progress=None):
     with (directory / "run.log").open("x", encoding="utf-8") as log:
         env = os.environ.copy()
         if "lerobot" in command:
             env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         try:
-            if proc.wait(timeout=timeout):
+            if progress is None:
+                proc.wait(timeout=timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while proc.poll() is None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    try:
+                        proc.wait(timeout=min(1, remaining))
+                    except subprocess.TimeoutExpired:
+                        progress()
+                progress()  # Include the final flushed record.
+            if proc.returncode:
                 raise RuntimeError(f"Worker failed, see {log.name}")
         finally:
             if proc.poll() is None:
@@ -104,7 +118,7 @@ def _launch(command, directory, timeout):
 
 
 def launch_worker(python: str, name: str, root: Path, directory: Path, count: int,
-                  timeout: int, diagnostic: bool = False) -> str:
+                  timeout: int, diagnostic: bool = False, *, progress=None) -> str:
     """Run the selected backend once in a clean process or torchrun group."""
     command = [python]
     if name == "fastwam":
@@ -123,7 +137,7 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
         command.append("--diagnostic")
     line = shlex.join(command)
     (directory / "command.txt").write_text(line, encoding="utf-8")
-    _launch(command, directory, timeout)
+    _launch(command, directory, timeout, progress)
     return line
 
 

@@ -20,7 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from benchmarks.training import groot
 from benchmarks.training.groot_split import partition
@@ -45,6 +45,21 @@ def rollout(successes):
 
 
 class TestGrootBaseline(unittest.TestCase):
+    def test_portable_reload(self):
+        """Load an accelerator export on CPU without relaxing strict state checks."""
+        from embodied.evaluation.reload import reload_model
+
+        path = Path("export")
+        model, policies, factory = Mock(), Mock(), Mock()
+        config = policies.PreTrainedConfig.from_pretrained.return_value
+        load = model.GrootPolicy.from_pretrained
+        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies, factory]):
+            policy = reload_model("groot_n17", path)
+        policies.PreTrainedConfig.from_pretrained.assert_called_once_with(
+            path, local_files_only=True, cli_overrides=["--device=cpu"])
+        load.assert_called_once_with(path, config=config, local_files_only=True, strict=True)
+        self.assertIs(policy, load.return_value.eval.return_value)
+
     def test_whole_episodes(self):
         episodes = [dict(episode_index=i, dataset_from_index=5 * i, dataset_to_index=5 * i + 5,
                          tasks=[str(i % 2)]) for i in range(4)]

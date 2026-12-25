@@ -34,7 +34,11 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None) -> tor
             policy = import_module("embodied.models.pi05.model").load_policy(path)
         else:
             cls = import_module("lerobot.policies.groot.modeling_groot").GrootPolicy
-            policy = cls.from_pretrained(path, local_files_only=True, strict=True)
+            # LeRobot cannot parse an exported NPU device. The caller places the reloaded policy.
+            config = import_module("lerobot.configs.policies").PreTrainedConfig.from_pretrained(
+                path, local_files_only=True, cli_overrides=["--device=cpu"],
+            )
+            policy = cls.from_pretrained(path, config=config, local_files_only=True, strict=True)
         factory = import_module("lerobot.policies.factory")
         factory.make_pre_post_processors(policy_cfg=policy.config, pretrained_path=str(path))
     elif model == "fastwam":

@@ -6,18 +6,28 @@
 #charts{margin:18px 0 6px}#charts th,#charts td{padding:14px 22px;width:23%}#charts td:first-child{width:31%;font-size:16px}
 #charts td small{display:inline-block;margin-left:12px;font-weight:400}#charts td:not(:first-child){color:#758097}
 @media(max-width:850px){.evidence{grid-template-columns:1fr}#charts td small{display:block;margin:0}#charts th,#charts td{padding:10px;font-size:13px}dl{gap:15px;flex-wrap:wrap}.model button{flex:1;white-space:nowrap}}
-</style></head><body><header><div class="wrap"><nav><b>Embodied<span>Bench</span> / Training</b><div class="flex"><a href="#results">结果对比</a><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/e4d9898b50bdf8a719b8dee5e4d0c9edfe67b65a/embodied/benchmarks/training/README.md">GitHub ↗</a></div></nav></div></header>
+</style></head><body><header><div class="wrap"><nav><b>Embodied<span>Bench</span> / Training</b><div class="flex"><a href="#results">结果对比</a><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">GitHub ↗</a></div></nav></div></header>
 <main><div class="hero"><div><div class="kicker">EMBODIED AI　/　TRAINING SYSTEMS</div><h1>Training <span>Benchmark</span></h1><p>同一模型，比较官方实现、开源框架与 WorldTrainer 的训练性能和精度。</p></div><svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
 <section id="results"><div class="flex"><div class="model" id="models"></div><span class="conditions">默认性能测试　预热 10 步 · 计时 50 步 · 重复 3 轮</span></div>
-<div class="card scroll" id="charts"></div><small>— 表示暂无可比实测数据。</small>
-</section><footer class="flex"><span>2026-12-25　·　standalone　/　e4d9898b</span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/e4d9898b50bdf8a719b8dee5e4d0c9edfe67b65a/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer></main><script>
+<div class="card scroll" id="charts"></div><small>— 表示暂无可比实测数据。</small><p id="scope"></p>
+</section><footer class="flex"><span>2026-12-25　·　standalone　/　907c0e2a + 本轮修改</span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer></main><script>
 const names=['GR00T N1.7','π0.5','OpenWAM-α','Fast-WAM'], ids=['groot_n17','pi05','openwam_alpha','fastwam'];
 const impls=[[['Isaac-GR00T','官方实现'],['LeRobot','开源框架'],['WorldTrainer','本项目']],[['openpi','官方实现'],['LeRobot','开源框架'],['WorldTrainer','本项目']],[['OpenWAM','官方实现'],['WorldTrainer','本项目']],[['FastWAM','官方实现'],['WorldTrainer','本项目']]];
+const grootResults = {
+  LeRobot: ['1.688', '30.954'],
+  WorldTrainer: ['1.648', '30.949']
+};
 const q=x=>document.querySelector(x);
 q('#models').innerHTML=names.map((n,i)=>'<button data-id="'+i+'">'+n+'</button>').join('');
 function render(i){
 q('#models').querySelectorAll('button').forEach((b,j)=>{b.classList.toggle('active',i===j);b.setAttribute('aria-pressed',i===j)});
-q('#charts').innerHTML='<table aria-label="'+names[i]+' 性能与精度"><thead><tr><th>训练实现</th><th>吞吐量 ↑ (samples/s)</th><th>峰值显存 ↓ (GiB)</th><th>精度对照</th></tr></thead><tbody>'+impls[i].map(([n,role])=>'<tr><td>'+n+'<small>'+role+'</small></td><td>—</td><td>—</td><td>'+(i===0&&n!=='Isaac-GR00T'?'<span class="tag">2 步抽检一致</span>':'—')+'</td></tr>').join('')+'</tbody></table>';
+q('#charts').innerHTML='<table aria-label="'+names[i]+' 性能与精度"><thead><tr><th>训练实现</th><th>吞吐量 ↑ (samples/s)</th><th>峰值显存 ↓ (GiB)</th><th>精度对照</th></tr></thead><tbody>'+impls[i].map(([n,role])=>{
+  const result = i===0 && grootResults[n];
+  const [rate, memory] = result || ['—','—'];
+  const accuracy = result ? '<span class="tag">100 步抽检一致</span>' : '—';
+  return '<tr><td>'+n+'<small>'+role+'</small></td><td>'+rate+'</td><td>'+memory+'</td><td>'+accuracy+'</td></tr>';
+}).join('')+'</tbody></table>';
+q('#scope').textContent=i===0 ? 'Ascend 910 单卡 · LIBERO Spatial · 全局 batch 1。吞吐取三轮中位数，峰值分配显存取最大值。100 步零容差诊断独立运行，仅验证训练更新。另行配对训练 1,000 步后，LIBERO Spatial 两端均为 0/100，尚未验证策略有效性。' : '';
 }
 q('#models').onclick=e=>{if(e.target.tagName==='BUTTON')render(+e.target.dataset.id)};
 render(0)

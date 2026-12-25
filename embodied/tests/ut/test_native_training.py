@@ -26,7 +26,7 @@ from unittest.mock import patch
 import torch
 import yaml
 
-from benchmarks.training.accuracy import compare_native
+from benchmarks.training.accuracy import compare_native, native_progress
 from benchmarks.training.adapters import world
 from benchmarks.training.native_trace import Trace, upstream
 from benchmarks.training.suite import CONFIGS, _rows
@@ -112,6 +112,22 @@ class TestNative(unittest.TestCase):
         self.assertEqual(report["differences"], [])
         path = candidate / "trace-0.jsonl"
         lines = path.read_text().splitlines()
+        # A partial final write must neither fail the run nor advance the reader.
+        live = {}
+        poll = native_progress(self.plan, self.root, live, 1e-6, 1e-6)
+        path.write_text(lines[0] + "\n" + lines[1][:20])
+        poll()
+        poll()
+        self.assertEqual(live["observations"], report["observations"][:1])
+        changed = json.loads(lines[1])
+        changed["probes"]["weight"]["grad"][0] += 1
+        path.write_text(lines[0] + "\n" + json.dumps(changed) + "\n")
+        with self.assertRaisesRegex(ValueError, "step 2"):
+            poll()
+        self.assertEqual(live["status"], "mismatch")
+        progress = (self.root / "progress.jsonl").read_text().splitlines()
+        self.assertEqual(len(progress), 2)
+        self.assertEqual(json.loads(progress[1])["differences"][0]["field"], "grad")
         for key in ("sources", "inputs", "grad", "moments", "lr"):
             row = json.loads(lines[1])
             if key == "sources":

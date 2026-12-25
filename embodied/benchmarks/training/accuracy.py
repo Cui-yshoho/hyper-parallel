@@ -174,6 +174,116 @@ def _trace_digest(path):
     return digest.digest()
 
 
+def compare_native_step(plan, step, left, right, report, previous, samples, atol, rtol):
+    """Validate one completed trace pair, retaining each implementation's parameter history."""
+    for role, entry in zip(("reference", "candidate"), (left, right)):
+        if entry["role"] != role:
+            raise ValueError("Trace is from the wrong implementation role")
+        for name, probe in entry["probes"].items():
+            if name in samples.get(role, {}) and samples[role][name] != probe["initial"]:
+                raise ValueError(f"{role}: inconsistent initial sample at step {step}")
+            if set(probe["full"]) != {"before", "after", "grad", "moments"}:
+                raise ValueError("Incomplete tensor evidence")
+        samples[role] = {n: p["final"] for n, p in entry["probes"].items()}
+        current = {n: p["full"]["before"] for n, p in entry["probes"].items()}
+        current.update(entry["inactive"])
+        if role in previous and current != previous[role]:
+            raise ValueError(f"{role}: inconsistent parameter history at step {step}")
+        previous[role] = {n: p["full"]["after"] for n, p in entry["probes"].items()}
+        previous[role].update(entry["inactive"])
+        metrics = entry["metrics"]
+        if plan["model"] in ("openwam_alpha", "fastwam"):
+            encoded = "encoded" if plan["model"] == "fastwam" else "model"
+            if not all(entry["inputs"].get(k) for k in ("sample", encoded)):
+                raise ValueError(f"Incomplete WAM inputs at step {step}")
+            if not all(math.isfinite(metrics[k]) for k in ("loss_video", "loss_action")):
+                raise ValueError(f"Invalid branch loss at step {step}")
+        if (metrics["step"] != step or len(entry["sources"]) != 1 or not entry["inputs"]
+                or not entry["probes"] or not entry["rng"]
+                or not all(math.isfinite(metrics[k]) for k in ("loss", "grad_norm"))):
+            raise ValueError(f"Incomplete native trace at step {step}")
+        if set(entry["sources"][0]) != {"episode", "frame"}:
+            raise ValueError("Missing episode/frame identity")
+        for probe in entry["probes"].values():
+            if (not probe["grad"] or not probe["initial"] or not probe["delta"]
+                    or not all(probe["moments"][k] for k in ("exp_avg", "exp_avg_sq"))):
+                raise ValueError("Missing gradient, parameter or optimizer samples")
+    stats = {}
+    row = dict(step=step, rank=0, errors=stats, sources=left["sources"], candidate_sources=right["sources"],
+               loss=left["metrics"]["loss"], candidate_loss=right["metrics"]["loss"],
+               grad_norm=left["metrics"]["grad_norm"], candidate_grad_norm=right["metrics"]["grad_norm"])
+    for key in ("loss_video", "loss_action"):
+        if key in left["metrics"] and key in right["metrics"]:
+            row[key] = left["metrics"][key]
+            row[f"candidate_{key}"] = right["metrics"][key]
+    report["observations"].append(row)
+
+    def check(key, a, b, exact=False):
+        result = {"max_abs": 0.0}
+        try:
+            _diff(a, b, key, result, 0 if exact else atol, 0 if exact else rtol)
+        except ValueError as exc:
+            report["differences"].append(dict(step=step, field=key, reason=str(exc)))
+            # The first discrepancy is not the maximum over the whole tensor.
+            result["max_abs"] = None
+        stats[key] = result
+
+    for key in ("sources", "inputs", "work", "rng", "frozen", "inactive", "metrics"):
+        check(key, left[key], right[key], exact=key not in ("metrics", "inputs"))
+    _align_names(left["probes"], right["probes"])
+    for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments", "final"):
+        check(key, *({name: item[key] for name, item in entry["probes"].items()}
+                     for entry in (left, right)),
+              exact=key in ("shape", "dtype", "lr") or (key == "initial" and step == 1))
+    if not report["differences"]:
+        try:
+            _full(left["probes"], right["probes"], step, atol, rtol)
+        except Inconclusive:
+            raise
+        except ValueError as exc:
+            report["differences"].append(dict(step=step, field="full", reason=str(exc)))
+    for entry in (left, right):
+        if not any(p["full"]["before"] != p["full"]["after"] for p in entry["probes"].values()):
+            if not report["differences"]:
+                raise Inconclusive(f"No weight change at step {step}")
+
+
+def native_progress(plan, root, report, atol, rtol):
+    """Poll flushed pairs without letting either worker read the other implementation's trace."""
+    paths = [root / role / "trace-0.jsonl" for role in ("reference", "candidate")]
+    offsets = [0, 0]
+    previous, samples = {}, {}
+    report.update(scope="independent_pipeline", observations=[], differences=[])
+
+    def poll():
+        if not all(path.is_file() for path in paths):
+            return
+        with paths[0].open("rb") as first, paths[1].open("rb") as second:
+            first.seek(offsets[0])
+            second.seek(offsets[1])
+            while True:
+                # The reference can be many steps ahead. Avoid re-reading its large
+                # tensor record every second while waiting for the candidate.
+                right = second.readline()
+                if not right.endswith(b"\n"):
+                    return
+                left = first.readline()
+                if not left.endswith(b"\n"):
+                    return
+                step = len(report["observations"]) + 1
+                compare_native_step(plan, step, json.loads(left), json.loads(right), report,
+                                    previous, samples, atol, rtol)
+                offsets[:] = first.tell(), second.tell()
+                row = report["observations"][-1]
+                with (root / "progress.jsonl").open("a", encoding="utf-8") as log:
+                    print(json.dumps(dict(row, differences=report["differences"]), allow_nan=False), file=log)
+                if report["differences"]:
+                    report["status"] = "mismatch"
+                    raise ValueError(f"step {step}: {report['differences'][0]['reason']}")
+
+    return poll
+
+
 def compare_native(plan, root, names, report, atol, rtol):
     """Compare independently observed updates, retaining both losses even on an input mismatch."""
     steps = plan["measurement"]["updates"]
@@ -188,76 +298,7 @@ def compare_native(plan, root, names, report, atol, rtol):
     with (folders[0] / "trace-0.jsonl").open() as first, (folders[1] / "trace-0.jsonl").open() as second:
         for step in range(1, steps + 1):
             left, right = (json.loads(stream.readline()) for stream in (first, second))
-            for role, entry in zip(("reference", "candidate"), (left, right)):
-                if entry["role"] != role:
-                    raise ValueError("Trace is from the wrong implementation role")
-                for name, probe in entry["probes"].items():
-                    if name in samples.get(role, {}) and samples[role][name] != probe["initial"]:
-                        raise ValueError(f"{role}: inconsistent initial sample at step {step}")
-                    if set(probe["full"]) != {"before", "after", "grad", "moments"}:
-                        raise ValueError("Incomplete tensor evidence")
-                samples[role] = {n: p["final"] for n, p in entry["probes"].items()}
-                current = {n: p["full"]["before"] for n, p in entry["probes"].items()}
-                current.update(entry["inactive"])
-                if role in previous and current != previous[role]:
-                    raise ValueError(f"{role}: inconsistent parameter history at step {step}")
-                previous[role] = {n: p["full"]["after"] for n, p in entry["probes"].items()}
-                previous[role].update(entry["inactive"])
-                metrics = entry["metrics"]
-                if plan["model"] in ("openwam_alpha", "fastwam"):
-                    encoded = "encoded" if plan["model"] == "fastwam" else "model"
-                    if not all(entry["inputs"].get(k) for k in ("sample", encoded)):
-                        raise ValueError(f"Incomplete WAM inputs at step {step}")
-                    if not all(math.isfinite(metrics[k]) for k in ("loss_video", "loss_action")):
-                        raise ValueError(f"Invalid branch loss at step {step}")
-                if (metrics["step"] != step or len(entry["sources"]) != 1 or not entry["inputs"]
-                        or not entry["probes"] or not entry["rng"]
-                        or not all(math.isfinite(metrics[k]) for k in ("loss", "grad_norm"))):
-                    raise ValueError(f"Incomplete native trace at step {step}")
-                if set(entry["sources"][0]) != {"episode", "frame"}:
-                    raise ValueError("Missing episode/frame identity")
-                for probe in entry["probes"].values():
-                    if (not probe["grad"] or not probe["initial"] or not probe["delta"]
-                            or not all(probe["moments"][k] for k in ("exp_avg", "exp_avg_sq"))):
-                        raise ValueError("Missing gradient, parameter or optimizer samples")
-            stats = {}
-            row = dict(step=step, rank=0, errors=stats, sources=left["sources"], candidate_sources=right["sources"],
-                       loss=left["metrics"]["loss"], candidate_loss=right["metrics"]["loss"],
-                       grad_norm=left["metrics"]["grad_norm"], candidate_grad_norm=right["metrics"]["grad_norm"])
-            for key in ("loss_video", "loss_action"):
-                if key in left["metrics"] and key in right["metrics"]:
-                    row[key] = left["metrics"][key]
-                    row[f"candidate_{key}"] = right["metrics"][key]
-            report["observations"].append(row)
-
-            def check(key, a, b, exact=False):
-                result = {"max_abs": 0.0}
-                try:
-                    _diff(a, b, key, result, 0 if exact else atol, 0 if exact else rtol)
-                except ValueError as exc:
-                    report["differences"].append(dict(step=step, field=key, reason=str(exc)))
-                    # The first discrepancy is not the maximum over the whole tensor.
-                    result["max_abs"] = None
-                stats[key] = result
-
-            for key in ("sources", "inputs", "work", "rng", "frozen", "inactive", "metrics"):
-                check(key, left[key], right[key], exact=key not in ("metrics", "inputs"))
-            _align_names(left["probes"], right["probes"])
-            for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments", "final"):
-                check(key, *({name: item[key] for name, item in entry["probes"].items()}
-                             for entry in (left, right)),
-                      exact=key in ("shape", "dtype", "lr") or (key == "initial" and step == 1))
-            if not report["differences"]:
-                try:
-                    _full(left["probes"], right["probes"], step, atol, rtol)
-                except Inconclusive:
-                    raise
-                except ValueError as exc:
-                    report["differences"].append(dict(step=step, field="full", reason=str(exc)))
-            for entry in (left, right):
-                if not any(p["full"]["before"] != p["full"]["after"] for p in entry["probes"].values()):
-                    if not report["differences"]:
-                        raise Inconclusive(f"No weight change at step {step}")
+            compare_native_step(plan, step, left, right, report, previous, samples, atol, rtol)
         if first.read().strip() or second.read().strip():
             raise ValueError("Unexpected extra updates")
     if report["differences"]:
@@ -325,7 +366,11 @@ def main() -> None:
             folder = root / directory
             folder.mkdir()
             python = args.reference_python if native and directory == "reference" else sys.executable
-            launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
+            progress = None
+            if native and directory == "candidate":
+                progress = native_progress(plan, root, report, args.atol, args.rtol)
+            launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True,
+                          progress=progress)
             for path, expected in sealed.items():
                 if _trace_digest(path) != expected:
                     raise ValueError("Reference evidence changed during candidate run")

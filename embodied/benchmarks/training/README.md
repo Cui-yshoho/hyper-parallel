@@ -1,6 +1,6 @@
 # 具身训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 的「2 步抽检一致」仅覆盖 LeRobot 与 WorldTrainer 的单卡短程检查，尚未验证跨框架收敛和策略成功率。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 的 [100 步数值对照与 1,000 步配对训练](#groot-baseline)已完成。两端 LIBERO Spatial 均为 0/100，策略有效性尚未验证。
 
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
@@ -11,7 +11,7 @@
 | [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器和联合损失，Accelerate 执行更新 | OpenWAM scripts/train.py |
 | [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，原生 training_loss 和 Accelerate 更新 | FastWAM scripts/train.py |
 
-默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 两步原生训练对照已跑通，其他原生实现待实测。
+默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其他原生实现待实测。
 
 ## GR00T N1.7 训练正确性基线
 
@@ -50,6 +50,42 @@ python -m benchmarks.training.groot --training-run outputs/groot-train \
 - `libero.overall.delta_pp` 为 WorldTrainer 减去 LeRobot 的成功率差（百分点）。回合缺失或初始观测不一致时不生成可比结论。两边均为零成功不能证明策略有效。
 - 1,000 步是单种子短程实验。正式验收需按训练配方确定训练量、多种子复测和可接受的效果差距。未指定质量阈值，`quality_verified` 保持 `false`。双方共享 LeRobot 的模型和处理器实现，无法排除共享代码中的错误。此流程不计时。
 
+<a id="groot-baseline"></a>
+
+### GR00T 单卡基线（2026-12-25）
+
+基于 `907c0e2a`、LeRobot `b07adcc5` 和本次导出重载修复。使用 Ascend 910、PyTorch 2.10.0、torch-npu 2.10.0.post7、GR00T-N1.7-3B 和 LIBERO Spatial。种子 42，全局 batch 1。下列两组实验分别运行。
+
+**训练性能**　从 `embodied/` 执行 `python -m benchmarks.training.suite --models groot --track native --device npu --output outputs/groot-perf`。两步原生诊断通过后，每端独立运行三轮，每轮预热 10 步、计时 50 步。单步均值按当轮耗时除以 50，表中取三轮中位数。峰值分配显存取三轮最大值。
+
+| 实现 | 吞吐中位数（样本/秒） | 三轮范围 | 步时（毫秒） | 峰值分配显存（GiB） |
+| --- | ---: | ---: | ---: | ---: |
+| LeRobot | 1.688 | 1.627–1.727 | 592.4 | 30.954 |
+| WorldTrainer | 1.648 | 1.636–1.743 | 606.6 | 30.949 |
+
+两组吞吐范围重叠。计时包含在线取数至优化器更新，保留各自原生采样和调度，排除精度诊断、模型导出与仿真。测试期间同机其他卡也在运行诊断。
+
+**10 步联调**　使用上方首次联调命令。两个实现逐步核对了轨迹、帧和有效动作数。重载时将配置中的设备覆盖为 CPU，严格加载原始导出后移到 NPU，并校验各自的训练终点参数。10 条留出轨迹各取 4 个窗口，每窗口采样 2 次。
+
+| 实现 | 留出 Loss | 首动作 MAE | Spatial 任务 0 |
+| --- | ---: | ---: | ---: |
+| LeRobot | 1.282301 | 0.515990 | 0/1 |
+| WorldTrainer | 1.284620 | 0.516123 | 0/1 |
+
+使用 hf-libero 0.1.5、MuJoCo 3.3.7 和 OSMesa。双方初始观测一致，均达到 280 步上限。单回合仅验证流程，尚无跨框架收敛和策略质量结论。
+
+**100 步诊断**　两端各用一张卡，从相同初始权重独立读取顺序窗口。LeRobot 先启动，WorldTrainer 在另一张卡上跟进。实验脚本每两秒检查新记录，使用与最终复核相同的逐步比较函数。100 对完整记录及两端资产清单复核通过，结果为 `sampled_match`。输入、随机采样、梯度、参数更新和 Adam 两阶矩在零容差下通过，所有记录的最大绝对误差均为 0。默认单卡复跑可用 `python -m benchmarks.training.suite --models groot --phase accuracy --steps 100 --timeout 14400 --output outputs/groot-100`。
+
+**1,000 步配对训练与闭环**　重新从原始权重开始，使用固定基础学习率 0.0001。两端打乱后覆盖 373 条训练轨迹，逐步核对的 1,000 个轨迹编号、帧及有效动作数全部一致。训练 Loss 取首尾各 250 步均值。初始权重与两端导出策略使用同一组 80 次留出评测，逐项核对输入、目标、种子和有效坐标数。
+
+| 实现 | 训练 Loss 首段 → 末段 | 留出 Loss | 首动作 MAE | Spatial 成功回合 |
+| --- | ---: | ---: | ---: | ---: |
+| 初始权重 | — | 1.286742 | 0.524181 | 未评测 |
+| LeRobot | 1.247474 → 1.245540 | 1.308609 | 0.491934 | 0/100 |
+| WorldTrainer | 1.252446 → 1.244674 | 1.301236 | 0.493584 | 0/100 |
+
+仿真按任务分到 10 张卡，每任务每端 10 回合，种子 42–51。核对 100 对初始观测、指令和步数上限，各端 100 个初始观测摘要互不重复，所有回合均达到 280 步上限。成功率差为 0 个百分点，两端均未成功。首动作 MAE 降低，但留出 Loss 上升，当前结果不支持收敛或策略可用的结论，`quality_verified=false`。本轮全局 batch 1，共 1,000 个训练窗口，与下文双卡全局 batch 4 的 4,000 个窗口不可直接比较。
+
 ## 运行更新对照
 
 在 `embodied/` 目录按 [QUICKSTART.md](../../QUICKSTART.md) 安装项目和对应模型依赖，准备本地资产并设置 `ASSET_ROOT`。默认单卡，FastWAM 使用 CUDA，其余计划使用 NPU，同一环境需能导入 Accelerate 与对应的上游训练模块。各模型可分环境执行。输出目录须为新目录。
@@ -71,6 +107,8 @@ python -m benchmarks.training.suite --models fastwam --output outputs/fastwam
 ```
 
 默认先做 2 步精度对照。通过后，每个实现预热 10 步、测量 50 步，独立重复 3 轮。某个模型精度不一致或缺少证据时，跳过该模型计时，最终返回非零退出码。`--phase accuracy --steps 5` 可单独延长精度检查。`--phase performance` 仅测性能，精度栏标为 `not_run`。`--timeout` 是每次子进程启动后的最长秒数，默认 3600。
+
+原生诊断默认先运行参考实现。WorldTrainer 运行期间，父进程每秒检查一次两边已完整写入的记录。用 `tail -f outputs/groot-check/groot/accuracy/progress.jsonl` 查看逐步损失、梯度范数、数据位置和误差。发现不一致时停止当前进程，在 `accuracy.json` 中查看步骤、字段和原因。全部通过后仍会复核完整记录、资产清单和执行配置。诊断包含全量张量校验，耗时不能用于估算正常训练吞吐。
 
 ## 配置口径
 
