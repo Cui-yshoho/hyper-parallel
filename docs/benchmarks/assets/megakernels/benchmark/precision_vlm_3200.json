@@ -1,0 +1,162 @@
+[
+  {
+    "file": "train-00.parquet",
+    "rows": 100,
+    "sha256": "b0c30eb2822a5ad351205603376ae35f3f707dcc557d7ec977f5e63f398d983a"
+  },
+  {
+    "file": "train-01.parquet",
+    "rows": 100,
+    "sha256": "9d28cb9e9cb5e6fdbffb6400352118e4795db01a0add94ebf85b2ee86af15afe"
+  },
+  {
+    "file": "train-02.parquet",
+    "rows": 100,
+    "sha256": "33a196c775f3ec6a397473e07fb05223d0cc853e7a237324069bdc56688e49d7"
+  },
+  {
+    "file": "train-03.parquet",
+    "rows": 100,
+    "sha256": "03c0938280d9cce4a2200ecc32698a082feb06bf35a2493dc8267b02d5212bc2"
+  },
+  {
+    "file": "train-04.parquet",
+    "rows": 100,
+    "sha256": "8875bd2eef59670a1a86c0e0a73ca30fee44dbde15df3fd0fa70597c3a3d082f"
+  },
+  {
+    "file": "train-05.parquet",
+    "rows": 100,
+    "sha256": "afbf825d85ba3452ed740b2c833a0dcfed5579c9efbff0e9c16c28b917620055"
+  },
+  {
+    "file": "train-06.parquet",
+    "rows": 100,
+    "sha256": "6c12fbcaaaadd098f3103330933c273161a99dc5672ff948ec0aa47175d21a02"
+  },
+  {
+    "file": "train-07.parquet",
+    "rows": 100,
+    "sha256": "ed63e39ddcf68343eb6833a3354ee990eed8892ffa1d476990789466d07505ce"
+  },
+  {
+    "file": "train-08.parquet",
+    "rows": 100,
+    "sha256": "beaa97346d6a110958c2c50e8f620c673a304fc142058f7b5fcefa8d78160158"
+  },
+  {
+    "file": "train-09.parquet",
+    "rows": 100,
+    "sha256": "b543c6591dde7b0adfae62044534ba1cafb5402356ff41b958f2f8695efa288a"
+  },
+  {
+    "file": "train-10.parquet",
+    "rows": 100,
+    "sha256": "36a65ecc62b601afd4988d1b394fe5b084b776a7b6e98e49f2ac1a295eeceae8"
+  },
+  {
+    "file": "train-11.parquet",
+    "rows": 100,
+    "sha256": "65f024c00e31866a808fc489ea5803f058c5928c2fb0c8966984e3e6229943ab"
+  },
+  {
+    "file": "train-12.parquet",
+    "rows": 100,
+    "sha256": "55feeeeb812a7439079611dc2f73e8361f7756a9ab985af1a31085153edae4d7"
+  },
+  {
+    "file": "train-13.parquet",
+    "rows": 100,
+    "sha256": "765b7b9472bcb16501d4fb98505b8e1143612f335d257633a8328c585c0e38d6"
+  },
+  {
+    "file": "train-14.parquet",
+    "rows": 100,
+    "sha256": "cd473731c5b6d2ea58c7ffa8df0010857178969d78f5832ea6dfa2ee799d71f4"
+  },
+  {
+    "file": "train-15.parquet",
+    "rows": 100,
+    "sha256": "41941f70f0273039ae9480b0efd5d70b7ab74c62941315d175625fc5123cd43e"
+  },
+  {
+    "file": "train-16.parquet",
+    "rows": 100,
+    "sha256": "5def7f3805a1616e42eb14ee02f4b9fa8dc7eed1fc39b31938a7b1ca41418b42"
+  },
+  {
+    "file": "train-17.parquet",
+    "rows": 100,
+    "sha256": "93b11221406e60da93a7f9734ff066e3ecf91ca756d454b7b5c6bee565f404f5"
+  },
+  {
+    "file": "train-18.parquet",
+    "rows": 100,
+    "sha256": "3b79542515325b0fa7ca3f227853a69487dae9fa18d98f117c90fc3223d8e36b"
+  },
+  {
+    "file": "train-19.parquet",
+    "rows": 100,
+    "sha256": "6af8d90adb5e371c11fad6f8e43525fc8b425988e76d44b7861dc049b490a42d"
+  },
+  {
+    "file": "train-20.parquet",
+    "rows": 100,
+    "sha256": "e2441702b3d8c889947a7f940ff50dbaec2f337413c76d9036e63d21ab8d6e9b"
+  },
+  {
+    "file": "train-21.parquet",
+    "rows": 100,
+    "sha256": "e6faec138fde98caced60c8dd169651569334deacd072a8042a989242e01afc8"
+  },
+  {
+    "file": "train-22.parquet",
+    "rows": 100,
+    "sha256": "e03b5b156e0fccc46865e0c0a32839b852be1476ebb94830f364dd69a27fef1f"
+  },
+  {
+    "file": "train-23.parquet",
+    "rows": 100,
+    "sha256": "75dc5c43ee46f3467bb301b75430292465df8cbd0927407d835da39a836d025e"
+  },
+  {
+    "file": "train-24.parquet",
+    "rows": 100,
+    "sha256": "2d205709cb60867ef82c5e7727300de7eef1c8f0793e5428159de037649f841f"
+  },
+  {
+    "file": "train-25.parquet",
+    "rows": 100,
+    "sha256": "48742fdba01dd238f415464ed7ee31449f4c611033510c93504a9ebe76f8bcfb"
+  },
+  {
+    "file": "train-26.parquet",
+    "rows": 100,
+    "sha256": "f1da6643815aa73a3fddab56858cadca0685fb360a61bd624791fc1a736c43be"
+  },
+  {
+    "file": "train-27.parquet",
+    "rows": 100,
+    "sha256": "d44c2fab3c88fe43796afc60ebd6a45b51fb136e62c8f25193a6ff6790899193"
+  },
+  {
+    "file": "train-28.parquet",
+    "rows": 100,
+    "sha256": "273349fc7bc55e058059fe4a1b581d449df2272575d46a5fa9a5d08b53b8b089"
+  },
+  {
+    "file": "train-29.parquet",
+    "rows": 100,
+    "sha256": "c6ff9d741d039e51480ae372351c8eab13749c204c09274681cade566590712a"
+  },
+  {
+    "file": "train-30.parquet",
+    "rows": 100,
+    "sha256": "3dc3c12fe64b41063a28ee3e6075181b0cf0fda833725862e5b5d5a47736b049"
+  },
+  {
+    "file": "train-31.parquet",
+    "rows": 100,
+    "sha256": "546a5f8c57d483fe554d346f58003939c245555f679c120b18e2a1647337b8b4"
+  }
+]

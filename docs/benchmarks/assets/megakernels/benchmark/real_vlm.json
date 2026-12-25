@@ -1,0 +1,82 @@
+[
+  {
+    "file": "train-00.parquet",
+    "rows": 20,
+    "sha256": "acffee0af2ab395428610dfa3fab31be9c0a1dd69ab037c61f37fd5e6931a992"
+  },
+  {
+    "file": "train-01.parquet",
+    "rows": 20,
+    "sha256": "01435e37c3f1f2dacc7ee035b4bf17ab439320f1f7c2f0bace6440f2f33e15c2"
+  },
+  {
+    "file": "train-02.parquet",
+    "rows": 20,
+    "sha256": "6bc6d89cdb050fa47ae6b6a6b48fe3e83451e48258fc9c804faac1bc3a6c2346"
+  },
+  {
+    "file": "train-03.parquet",
+    "rows": 20,
+    "sha256": "3c903b733607e9612090d5cd5276f911f72be50b455b685b83ae7b4e6475b870"
+  },
+  {
+    "file": "train-04.parquet",
+    "rows": 20,
+    "sha256": "ffd9e9295e6a5422cd491380fd0f0e982e6a929e57a07223954fc27dc586c518"
+  },
+  {
+    "file": "train-05.parquet",
+    "rows": 20,
+    "sha256": "9663af6d32d982d1421676b79037f09a0269ab497d457b2693563327288b7d28"
+  },
+  {
+    "file": "train-06.parquet",
+    "rows": 20,
+    "sha256": "f48096b035eef1de8d2245b32bead55a3b3c3ec84638740686a13674aed91e24"
+  },
+  {
+    "file": "train-07.parquet",
+    "rows": 20,
+    "sha256": "4256d894a8de3b1f93d4369ad6bce90032dbdf69f9832b30c90812953d3a5201"
+  },
+  {
+    "file": "train-08.parquet",
+    "rows": 20,
+    "sha256": "0aaf51b20ae03c7d6751365d6728c53c5289550ed972ba9cba6aeefc2bb20ea1"
+  },
+  {
+    "file": "train-09.parquet",
+    "rows": 20,
+    "sha256": "d2bd3828776b808834c049a5e6cec3c6b3e41b29d2edf7084b930c26ae2e7fca"
+  },
+  {
+    "file": "train-10.parquet",
+    "rows": 20,
+    "sha256": "b57969623d0ae94d0a137b716bb82bee530b2b4055317aa4b840b9c609a72ddb"
+  },
+  {
+    "file": "train-11.parquet",
+    "rows": 20,
+    "sha256": "b8029c3289512d9432adcba1e826004d6ea63a5559c7e3cb9f80a77eb41d9680"
+  },
+  {
+    "file": "train-12.parquet",
+    "rows": 20,
+    "sha256": "c213d7bcf75f026439fc2ad5702d193ac6c7626a3c51f40db6844259114f5ce6"
+  },
+  {
+    "file": "train-13.parquet",
+    "rows": 20,
+    "sha256": "ca1a11ffb6ca045cd9171690f23b848c1f4356ee46a20de2548674f13c85b6db"
+  },
+  {
+    "file": "train-14.parquet",
+    "rows": 20,
+    "sha256": "a00b5e329a050288c2d89a04667ec0d699728000db3a06cee60d3ed866a1a451"
+  },
+  {
+    "file": "train-15.parquet",
+    "rows": 20,
+    "sha256": "c62d74c711272baa5b6e4c31172d80d324e196e5ff17779a131d0a7991207da6"
+  }
+]

@@ -1,0 +1,52 @@
+{
+  "mhc": {
+    "rank": 0,
+    "output": 0.003944127354770899,
+    "input_grad": 0.005086233373731375,
+    "count": 50,
+    "grad_l2": 0.0346805676817894,
+    "changed_routes": [
+      0,
+      2
+    ],
+    "largest_grad_deltas": [
+      [
+        0.00029500664095394313,
+        "layers.0.mlp.experts.gate_up_proj"
+      ],
+      [
+        0.0001949049619724974,
+        "layers.0.mlp.experts.down_proj"
+      ],
+      [
+        0.00012366444570943713,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  },
+  "all": {
+    "rank": 0,
+    "output": 0.003944127354770899,
+    "input_grad": 0.00508660264313221,
+    "count": 50,
+    "grad_l2": 0.0346805639564991,
+    "changed_routes": [
+      0,
+      2
+    ],
+    "largest_grad_deltas": [
+      [
+        0.0002950066118501127,
+        "layers.0.mlp.experts.gate_up_proj"
+      ],
+      [
+        0.0001949049619724974,
+        "layers.0.mlp.experts.down_proj"
+      ],
+      [
+        0.0001236644311575219,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  }
+}

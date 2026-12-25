@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+cd "${VEOMNI_ROOT:?Set VEOMNI_ROOT to the VeOmni checkout with the HMC branch}"
+export PYTHONPATH="$PWD:$here:${PYTHONPATH:-}"
+export ASCEND_RT_VISIBLE_DEVICES=${CARDS:-$(seq -s, 0 15)}
+export CPU_AFFINITY_CONF=2 TASK_QUEUE_ENABLE=2 OMP_NUM_THREADS=4 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export PERFORMANCE_EP_SIZE=4 TOKENIZERS_PARALLELISM=false TORCH_DEVICE_BACKEND_AUTOLOAD=1
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+unset VEOMNI_MEGAMOE_SPLIT PERFORMANCE_FIXED_ROUTER PERFORMANCE_PROFILE
+exec python "$@"

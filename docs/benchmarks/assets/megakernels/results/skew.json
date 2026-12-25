@@ -1,0 +1,52 @@
+{
+  "geometry": [
+    2048,
+    512,
+    256,
+    8,
+    8192
+  ],
+  "limit": null,
+  "grad_and_output_errors": {
+    "out": 0.0,
+    "input": 0.0,
+    "routing": 0.0,
+    "gate_up": 0.0006117663579061627,
+    "down": 0.0006113535491749644
+  },
+  "times_ms": {
+    "base": [
+      28.614437103271484,
+      28.397018432617188,
+      28.26015281677246,
+      28.419771194458008,
+      28.34195899963379,
+      29.121397018432617
+    ],
+    "fused": [
+      23.492477416992188,
+      26.016130447387695,
+      23.148929595947266,
+      26.774465560913086,
+      22.346477508544922,
+      21.664772033691406
+    ]
+  },
+  "median_ms": {
+    "base": 28.408394813537598,
+    "fused": 23.320703506469727
+  },
+  "counters": [
+    {
+      "invocations": 35,
+      "placement_candidates": 35,
+      "placements": 35,
+      "heap_rejections": 0,
+      "protocol_rejections": 0,
+      "route_replays": 0,
+      "route_replay_misses": 0,
+      "skipped_recomputes": 0,
+      "bf16_band_bindings": 35
+    }
+  ]
+}

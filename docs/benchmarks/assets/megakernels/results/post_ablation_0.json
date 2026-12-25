@@ -1,0 +1,52 @@
+{
+  "mhc": {
+    "rank": 0,
+    "output": 0.000780432135798037,
+    "input_grad": 0.003336217487230897,
+    "count": 50,
+    "grad_l2": 0.007448767311871052,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        5.501795749296434e-05,
+        "layers.1.self_attn.compressor.wkv.weight"
+      ],
+      [
+        3.666446355055086e-05,
+        "layers.1.self_attn.wo_a.weight"
+      ],
+      [
+        3.4448916267137975e-05,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  },
+  "all": {
+    "rank": 0,
+    "output": 0.000780432135798037,
+    "input_grad": 0.003335998859256506,
+    "count": 50,
+    "grad_l2": 0.007448775228112936,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        5.501795749296434e-05,
+        "layers.1.self_attn.compressor.wkv.weight"
+      ],
+      [
+        3.666446355055086e-05,
+        "layers.1.self_attn.wo_a.weight"
+      ],
+      [
+        3.4448916267137975e-05,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  }
+}

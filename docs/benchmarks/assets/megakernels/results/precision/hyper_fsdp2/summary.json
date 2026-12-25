@@ -1,0 +1,45 @@
+{
+  "paired": 3200,
+  "unique_inputs": 3200,
+  "base": {
+    "mean_s": 3.717978413976533,
+    "median_s": 3.7028747028671205,
+    "peak_gib": 38.77954578399658,
+    "loss": 0.6306767510110513,
+    "grad_norm": 0.6413666066527367
+  },
+  "hot": {
+    "mean_s": 3.768974982363809,
+    "median_s": 3.7545860949903727,
+    "peak_gib": 38.779544830322266,
+    "loss": 0.6306767510110513,
+    "grad_norm": 0.6413666066527367
+  },
+  "delta_pct": 1.371620883961322,
+  "max_rank_abs_loss": 0.0,
+  "step_mae_loss": 0.0,
+  "max_rank_abs_grad_norm": 0.0,
+  "step_mae_grad_norm": 0.0,
+  "planner_range": {
+    "invocations": [
+      16000,
+      16000
+    ],
+    "placements": [
+      0,
+      0
+    ],
+    "protocol_rejections": [
+      0,
+      0
+    ],
+    "heap_rejections": [
+      0,
+      0
+    ],
+    "route_replays": [
+      0,
+      0
+    ]
+  }
+}

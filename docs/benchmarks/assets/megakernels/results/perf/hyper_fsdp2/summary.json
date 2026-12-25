@@ -1,0 +1,45 @@
+{
+  "paired": 320,
+  "unique_inputs": 320,
+  "base": {
+    "mean_s": 3.6137855825014413,
+    "median_s": 3.6125731486827135,
+    "peak_gib": 38.77641677856445,
+    "loss": 0.7025904357433319,
+    "grad_norm": 1.331126555800438
+  },
+  "hot": {
+    "mean_s": 3.6470902484841643,
+    "median_s": 3.6447161845862865,
+    "peak_gib": 38.77719783782959,
+    "loss": 0.702540036290884,
+    "grad_norm": 1.3188269078731536
+  },
+  "delta_pct": 0.9216004995977078,
+  "max_rank_abs_loss": 0.003028273582458496,
+  "step_mae_loss": 0.00018689800053834916,
+  "max_rank_abs_grad_norm": 0.19482159614562988,
+  "step_mae_grad_norm": 0.021778568625450134,
+  "planner_range": {
+    "invocations": [
+      1600,
+      1600
+    ],
+    "placements": [
+      0,
+      0
+    ],
+    "protocol_rejections": [
+      0,
+      0
+    ],
+    "heap_rejections": [
+      0,
+      0
+    ],
+    "route_replays": [
+      0,
+      0
+    ]
+  }
+}

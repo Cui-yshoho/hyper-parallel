@@ -1,0 +1,152 @@
+{
+  "gate": {
+    "rank": 0,
+    "output": 0.0,
+    "input_grad": 0.0,
+    "count": 50,
+    "grad_l2": 3.4497918477427447e-06,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        4.353621818609099e-08,
+        "layers.1.self_attn.compressor.wkv.weight"
+      ],
+      [
+        2.392364917280787e-10,
+        "layers.0.ffn_hc.fn"
+      ],
+      [
+        5.287222049066287e-12,
+        "layers.0.ffn_hc.base"
+      ]
+    ]
+  },
+  "moe": {
+    "rank": 0,
+    "output": 0.0,
+    "input_grad": 1.1166011063323822e-05,
+    "count": 50,
+    "grad_l2": 2.212344952567946e-05,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        1.965232030443076e-07,
+        "layers.0.self_attn.wkv.weight"
+      ],
+      [
+        1.6987534934287396e-07,
+        "layers.0.self_attn.compressor.wkv.weight"
+      ],
+      [
+        8.687356967129745e-08,
+        "layers.0.self_attn.wq_a.weight"
+      ]
+    ]
+  },
+  "no_mhc": {
+    "rank": 0,
+    "output": 0.0,
+    "input_grad": 1.1166011063323822e-05,
+    "count": 50,
+    "grad_l2": 2.212344952567946e-05,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        1.965232030443076e-07,
+        "layers.0.self_attn.wkv.weight"
+      ],
+      [
+        1.6987534934287396e-07,
+        "layers.0.self_attn.compressor.wkv.weight"
+      ],
+      [
+        8.687356967129745e-08,
+        "layers.0.self_attn.wq_a.weight"
+      ]
+    ]
+  },
+  "mhc": {
+    "rank": 0,
+    "output": 0.003944127354770899,
+    "input_grad": 0.005086008924990892,
+    "count": 50,
+    "grad_l2": 0.03468078002333641,
+    "changed_routes": [
+      0,
+      2
+    ],
+    "largest_grad_deltas": [
+      [
+        0.00029500568052753806,
+        "layers.0.mlp.experts.gate_up_proj"
+      ],
+      [
+        0.00019490512204356492,
+        "layers.0.mlp.experts.down_proj"
+      ],
+      [
+        0.00012366262672003359,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  },
+  "fixed_mhc": {
+    "rank": 0,
+    "output": 0.003594514448195696,
+    "input_grad": 0.004435885697603226,
+    "count": 50,
+    "grad_l2": 0.021079780533909798,
+    "changed_routes": [
+      0,
+      0
+    ],
+    "largest_grad_deltas": [
+      [
+        0.0001236684765899554,
+        "layers.1.self_attn.wo_b.weight"
+      ],
+      [
+        0.00012159870675532147,
+        "layers.1.self_attn.wo_a.weight"
+      ],
+      [
+        0.00012011205399176106,
+        "layers.1.self_attn.compressor.wkv.weight"
+      ]
+    ]
+  },
+  "all": {
+    "rank": 0,
+    "output": 0.003944127354770899,
+    "input_grad": 0.005086230579763651,
+    "count": 50,
+    "grad_l2": 0.0346808023750782,
+    "changed_routes": [
+      0,
+      2
+    ],
+    "largest_grad_deltas": [
+      [
+        0.00029500588425435126,
+        "layers.0.mlp.experts.gate_up_proj"
+      ],
+      [
+        0.00019490513659548014,
+        "layers.0.mlp.experts.down_proj"
+      ],
+      [
+        0.00012366259761620313,
+        "layers.1.self_attn.wo_b.weight"
+      ]
+    ]
+  }
+}
