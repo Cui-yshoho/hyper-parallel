@@ -74,7 +74,23 @@ class Trace:
         loader.batch_sampler.sampler = torch.utils.data.SequentialSampler(loader.dataset)
         dataset = loader.dataset
         if self.model == "fastwam":
-            dataset = dataset.lerobot_dataset.multi_dataset
+            # A failed transform can trigger another raw read within the same __getitem__.
+            # Associate only the final successful read with this item, even with prefetch.
+            outer = dataset
+            dataset = outer.lerobot_dataset.multi_dataset
+            fetch = type(outer).__getitem__
+
+            def item(instance, index):
+                if instance is not outer:
+                    return fetch(instance, index)
+                start = len(self.sources)
+                value = fetch(instance, index)
+                if len(self.sources) == start:
+                    raise ValueError("FastWAM returned an item without a source window")
+                self.sources[start:] = [self.sources[-1]]
+                return value
+
+            self.stack.enter_context(patch.object(type(outer), "__getitem__", item))
         if self.model == "openwam_alpha":
             original = dataset._getitem_impl
 
@@ -101,7 +117,7 @@ class Trace:
     def source(self, batch):
         self.sources.append(dict(episode=int(batch["episode_index"]), frame=int(batch["frame_index"])))
 
-    def attach(self, model, optimizer, zero=None):
+    def attach(self, model, optimizer, zero=None, *, objective=None):
         """Both processes observe equivalent boundaries on their own model instances."""
         if self.optimizer is not None:
             raise ValueError("Multiple training optimizers")
@@ -119,7 +135,12 @@ class Trace:
                 return result
 
             self.stack.enter_context(patch.object(model, "build_inputs", build_inputs))
-            method = "training_loss"
+            # WorldTrainer caches a bound training_loss at construction time.
+            # Observe the wrapper actually called, leaving the cached method intact.
+            if objective is not None:
+                model, method = objective, "forward"
+            else:
+                method = "training_loss"
         elif self.model == "openwam_alpha":
             modules, method = model, "compute_loss"
             prepare = model.prepare_inputs
@@ -154,7 +175,8 @@ class Trace:
             self.losses = {"loss": float(loss.detach())}
             for key in ("loss_video", "loss_action"):
                 if parts and key in parts:
-                    self.losses[key] = float(parts[key])
+                    value = parts[key]
+                    self.losses[key] = float(value.detach() if torch.is_tensor(value) else value)
             return result
 
         self.stack.enter_context(patch.object(model, method, forward))
@@ -183,7 +205,7 @@ class Trace:
             if master.grad is None:
                 continue
             key = self.params[id(param)]
-            grad = master.grad.detach().view(-1).narrow(0, offset, param.numel())
+            grad = master.grad.detach().reshape(-1).narrow(0, offset, param.numel())
             if key in self.probes:
                 raise ValueError("Repeated optimizer parameter")
             self.norms.append(torch.linalg.vector_norm(grad.float()).square())
@@ -201,12 +223,18 @@ class Trace:
             raise ValueError("Missing optimizer update or ambiguous source window")
         if self.zero is not None and len(self.probes) != len(self.params):
             raise ValueError("Incomplete ZeRO optimizer groups")
+        if self.model in ("openwam_alpha", "fastwam"):
+            encoded = "encoded" if self.model == "fastwam" else "model"
+            if not all(self.inputs.get(k) for k in ("sample", encoded)):
+                raise ValueError("Missing WAM sample or encoded inputs")
+            if not all(k in self.losses for k in ("loss_video", "loss_action")):
+                raise ValueError("Missing video or action loss")
         self.norm = float(torch.stack(self.norms).sum().sqrt())
         for key, (param, master, offset) in self.positions.items():
             probe = self.probes[key]
             state = self.optimizer.state[master]
             probe["moments"] = {
-                k: _sample(state[k].view(-1).narrow(0, offset, param.numel())).tolist()
+                k: _sample(state[k].reshape(-1).narrow(0, offset, param.numel())).tolist()
                 for k in ("exp_avg", "exp_avg_sq")
             }
             probe["delta"] = (_sample(param) - probe["initial"]).tolist()
@@ -255,7 +283,7 @@ def world_trace(trainer, plan, output):
             model = model.policy
         elif plan["model"] == "openwam_alpha":
             model = model.architecture
-        trace.attach(model, trainer.optimizer)
+        trace.attach(model, trainer.optimizer, objective=trainer.model)
         for _ in range(plan["measurement"]["updates"]):
             row = trainer.update()
             trace.sources = row["source_windows"]

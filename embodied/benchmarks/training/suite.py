@@ -51,10 +51,18 @@ def _rows(plan, check, performance):
                    global_batch=plan["batch"]["global"], accuracy=check["status"],
                    performance=entry.get("status", performance.get("status", "not_run")),
                    reason=check.get("reason") or entry.get("reason") or performance.get("reason", ""))
-        for metric in ("loss", "grad_norm"):
-            source = metric if name == plan["implementations"][0] else f"candidate_{metric}"
-            row[f"last_{metric}"] = next(
-                (v[source] for v in reversed(check.get("observations", [])) if v["rank"] == 0), "")
+        prefix = "" if name == plan["implementations"][0] else "candidate_"
+        observations = [v for v in check.get("observations", []) if v["rank"] == 0]
+        last = observations[-1] if observations else {}
+        for metric in ("loss", "loss_video", "loss_action", "grad_norm"):
+            row[f"last_{metric}"] = last.get(prefix + metric, "")
+        first = next(iter(check.get("differences", [])), {})
+        row["first_difference_step"] = first.get("step", "")
+        row["first_difference_field"] = first.get("field", "")
+        divergence = next((v for v in observations if v["step"] == first.get("step")), {})
+        source = next(iter(divergence.get(prefix + "sources", [])), {})
+        for key in ("episode", "frame"):
+            row[f"first_difference_{key}"] = source.get(key, "")
         for key in ("metrics", "grad", "delta", "moments"):
             values = [v["errors"].get(key, {}).get("max_abs") for v in check.get("observations", [])]
             row[f"{key}_max_abs"] = max(values, default="") if None not in values else ""

@@ -29,7 +29,7 @@ import yaml
 from benchmarks.training.accuracy import compare_native
 from benchmarks.training.adapters import world
 from benchmarks.training.native_trace import Trace, upstream
-from benchmarks.training.suite import CONFIGS
+from benchmarks.training.suite import CONFIGS, _rows
 
 
 class Policy(torch.nn.Linear):
@@ -128,6 +128,10 @@ class TestNative(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "step 2"):
                 compare_native(self.plan, self.root, names, report, 1e-6, 1e-6)
             self.assertEqual(report["differences"][0]["field"], key)
+            if key == "sources":
+                rows = list(_rows(self.plan, report, {}))
+                self.assertEqual([row["first_difference_frame"] for row in rows], [1, 2])
+                self.assertEqual(rows[0]["first_difference_step"], 2)
         path.write_text(lines[0] + "\n")
         with self.assertRaises(ValueError):
             compare_native(self.plan, self.root, names, report, 1e-6, 1e-6)
@@ -157,3 +161,124 @@ class TestNative(unittest.TestCase):
             self.assertEqual(trace.steps, 1)
             with self.assertRaisesRegex(ValueError, "Incomplete"):
                 trace.record()
+
+    def test_fastwam_retry_before_prefetch(self):
+        """The source of a failed transform must not shift all subsequent windows."""
+        class Reader:
+            def __getitem__(self, index):
+                return dict(episode_index=7, frame_index=index)
+
+        class Dataset:
+            def __init__(self):
+                self.lerobot_dataset = SimpleNamespace(multi_dataset=Reader())
+
+            def __len__(self):
+                return 10
+
+            def __getitem__(self, index):
+                reader = self.lerobot_dataset.multi_dataset
+                item = reader[index]
+                return reader[8] if index == 0 else item
+
+        self.plan["model"] = "fastwam"
+        with ExitStack() as stack:
+            trace = Trace(self.plan, self.root, stack)
+            loader = torch.utils.data.DataLoader(Dataset(), shuffle=True)
+            trace.loader(loader)
+            iterator = iter(loader)
+            next(iterator)
+            next(iterator)
+            self.assertEqual([row["frame"] for row in trace.sources], [8, 1])
+
+    def test_wam_updates(self):
+        """Exercise both native loss calls and the candidate's cached FastWAM bound method."""
+        class Wam(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.mot = torch.nn.Linear(1, 1)
+                self.proprio_encoder = torch.nn.Linear(1, 1)
+
+            def prepare_inputs(self, items):
+                return self.build_inputs(items[0])
+
+            def build_inputs(self, sample):
+                return dict(actions=sample["action"], states=sample["proprio"])
+
+            def compute_loss(self, actions, states):
+                video = self.mot(actions).square().mean()
+                action = self.proprio_encoder(states).square().mean()
+                return dict(loss=video + action, loss_video=video, loss_action=action)
+
+            def training_loss(self, sample):
+                result = self.compute_loss(**self.build_inputs(sample))
+                return result.pop("loss"), result
+
+        class CachedObjective(torch.nn.Module):
+            def __init__(self, policy):
+                super().__init__()
+                self.mot = policy.mot
+                self.proprio_encoder = policy.proprio_encoder
+                self.native_loss = policy.training_loss
+
+            def forward(self, sample):
+                return self.native_loss(sample)
+
+        from benchmarks.training.native_trace import world_trace
+
+        sample = {k: torch.ones(1, 1) for k in ("video", "action", "proprio", "action_is_pad", "image_is_pad",
+                                               "action_mask", "proprio_mask", "video_mask")}
+        sample["prompt"] = "task"
+        for name in ("fastwam", "openwam_alpha"):
+            plan = yaml.safe_load((CONFIGS / f"native/{name}.yaml").read_text())
+            plan["hardware"]["device"] = "cpu"
+            plan["measurement"].update(warmup=0, updates=2, repeats=1)
+            root = self.root / name
+            for part, impl in zip(("reference", "candidate"), plan["implementations"]):
+                folder = root / part
+                folder.mkdir(parents=True)
+                torch.manual_seed(42)
+                policy = Wam()
+                optimizer = torch.optim.AdamW(policy.parameters())
+                model = CachedObjective(policy) if name == "fastwam" else SimpleNamespace(architecture=policy)
+                source = dict(episode=0, frame=0)
+
+                def update():
+                    if name == "fastwam":
+                        fn = model if part == "candidate" else policy.training_loss
+                        loss, _ = fn(sample)
+                    else:
+                        loss = policy.compute_loss(**policy.prepare_inputs([sample]))["loss"]
+                    loss.backward()
+                    optimizer.step()
+                    optimizer.zero_grad()
+                    return dict(source_windows=[source.copy()])
+
+                if part == "reference":
+                    with ExitStack() as stack:
+                        trace = Trace(plan, folder, stack)
+                        trace.attach(policy, optimizer)
+                        for step in range(2):
+                            source["frame"] = step
+                            trace.sources = update()["source_windows"]
+                            trace.finish()
+                        record = trace.record()
+                else:
+                    def candidate():
+                        row = update()
+                        source["frame"] += 1
+                        return row
+
+                    trainer = SimpleNamespace(model=model, recipe=SimpleNamespace(policy=policy),
+                                              optimizer=optimizer, update=candidate)
+                    record = world_trace(trainer, plan, folder)
+                config = dict(model=name, backend=impl, strategy="single", devices=1, seed=42, micro=1,
+                              global_batch=1, accumulation=1, steps=2)
+                data = dict(record=record, effective_config=config, environment=dict(device="cpu"))
+                (folder / "rank-0.json").write_text(json.dumps(data))
+            report = dict(status="sampled_match")
+            compare_native(plan, root, plan["implementations"], report, 0, 0)
+            self.assertFalse(report["differences"])
+            rows = list(_rows(plan, report, {}))
+            for key in ("last_loss_action", "last_loss_video"):
+                self.assertGreater(rows[0][key], 0)
+                self.assertEqual(rows[0][key], rows[1][key])

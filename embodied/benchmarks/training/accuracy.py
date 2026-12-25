@@ -144,6 +144,12 @@ def compare_native(plan, root, names, report, atol, rtol):
             left, right = (json.loads(stream.readline()) for stream in (first, second))
             for entry in (left, right):
                 metrics = entry["metrics"]
+                if plan["model"] in ("openwam_alpha", "fastwam"):
+                    encoded = "encoded" if plan["model"] == "fastwam" else "model"
+                    if not all(entry["inputs"].get(k) for k in ("sample", encoded)):
+                        raise ValueError(f"Incomplete WAM inputs at step {step}")
+                    if not all(math.isfinite(metrics[k]) for k in ("loss_video", "loss_action")):
+                        raise ValueError(f"Invalid branch loss at step {step}")
                 if (metrics["step"] != step or len(entry["sources"]) != 1 or not entry["inputs"]
                         or not entry["probes"] or not entry["rng"]
                         or not all(math.isfinite(metrics[k]) for k in ("loss", "grad_norm"))):
@@ -158,6 +164,10 @@ def compare_native(plan, root, names, report, atol, rtol):
             row = dict(step=step, rank=0, errors=stats, sources=left["sources"], candidate_sources=right["sources"],
                        loss=left["metrics"]["loss"], candidate_loss=right["metrics"]["loss"],
                        grad_norm=left["metrics"]["grad_norm"], candidate_grad_norm=right["metrics"]["grad_norm"])
+            for key in ("loss_video", "loss_action"):
+                if key in left["metrics"] and key in right["metrics"]:
+                    row[key] = left["metrics"][key]
+                    row[f"candidate_{key}"] = right["metrics"][key]
             report["observations"].append(row)
 
             def check(key, a, b, exact=False):
@@ -182,6 +192,7 @@ def compare_native(plan, root, names, report, atol, rtol):
         if first.read().strip() or second.read().strip():
             raise ValueError("Unexpected extra updates")
     if report["differences"]:
+        report["status"] = "mismatch"
         error = report["differences"][0]
         raise ValueError(f"step {error['step']}: {error['reason']}")
 
@@ -212,8 +223,6 @@ def main() -> None:
         names = ["torch", "torch"]
     elif names not in (["torch", "hyper"], [REFERENCES.get(plan["model"]), "torch"]):
         parser.error("Expected upstream step vs WorldTrainer, Torch vs Hyper, or smoke")
-    for name in names:
-        support(plan, name)
     plan["measurement"].update(warmup=0, repeats=1, updates=args.steps)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -221,15 +230,22 @@ def main() -> None:
     report = dict(model=plan["model"], backends=names, steps=args.steps, atol=args.atol, rtol=args.rtol,
                   quality_verified=False, status="failed")
     try:
+        for name in names:
+            support(plan, name)
+    except ValueError as exc:
+        report.update(status="unsupported", reason=str(exc))
+        (root / "accuracy.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        raise SystemExit(str(exc)) from exc
+    try:
         for directory, name in zip(("reference", "candidate"), names):
             folder = root / directory
             folder.mkdir()
             python = args.reference_python if native and directory == "reference" else sys.executable
             launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
-        report["status"] = "mismatch"
         if native:
             compare_native(plan, root, names, report, args.atol, args.rtol)
         else:
+            report["status"] = "mismatch"
             report["observations"] = compare(plan, root, names, args.atol, args.rtol)
         report["status"] = "sampled_match"
     except (ValueError, RuntimeError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as exc:

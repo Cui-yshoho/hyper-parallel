@@ -1,6 +1,6 @@
 # 具身训练基准
 
-默认比较 **WorldTrainer 和外部训练实现**。先用同一批数据检查每次参数更新，再测在线训练吞吐和峰值显存。需要了解原生框架整体开销时，单独运行上游训练入口。
+默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
 | 模型 | 共用输入排查（--track reference） | 默认原生精度与性能对照 |
 | --- | --- | --- |
@@ -19,7 +19,10 @@
 # CPU 自检，只需要训练包和 PyTorch
 python -m benchmarks.training.suite --models smoke --output outputs/check
 
-# 四套模型依次执行，单个模型失败仍继续下一项
+# 昇腾上先用 GR00T 做两步原生精度对照
+python -m benchmarks.training.suite --models groot --phase accuracy --device npu --output outputs/groot-check
+
+# 四套模型依次执行，需要满足各自的设备和依赖要求
 python -m benchmarks.training.suite --output outputs/libero
 
 # 也可以在各自的依赖环境里单独运行
@@ -43,10 +46,10 @@ python -m benchmarks.training.suite --models fastwam --output outputs/fastwam
 
 ## 如何检查差异
 
-- 查看 `results.csv`。每个模型、训练实现占一行。末步 loss、优化器更新前的梯度范数来自精度进程。误差列是跨 rank 和更新步的最大绝对差，两端共用。性能列为各轮全局样本吞吐的中位数、最小值、最大值，以及所有轮次的最大显存字节数。缺失结果留空。CPU 自检的显存零值表示无加速卡。
-- 查看 `<模型>/accuracy/accuracy.json` 的 differences。先核对 episode 和 frame，再看送入模型的字段摘要、随机状态、总损失和分项损失。相同随机状态不保证噪声与时间步逐元素相同。
+- 查看 `results.csv`。每个模型、训练实现占一行。末步 loss、优化器更新前的梯度范数来自精度进程。原生 WAM 对照还会列出视频和动作分支的末步损失。误差列是跨 rank 和更新步的最大绝对差，两端共用。性能列为各轮全局样本吞吐的中位数、最小值、最大值，以及所有轮次的最大显存字节数。缺失结果留空。CPU 自检的显存零值表示无加速卡。
+- 查看 `<模型>/accuracy/accuracy.json` 的 differences。先看 CSV 的 `first_difference_step` 和 `first_difference_field`，再对照两行的 `first_difference_episode` 与 `first_difference_frame`。轨迹和帧一致时，进一步检查送入模型的字段摘要、随机状态、总损失和分项损失。FastWAM 读取失败后重试时记录实际返回的样本。相同随机状态不保证噪声与时间步逐元素相同。
 - 原生对照记录优化器实际收到的梯度范数，按参数名抽取最多 16 个位置，比较初值、学习率、梯度、参数增量和 Adam 两阶矩。差异项的最大误差留空，首处差异见 JSON。sampled_match 仅说明抽检一致，不能证明全量权重、收敛或 LIBERO 成功率达标。
-- 默认零容差。仅当验证协议已指定容差时，向 suite 或精度入口传入 `--atol`、`--rtol`。浮点误差上限为 `atol + rtol × abs(外部参考值)`。掩码、输入摘要、窗口、计数、初始权重抽样及配置保持严格比较。不同分片布局不作逐片比较。
+- `unsupported` 表示计划与设备不兼容，`failed` 表示运行失败或证据不完整，`mismatch` 表示已发现对照差异。默认零容差。仅当验证协议已指定容差时，向 suite 或精度入口传入 `--atol`、`--rtol`。浮点误差上限为 `atol + rtol × abs(外部参考值)`。掩码、输入摘要、窗口、计数、初始权重抽样及配置保持严格比较。不同分片布局不作逐片比较。
 - 原始记录位于 `accuracy/{reference,candidate}/trace-<rank>.jsonl`。性能结果在 `performance/comparison.json`，各轮配置、命令和日志在 `performance/<实现>/<轮次>/`。单卡 WorldTrainer 的原始目录名为 `torch`。抽检记录含少量参数和梯度值，应按训练资产权限保存。
 
 ```bash
