@@ -1,10 +1,12 @@
-# 具身训练框架与 RSI · 开发任务表
+# 具身训练框架与 Embodied Infra Bench · 开发任务表
 
 [文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-**首版交付一个 WorldTrainer、HyperParallel 与 PyTorch 两种 FSDP2 后端、GR00T N1.7 和 OpenWAM-α 两套配方。第二批已接入 π0.5 和 Fast-WAM。** 同步建设跨框架训练基准，准备 GR00T 的独立训练参考和判题程序。首题标定后再开展正式试验，独立生成工程安排在后续阶段。
+**工程交付**包括具身训练框架、Training Benchmark 和 Embodied Infra Bench。首题选用 GR00T N1.7 在 LIBERO Spatial 上的等效训练加速，当前 1 道候选题，正式题 0 道。[公开仓](EMBODIED_RSI.md#repositories)发布题面和自测，私有评测仓维护参考、隐藏测试与判题程序。首期沿用通用 Agent，参考 [Harbor 的任务格式](EMBODIED_RSI.md#harbor)，执行工具可以替换。
 
-新项目的[上手步骤与验证结果](../QUICKSTART.md)已更新。历史进展来自 [Hyper 分支](https://github.com/Cui-yshoho/hyper-parallel/tree/4143f9c0fa7da0aa7e66b703a7a1749c6701c949)与[验证记录](reference/STATUS.md)。历史验证仅适用于旧分支。新项目按[开发边界与实验基准](../AGENTS.md)独立记录结果。新仓按[代码目录](EMBODIED_RSI.md#layout)组织模型，首批模型无需专用 [Runtime](EMBODIED_RSI.md#model-runtime)。π0.5 和 Fast-WAM 留作迁移评测，待流程冻结后再开展 RSI 试验。当前正式评测题为 0 道。
+**RSI 研究**在首题完成标定后开展。π0.5 和 Fast-WAM 作为迁移评测的留出模型。常规训练与基准发布均无需等待研究结果。
+
+当前进展以[新项目实测记录](../benchmarks/training/README.md#2026-12-25-昇腾实测)和[上手说明](../QUICKSTART.md)为准。[旧分支验证](reference/STATUS.md)仅供追溯。按[开发边界](../AGENTS.md)和[代码目录](EMBODIED_RSI.md#layout)独立记录改动与复跑条件。
 
 **模型接入约定**　每个模型随代码提供 [AGENTS.md 和单步样例](EMBODIED_RSI.md#agent-ready)。开发者、Agent 与 CI 共用同一入口和输出格式。
 
@@ -65,43 +67,45 @@
 <td><strong>待接入</strong>　Bridge 跑通后接入 DROID，转换 DCP 权重，核对三路相机、初始状态及 32 步动作。</td>
 </tr>
 <tr>
-<td rowspan="4"><strong>Agent 优化实验</strong></td>
-<td><strong>任务与预算</strong></td>
-<td>用通用 Coding Agent 启动 GR00T 试验</td>
-<td><strong>待开发</strong>　人工审核任务与预算，脚本记录每次修改、失败原因和卡时。按需扩展任务服务。</td>
+<td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
+<td><strong>原生框架对照</strong></td>
+<td>核对四套配方的训练精度、在线吞吐与峰值显存</td>
+<td><strong>已有入口，待标定</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。独立读取数据，记录原生配置差异。Fast-WAM 原生入口要求 CUDA。</td>
 </tr>
 <tr>
-<td rowspan="2"><strong>试验与交付</strong></td>
-<td>在 GR00T 配方副本上自动试跑与回退</td>
-<td><strong>待开发</strong>　已有<a href="https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/scripts/smoke_groot_n17.py">单步检查脚本</a>。在授权副本复跑同一窗口，对比摘要与指标。失败时回退并计入卡时，预算用尽即停止。</td>
+<td><strong>分布式回归</strong></td>
+<td>核对梯度累积、断点恢复和逐步损失</td>
+<td><strong>双卡已测</strong>　<a href="../benchmarks/training/README.md#2026-12-25-昇腾实测">四套配方</a>在指定模式下通过。两套 WAM 依赖确定性算法，继续定位默认算法下的梯度和 Adam 差异。</td>
 </tr>
 <tr>
-<td>打包候选工程并在干净环境复跑</td>
-<td><strong>待开发</strong>　按<a href="EMBODIED_RSI.md#job-contract">作业接口</a>提交一个候选，附源码、依赖、配置和启动脚本。无需 Agent 即可复跑并取回验收报告。</td>
+<td rowspan="5"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
+<td><strong>公开仓</strong></td>
+<td>发布 GR00T 题面、初始工程与公开自测</td>
+<td><strong>已有<a href="reference/rsi-tasks/GR00T-DRAFT.md">草案</a></strong>　人工审核允许改动、资源预算、联网和计分规则。固定起始版本，提供单步自测与交付样例。</td>
 </tr>
 <tr>
-<td><strong>独立生成</strong></td>
-<td>验证经验迁移，再评估从规格生成训练工程</td>
-<td><strong>后续实验</strong>　逐项加入领域说明、诊断工具和审核后的经验，在 π0.5、Fast-WAM 比较达标率和首次达标卡时。另设<a href="EMBODIED_RSI.md#generation">独立生成</a>任务。</td>
+<td rowspan="2"><strong>执行与交接</strong></td>
+<td>用通用 Codex 在昇腾双卡运行公开样例</td>
+<td><strong>待联调</strong>　可复用 Harbor 容器和 Agent 启动器。补齐 NPU 分配、HCCL、网络限制、超时整组退出与设备回收。</td>
 </tr>
 <tr>
-<td rowspan="4"><strong>Benchmark</strong></td>
-<td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">训练对照</a></strong></td>
-<td>从同一份配置启动不同训练实现</td>
-<td><strong>已有入口</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。两端独立处理原始数据，待实机核对配置。</td>
+<td>关联解题轨迹与训练记录，转交候选工程</td>
+<td><strong>待开发</strong>　沿用轨迹和文件交接格式，关联每次试跑、失败和卡时。验收端只接收声明的文件，脱离 Agent 和原工作区复跑。</td>
 </tr>
 <tr>
-<td>实现精度对照、计时和报告归档</td>
-<td><strong>CPU 自检通过</strong>　已检查误判用例、参数与 Adam 状态、计时窗口更新数。已增加<a href="../benchmarks/training/README.md#多卡梯度断点与收敛对照">多卡梯度、累积、断点和曲线对照</a>。外部原生训练精度、吞吐和峰值显存待标定。</td>
+<td rowspan="2"><strong>私有评测仓</strong></td>
+<td>标定 GR00T 基线和隐藏用例</td>
+<td><strong>待标定</strong>　独立复跑 LeRobot，配对评估微调前后策略。冻结参考、容差、LIBERO 成功率门槛和计时波动范围。</td>
 </tr>
 <tr>
-<td rowspan="2"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">RSI 验收</a></strong></td>
-<td>标定 GR00T 基线并制作 Harbor 任务包</td>
-<td><strong>已有草案</strong>　审核<a href="reference/rsi-tasks/GR00T-DRAFT.md">题面</a>，用 LeRobot 独立训练核对 LIBERO 效果，冻结新项目未优化基线与质量门槛。在昇腾双卡验证启动、超时回收和工程转交。</td>
+<td>实现独立 Judge，审计误判并复测加速比</td>
+<td><strong>已有<a href="reference/ACCEPTANCE.md">协议</a></strong>　隔离候选进程和评分权限。用等价改名、错帧、错误归约和漏更新校验判题器。质量达标后按基线、候选、基线复测。</td>
 </tr>
 <tr>
-<td>实现独立 Judge 并复测端到端加速比</td>
-<td><strong>已有<a href="reference/ACCEPTANCE.md">验收协议</a></strong>　用错帧、掩码翻转、错误归约和漏更新测试判题程序。依次复跑基线、候选和基线，训练量、收敛和 LIBERO 成功率达标后报告加速比与波动。</td>
+<td><strong><a href="EMBODIED_RSI.md#research">RSI 研究</a></strong></td>
+<td><strong>留出实验</strong></td>
+<td>比较工具、经验和流程调整带来的收益</td>
+<td><strong>首题标定后开展</strong>　以通用 Agent 为对照，逐项加入领域说明、诊断和经验。先比较留出任务达标率与首次达标卡时，再决定是否开展流程自改进实验。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>公共工程</strong></td>

@@ -1,11 +1,11 @@
-# 具身训练框架与 RSI
+# 具身训练框架与 Embodied Infra Bench
 
 | 主文档 | 主要内容 |
 | --- | --- |
 | [**方案设计**](DESIGN_NOTES.md) | 已定稿的技术报告。介绍具身训练的特点、模型与数据生态、并行需求和 RSI 研究方向。 |
-| [**开发任务表**](IMPLEMENTATION_TASKS.md) | 按训练框架、Models、RSI Pipeline、Benchmark 和公共工程列出 19 项交付任务及进展。 |
+| [**开发任务表**](IMPLEMENTATION_TASKS.md) | 列出训练框架、模型、两类基准和公共工程的进展，单列 RSI 研究。 |
 | [**跨框架训练基准**](TRAINING_BENCHMARK.md) | PT 与 SFT 的参考实现、统一配置、精度对照、性能测量和基线管理。 |
-| [**整体架构方案**](EMBODIED_RSI.md) | 独立建仓的工程设计。包含代码目录、双后端、模型接入、Agent 单步验证和独立验收。 |
+| [**整体架构方案**](EMBODIED_RSI.md) | 独立建仓的工程设计。含模型接入、双后端、公开仓与私有仓分工、Harbor 复用范围和独立验收。 |
 
 [项目首页](../README.md) · [开发边界与实验基准](../AGENTS.md)
 
@@ -22,7 +22,7 @@
 </details>
 
 <details>
-<summary>RSI 题目与验收</summary>
+<summary>Embodied Infra Bench 题目与验收</summary>
 
 - [基线与验收协议](reference/ACCEPTANCE.md)
 - [题目参考库](reference/rsi-tasks/README.md) · [GR00T 候选题（待标定）](reference/rsi-tasks/GR00T-DRAFT.md)
