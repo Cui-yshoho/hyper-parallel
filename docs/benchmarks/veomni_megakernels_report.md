@@ -6,15 +6,15 @@
 | --- | --- | --- |
 | DeepSeek-V4.1 使用带裁剪的 SwiGLU 专家 | 启用 MegaMoE，沿用模型的裁剪上限 | 专家前反向耗时缩短 **19.42%** |
 | DeepSeek-V4.1 进行文本或图文混合训练 | 使用 MegaGate 完成 Top-K 路由 | 纯文本和图文路由耗时分别缩短 **8.23%** 和 **9.79%** |
-| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 选择 MegaMHC，其余 mHC 操作自动使用 CANN | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.87%** |
-| 各卡处理的专家请求量接近，如本次 Qwen3.5-35B-A3B 图文视频训练 | 使用 MegaMoE，关闭 HotReplica | 两种 FSDP 配置下，关闭 HotReplica 的平均步时都更短 |
-| 请求持续集中在少数专家，其他卡需要等待这些专家完成计算 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **17.91%** |
+| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.87%** |
+| 各卡专家负载相对均衡 | 使用 MegaMoE，关闭 HotReplica | Qwen3.5-35B-A3B 图文视频训练中，两种 FSDP 配置下关闭 HotReplica 都更快 |
+| 请求持续集中在少数专家，其他卡等待时间较长 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **17.91%** |
 
 **精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 的 200 步确定性训练中，开启与关闭 HotReplica 的 Loss 和 Grad Norm 逐步对齐。
 
 ## 2. 启用方式
 
-在 [VeOmni 开发分支](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) 的 Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
+在 VeOmni Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -125,7 +125,7 @@ export NPU_DETERMINISTIC=1
 
 ### 4.2 何时开启 HotReplica
 
-**Qwen3.5-35B-A3B 图文视频训练建议关闭 HotReplica。** 两组均使用 MegaMoE，仅切换 HotReplica 开关。
+**常规图文视频训练。** 本次 Qwen3.5-35B-A3B 训练中，直接使用 MegaMoE 的平均步时更短。两组均使用 MegaMoE，仅切换 HotReplica 开关。
 
 | 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 开启后步时变化 |
 | --- | ---: | ---: | ---: |
@@ -134,13 +134,13 @@ export NPU_DETERMINISTIC=1
 
 按第 11–20 步每步最慢的 rank 计算平均步时。两种并行策略下，规划器都没有创建副本。开启 HotReplica 后，系统仍需评估各卡负载，但没有其他卡分担专家计算。
 
-**当请求高度集中时，HotReplica 可以让空闲卡分担计算。** 在 EP=4 的压力测试中，全部请求都发往同一张卡上的 64 个专家。HotReplica 在 35 次调用中均创建了副本。
+**专家负载高度集中的压力测试。** 在 EP=4 下，全部请求都发往同一张卡上的 64 个专家。HotReplica 在 35 次调用中均创建了副本，由其他卡分担计算。
 
 | 专家请求分布 | 关闭 HotReplica | 开启 HotReplica | 专家前反向耗时缩短 |
 | --- | ---: | ---: | ---: |
 | 全部请求集中在一张卡 | 28.41 ms | 23.32 ms | **17.91%** |
 
-对于新数据，先查看每个 EP 组内各卡接收的专家请求量。如果请求长期集中在少数卡，再用相同数据对比开关前后的整模步时。只有实际创建了副本、整模步时也稳定缩短时，才建议保留 HotReplica。
+测试配置为 `hidden_size=2048`、`moe_intermediate_size=512`、`num_experts=256`、`top_k=8`。表中收益仅覆盖专家前反向。实际训练时，建议用相同数据对比开关前后的整模步时，确认稳定缩短后再保留 HotReplica。
 
 ## 5. 精度
 
@@ -154,63 +154,35 @@ export NPU_DETERMINISTIC=1
 
 ### 5.2 DeepSeek-V4.1 路由与梯度
 
-**选择 MegaMHC 后，其余 mHC 操作自动使用 CANN。** 以相同后端的未融合实现为对照，采用 CANN 时，1,024 次 Top-K 路由选择的专家集合全部一致，参数梯度相对误差为 0.745%。
+在 EP=2 的两层模型上，原生实现与融合实现使用相同的权重和输入。启用 MegaMoE、MegaGate、MegaMHC 和 HotReplica 后，**1,024 次 Top-K 路由选择的专家集合全部一致**。
 
-| mHC | RMSNorm | 输出相对误差 | 输入梯度相对误差 | 参数梯度相对误差 | 路由变化数 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| eager | eager | 0.436% | 0.574% | 5.329% | 4 |
-| eager | torch_npu | 0.436% | 0.574% | 5.329% | 4 |
-| cann | eager | 0.078% | 0.334% | 0.745% | 0 |
-| cann | torch_npu | 0.078% | 0.334% | 0.745% | 0 |
+| 对比指标 | 输出 | 输入梯度 | 参数梯度 |
+| --- | ---: | ---: | ---: |
+| 相对 L2 误差 | 0.078% | 0.334% | 0.745% |
 
-每组使用相同权重和输入，表中报告两个 rank 中较大的相对 L2 误差。只切换 RMSNorm 时，仍有 4 次路由变化。改用 CANN 更新残差后，路由全部对齐。详细对照见附录。
+各项误差取两个 rank 中的较大值。参数梯度按每个 rank 的 50 个参数拼接后计算。
 
 ### 5.3 Qwen3.5-35B-A3B 整模训练
 
-Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对齐**。200 步共 3,200 对记录，两个指标的最大绝对差均为 0。本组没有创建专家副本，实际启用副本时的梯度对照见附录。
+Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对齐**。200 步共 3,200 对记录，两个指标的最大绝对差均为 0。本组未创建专家副本。第 5.4 节的偏载测试单独验证了实际创建副本时的输出和梯度。
 
 ![Qwen3.5-35B-A3B 的 200 步 Loss、Grad Norm 及逐步最大绝对差](assets/megakernels/results/precision.png)
 
+### 5.4 算子前反向精度
+
+下表对比相同输入、权重和上游梯度下的计算结果，误差均为相对 L2 误差。
+
+| 算子 | 对照实现 | 输出 | 梯度 |
+| --- | --- | --- | --- |
+| Clamped SwiGLU | `fused_npu` | 一致 | 输入误差 0.0182%，Gate/Up 权重误差 0.0066%，路由权重和 Down 权重误差均为 0 |
+| MegaGate | `eager` | 纯文本和图文路由的专家集合、对应权重及 logits 均一致 | 输入和投影权重误差均为 0 |
+| MegaMHC | `cann` | 5 个输出的最大误差为 0.028% | 9 类梯度的最大误差为 0.325% |
+| HotReplica 偏载测试 | MegaMoE | 一致 | 输入和路由权重误差均为 0，Gate/Up 和 Down 权重误差均约为 0.061% |
+
 ## 6. 附录
 
-### 6.1 HotReplica 负载与计时
-
-| 场景 | 负载情况 | 复制结果 |
-| --- | --- | --- |
-| Qwen3.5-35B-A3B 路由回放 | 选取 MegaMoE 训练第 1、11、20 步的路由计数，覆盖 40 层和 4 个 EP 组。最忙卡请求量与组内均值之比的中位数为 1.095，最大值为 1.295 | 480 组均保留原始专家分布 |
-| DeepSeek-V4.1 小模型 | 每层共 2,048 个专家请求，每个 rank 在训练和验证期间调用规划器 576 次 | 未创建副本 |
-| 人工偏载 | EP=4，全部请求集中到第一个 rank | 35 次调用均创建副本 |
-
-人工偏载测试使用 `hidden_size=2048`、`moe_intermediate_size=512`、`num_experts=256`、`top_k=8`。
-
-小模型在同一组设备上交替切换 HotReplica。每轮重新初始化，训练 80 步，统计后 60 步的最慢 rank 耗时，单位为毫秒。
-
-| 运行顺序 | 关闭均值 | 开启均值 | 关闭中位数 | 开启中位数 |
-| --- | ---: | ---: | ---: | ---: |
-| 关、开、开、关 | 101.58 | 59.21 | 61.83 | 59.50 |
-| 开、关、关、开 | 74.09 | 69.92 | 53.64 | 55.39 |
-
-第一组关闭时有两步耗时超过 2 秒，第二组开关两侧均出现超过 1 秒的长步。保留全部样本后，两组中位步时的变化方向相反，未观察到稳定加速。
-
-### 6.2 算子数值对照
-
-| 对象 | 输出 | 梯度 |
-| --- | --- | --- |
-| Clamped SwiGLU | 与 fused_npu 一致 | 输入相对误差 0.0182%，Gate/Up 为 0.0066%，其余两项为 0 |
-| MegaGate | 文本和图文各 8,192 次路由，专家集合、对应权重与 logits 一致 | 输入和投影权重梯度相对误差均为 0 |
-| MegaMHC | 与 CANN 比较，五个输出最大相对误差 0.028% | 九类梯度最大相对误差 0.325% |
-| HotReplica 偏载 | 与普通 MegaMoE 一致 | 输入和路由梯度相对误差为 0，两组专家权重梯度约为 0.061% |
-
-CANN 9.2.0 使用融合的残差更新和 NPU RMSNorm，混合权重计算仍使用 eager。eager 在残差矩阵乘前将混合系数转为 BF16，MegaMHC 与 CANN 的残差输出一致。在 eager 对照中固定基线专家集合后，参数梯度相对误差由 5.33% 降至 2.11%，说明路由变化放大了梯度差异。参数梯度误差按每个 rank 的 50 个参数梯度拼接后计算。
-
-### 6.3 复现与原始数据
-
-DeepSeek-V4.1 小模型训练及 CANN 两层验证使用 VeOmni `5c6c1336`，算子基准使用 `a875a79a`。Qwen3.5 整模实验使用合并主线前的 `6c8bae07` 和 HyperParallel `f5700466`。
-
-- [小模型复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [融合训练](assets/megakernels/toy/fused.csv) · [HotReplica 交叉验证](assets/megakernels/toy/hot.csv)
-- [小模型开关计时](assets/megakernels/toy/paired.csv) · [反序计时](assets/megakernels/toy/reverse.csv) · [算子性能对比图](assets/megakernels/results/operators.png)
-- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
-- [Torch FSDP2 性能 CSV](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能 CSV](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度 CSV](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
-- [路由回放结果](assets/megakernels/results/replay.json) · [偏载测试](assets/megakernels/results/skew.json) · [裁剪专家](assets/megakernels/results/clamp.json) · [文本路由](assets/megakernels/results/gate_text_8192.json) · [图文路由](assets/megakernels/results/gate_mixed_8192.json)
-- [MegaMHC 与 CANN](assets/megakernels/results/mhc_cann_8192.json) · [MegaMHC 与 eager](assets/megakernels/results/mhc_8192.json) · [两层对照 rank 0](assets/megakernels/results/cann_ablation_0.json) · [两层对照 rank 1](assets/megakernels/results/cann_ablation_1.json)
-- [前篇 · VeOmni + Hyper MegaMoE 实验报告](veomni_megamoe_report.md) · [完整算子和消融数据](assets/megakernels/results)
+- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67)
+- 实验复现说明 · [算子与整模训练](assets/megakernels/benchmark/README.md) · [DeepSeek-V4.1 小模型](assets/megakernels/toy/README.md)
+- [算子性能与精度原始数据](assets/megakernels/results)
+- DeepSeek-V4.1 小模型训练精度（CSV） · [原生实现](assets/megakernels/toy/native.csv) · [融合实现](assets/megakernels/toy/fused.csv)
+- Qwen3.5-35B-A3B 整模训练（CSV） · [Torch FSDP2 性能](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
