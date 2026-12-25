@@ -16,6 +16,7 @@
 """Compare untimed WorldTrainer updates on identical rank layouts. Run outside torchrun."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -26,6 +27,7 @@ from pathlib import Path
 import yaml
 
 from .metrics import validate_plan
+from .evidence import Inconclusive
 from .report import validate_execution
 from .runner import REFERENCES, launch_worker, support
 
@@ -54,6 +56,37 @@ def _diff(left, right, path, stats, atol=0.0, rtol=0.0):
         raise ValueError(f"{path}: {str(left)[:80]} != {str(right)[:80]}")
 
 
+def _full(left, right, step, atol, rtol):
+    """Never infer agreement of large tensors from agreement of their samples."""
+    for key, item in left.items():
+        other = right[key]
+        a, b = item["full"], other["full"]
+        if a == b:
+            continue
+        if step == 1 and a["before"] != b["before"]:
+            raise ValueError(f"initial.{key}: full tensor differs")
+        if not (atol or rtol):
+            field = next(k for k in a if a[k] != b.get(k))
+            raise ValueError(f"{field}.{key}: full tensor differs")
+        if math.prod(item["shape"]) > len(item["initial"]):
+            raise Inconclusive(f"{key}: digest differs outside verified tolerance coverage")
+
+
+def _align_names(left, right):
+    """Allow only a unique, bit-identical rename with all update evidence preserved."""
+    missing = left.keys() - right.keys()
+    extra = right.keys() - left.keys()
+    if len(missing) != len(extra):
+        raise ValueError("Different optimized parameter counts")
+    for name in sorted(missing):
+        aliases = [alias for alias in extra if left[name] == right[alias]]
+        if len(aliases) != 1:
+            raise Inconclusive(f"Cannot establish unique parameter mapping for {name}")
+        alias = aliases[0]
+        right[name] = right.pop(alias)
+        extra.remove(alias)
+
+
 def compare_step(ref: dict, other: dict, atol: float, rtol: float) -> dict:
     """Keep identifiers, masks, counts, frozen values and starting weights exact."""
     stats = {key: {"max_abs": 0.0} for key in ("metrics", "grad", "delta", "moments")}
@@ -74,6 +107,7 @@ def compare_step(ref: dict, other: dict, atol: float, rtol: float) -> dict:
                 _diff(values[key], candidate[key], f"{name}.{key}", exact, atol, rtol)
             else:
                 _diff(values[key], candidate[key], f"{name}.{key}", exact)
+    _full(ref["probes"], other["probes"], ref["metrics"]["step"], atol, rtol)
     return stats
 
 
@@ -113,6 +147,8 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
                     for key, probe in pair[0]["probes"].items():
                         if probe["grad"] is not None and set(probe["moments"]) != {"exp_avg", "exp_avg_sq"}:
                             raise ValueError(f"Missing Adam moments for {key}")
+                except Inconclusive:
+                    raise
                 except (KeyError, ValueError, TypeError) as exc:
                     raise ValueError(f"rank {rank}, step {step}: {exc}") from exc
                 probes = pair[0]["probes"]
@@ -121,7 +157,7 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
                                     candidate_loss=pair[1]["metrics"]["loss"],
                                     candidate_grad_norm=pair[1]["metrics"]["grad_norm"],
                                     gradient_samples=sum(len(p["grad"] or []) for p in probes.values()),
-                                    changed_samples=sum(v != 0 for p in probes.values() for v in p["delta"])))
+                                    changed_samples=sum(p["full"]["before"] != p["full"]["after"] for p in probes.values())))
             if first.read().strip() or second.read().strip():
                 raise ValueError("Unexpected extra updates")
     if not any(row["gradient_samples"] and row["changed_samples"] for row in results):
@@ -139,10 +175,25 @@ def compare_native(plan, root, names, report, atol, rtol):
         if data["record"] != dict(rank=0, steps=steps, scope="independent_pipeline"):
             raise ValueError("Missing independent training evidence")
     report.update(scope="independent_pipeline", observations=[], differences=[])
+    previous, samples = {}, {}
     with (folders[0] / "trace-0.jsonl").open() as first, (folders[1] / "trace-0.jsonl").open() as second:
         for step in range(1, steps + 1):
             left, right = (json.loads(stream.readline()) for stream in (first, second))
-            for entry in (left, right):
+            for role, entry in zip(("reference", "candidate"), (left, right)):
+                if entry["role"] != role:
+                    raise ValueError("Trace is from the wrong implementation role")
+                for name, probe in entry["probes"].items():
+                    if name in samples.get(role, {}) and samples[role][name] != probe["initial"]:
+                        raise ValueError(f"{role}: inconsistent initial sample at step {step}")
+                    if set(probe["full"]) != {"before", "after", "grad", "moments"}:
+                        raise ValueError("Incomplete tensor evidence")
+                samples[role] = {n: p["final"] for n, p in entry["probes"].items()}
+                current = {n: p["full"]["before"] for n, p in entry["probes"].items()}
+                current.update(entry["inactive"])
+                if role in previous and current != previous[role]:
+                    raise ValueError(f"{role}: inconsistent parameter history at step {step}")
+                previous[role] = {n: p["full"]["after"] for n, p in entry["probes"].items()}
+                previous[role].update(entry["inactive"])
                 metrics = entry["metrics"]
                 if plan["model"] in ("openwam_alpha", "fastwam"):
                     encoded = "encoded" if plan["model"] == "fastwam" else "model"
@@ -180,21 +231,43 @@ def compare_native(plan, root, names, report, atol, rtol):
                     result["max_abs"] = None
                 stats[key] = result
 
-            for key in ("sources", "inputs", "rng", "metrics"):
-                check(key, left[key], right[key], exact=key != "metrics")
-            for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments"):
+            for key in ("sources", "inputs", "work", "rng", "frozen", "inactive", "metrics"):
+                check(key, left[key], right[key], exact=key not in ("metrics", "inputs"))
+            _align_names(left["probes"], right["probes"])
+            for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments", "final"):
                 check(key, *({name: item[key] for name, item in entry["probes"].items()}
                              for entry in (left, right)),
                       exact=key in ("shape", "dtype", "lr") or (key == "initial" and step == 1))
+            if not report["differences"]:
+                try:
+                    _full(left["probes"], right["probes"], step, atol, rtol)
+                except Inconclusive:
+                    raise
+                except ValueError as exc:
+                    report["differences"].append(dict(step=step, field="full", reason=str(exc)))
             for entry in (left, right):
-                if not any(any(p["delta"]) for p in entry["probes"].values()):
-                    report["differences"].append(dict(step=step, field="delta", reason="No sampled update"))
+                if not any(p["full"]["before"] != p["full"]["after"] for p in entry["probes"].values()):
+                    if not report["differences"]:
+                        raise Inconclusive(f"No weight change at step {step}")
         if first.read().strip() or second.read().strip():
             raise ValueError("Unexpected extra updates")
     if report["differences"]:
         report["status"] = "mismatch"
         error = report["differences"][0]
         raise ValueError(f"step {error['step']}: {error['reason']}")
+
+
+def verify_quantiles(inventory):
+    """LeRobot uses dataset statistics while the recipe reads a dedicated export."""
+    candidates = {Path(p).name: Path(p) for p in inventory if Path(p).parent.name == "meta"}
+    if not {"stats.json", "pi05_stats.json"} <= candidates.keys():
+        raise Inconclusive("Missing π0.5 normalization statistics")
+    stats = [json.loads(candidates[k].read_text()) for k in ("stats.json", "pi05_stats.json")]
+    for field in ("action", "observation.state"):
+        for key in ("q01", "q99"):
+            a, b = (s.get(field, {}).get(key) for s in stats)
+            if not a or not b or a != b:
+                raise Inconclusive(f"Check π0.5 normalization statistics: {field}.{key}")
 
 
 def main() -> None:
@@ -237,17 +310,37 @@ def main() -> None:
         (root / "accuracy.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         raise SystemExit(str(exc)) from exc
     try:
+        sealed = {}
+        inventories = []
         for directory, name in zip(("reference", "candidate"), names):
             folder = root / directory
             folder.mkdir()
             python = args.reference_python if native and directory == "reference" else sys.executable
             launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
+            for path, expected in sealed.items():
+                if hashlib.sha256(path.read_bytes()).digest() != expected:
+                    raise ValueError("Reference evidence changed during candidate run")
+            if directory == "reference":
+                sealed = {p: hashlib.sha256(p.read_bytes()).digest() for p in folder.glob("*.json*")}
+            if native:
+                data = json.loads((folder / "rank-0.json").read_text())
+                if data["insufficient"]:
+                    raise Inconclusive(f"{name}: {data['insufficient']}")
+                inventories.append(data["inventory"])
         if native:
+            if plan["model"] == "pi05":
+                verify_quantiles(inventories[0])
+            if not inventories[0] or inventories[0] != inventories[1]:
+                raise Inconclusive("Asset inventory changed between implementations")
+            report["inventory"] = {k: dict(size=v["size"], mtime_ns=v["mtime_ns"])
+                                   for k, v in inventories[0].items()}
             compare_native(plan, root, names, report, args.atol, args.rtol)
         else:
             report["status"] = "mismatch"
             report["observations"] = compare(plan, root, names, args.atol, args.rtol)
         report["status"] = "sampled_match"
+    except Inconclusive as exc:
+        report.update(status="inconclusive", reason=str(exc))
     except (ValueError, RuntimeError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as exc:
         report["reason"] = str(exc)
     (root / "accuracy.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")

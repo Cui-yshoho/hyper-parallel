@@ -138,17 +138,30 @@ def _run(plan, source, name, root, python, timeout):
         records = []
         for rank in range(count):
             data = json.loads((directory / f"rank-{rank}.json").read_text(encoding="utf-8"))
-            records.append(data.pop("record"))
+            record = data.pop("record")
+            proof = record["optimizer"]
+            if (proof["start"] != plan["measurement"]["warmup"]
+                    or proof["end"] - proof["start"] != plan["measurement"]["updates"]
+                    or min(proof["groups"], proof["active"]) < 1
+                    or len(record["work"]) != plan["measurement"]["updates"]):
+                raise ValueError("Invalid measured optimizer or workload evidence")
+            records.append(record)
             validate_execution(plan, name, data)
             if evidence is not None and evidence != data:
                 raise ValueError("Runtime metadata changed across ranks or repeats")
             evidence = data
+        if not any(record["optimizer"]["changed"] for record in records):
+            raise ValueError("No optimizer weight change in measured window")
+        for rows in zip(*(record["work"] for record in records), strict=True):
+            if (not rows[0] or any(row.keys() != rows[0].keys() for row in rows)
+                    or any(sum(row[k] for row in rows) <= 0 for k in rows[0])):
+                raise ValueError("Missing global supervision in measured update")
         summarize_window(plan, records)
         repeats.append(records)
     payload = dict(**evidence, plan=plan, implementation=name, command="\n".join(commands), repeats=repeats)
     result = archive(source, json.dumps(payload, allow_nan=False), root / name / "archive")
     return dict(status="measured", quality_verified=False, statistics=result["statistics"],
-                effective_config=evidence["effective_config"])
+                effective_config=evidence["effective_config"], inventory=evidence.get("inventory"))
 
 
 def main() -> None:

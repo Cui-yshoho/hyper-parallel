@@ -65,10 +65,10 @@
 <td><strong>待接入</strong>　Bridge 跑通后接入 DROID，转换 DCP 权重，核对三路相机、初始状态及 32 步动作。</td>
 </tr>
 <tr>
-<td rowspan="4"><strong>RSI Pipeline</strong></td>
-<td><strong>任务服务</strong></td>
-<td>从 AI 会话或模型页启动 GR00T 作业</td>
-<td><strong>待开发</strong>　将模型、数据、设备和截止时间写入任务单。按任务 ID 查询、取消或恢复，重复提交只启动一次。</td>
+<td rowspan="4"><strong>Agent 优化实验</strong></td>
+<td><strong>任务与预算</strong></td>
+<td>用通用 Coding Agent 启动 GR00T 试验</td>
+<td><strong>待开发</strong>　人工审核任务与预算，脚本记录每次修改、失败原因和卡时。按需扩展任务服务。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>试验与交付</strong></td>
@@ -81,18 +81,18 @@
 </tr>
 <tr>
 <td><strong>独立生成</strong></td>
-<td>从任务规格生成 GR00T 多卡微调工程</td>
-<td><strong>后续开发</strong>　按<a href="EMBODIED_RSI.md#generation">生成方案</a>从空工作区构建训练程序。在未安装新仓训练包的环境完成更新、续训和策略导出。</td>
+<td>验证经验迁移，再评估从规格生成训练工程</td>
+<td><strong>后续实验</strong>　逐项加入领域说明、诊断工具和审核后的经验，在 π0.5、Fast-WAM 比较达标率和首次达标卡时。另设<a href="EMBODIED_RSI.md#generation">独立生成</a>任务。</td>
 </tr>
 <tr>
 <td rowspan="4"><strong>Benchmark</strong></td>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">训练对照</a></strong></td>
 <td>从同一份配置启动不同训练实现</td>
-<td><strong>已有方案</strong>　先接 Torch、Hyper 和 LeRobot，再接 OpenWAM 官方入口。生成原生配置和差异表，标出不支持的组合及原因。</td>
+<td><strong>已有入口</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。两端独立处理原始数据，待实机核对配置。</td>
 </tr>
 <tr>
 <td>实现精度对照、计时和报告归档</td>
-<td><strong>待开发</strong>　核对 GR00T 动作掩码与 OpenWAM-α 视频、动作目标，重放输入检查梯度和更新。分别记录预加载、在线和缓存模式的吞吐、显存及复跑配置。</td>
+<td><strong>CPU 自检通过</strong>　已检查误判用例、参数与 Adam 状态、计时窗口更新数。四套模型的实际精度、吞吐和峰值显存待标定。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">RSI 验收</a></strong></td>

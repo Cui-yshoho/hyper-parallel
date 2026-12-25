@@ -41,6 +41,9 @@ def _run(module, plan, output, options, filename):
 def _rows(plan, check, performance):
     for name in plan["implementations"]:
         entry = performance.get(name, {})
+        if (check.get("inventory") and entry.get("status") == "measured"
+                and entry.get("inventory") != check["inventory"]):
+            entry = dict(status="inconclusive", reason="Assets changed after accuracy check")
         stats = entry.get("statistics", {})
         matched = plan["implementations"][0].endswith("_step")
         native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")

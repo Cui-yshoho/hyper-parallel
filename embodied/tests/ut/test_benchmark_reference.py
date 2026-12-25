@@ -127,9 +127,12 @@ class TestReference(unittest.TestCase):
 
         def launch():
             acc = Accelerator()
-            _, opt, loader = acc.prepare(None, SimpleNamespace(step=lambda: None), [[1], [2], [3]])
+            parameter = torch.nn.Parameter(torch.ones(1))
+            parameter.grad = torch.ones_like(parameter)
+            items = [[dict(action_mask=torch.ones(1), video_mask=torch.ones(1), value=i)] for i in (1, 2, 3)]
+            _, opt, loader = acc.prepare(None, torch.optim.AdamW([parameter]), items)
             for batch in loader:
-                acc.backward(torch.tensor(float(batch[0])))
+                acc.backward(torch.tensor(float(batch[0]["value"])))
                 opt.step()
 
         plan["hardware"]["device"] = "cuda"

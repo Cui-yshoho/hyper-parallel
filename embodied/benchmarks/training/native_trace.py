@@ -24,6 +24,17 @@ import numpy as np
 import torch
 
 from .capture import _sample, fingerprint
+from .evidence import digest, frozen_snapshot, observe_draws, supervision
+
+
+def _input(value, field=""):
+    """Keep small continuous features for bounded tolerance checks. Masks stay exact."""
+    if isinstance(value, dict):
+        return {str(k): _input(v, str(k)) for k, v in value.items()}
+    if (torch.is_tensor(value) and value.is_floating_point() and value.numel() <= 1024
+            and "mask" not in field and "pad" not in field):
+        return dict(dtype=str(value.dtype), shape=list(value.shape), values=value.detach().reshape(-1).tolist())
+    return fingerprint(value)
 
 
 def _seed(seed):
@@ -59,6 +70,7 @@ class Trace:
         self.plan, self.stack = plan, stack
         self.model = plan["model"]
         self.stream = stack.enter_context((output / "trace-0.jsonl").open("x", encoding="utf-8"))
+        self.role = output.name
         self.steps = 0
         self.sources = []
         self.inputs = {}
@@ -122,15 +134,19 @@ class Trace:
         if self.optimizer is not None:
             raise ValueError("Multiple training optimizers")
         self.optimizer, self.zero = optimizer, zero
+        self.full_model = model
+        self.previous = None
+        self.work = {}
         if self.model == "fastwam":
             modules = torch.nn.ModuleDict({"mot": model.mot, "proprio_encoder": model.proprio_encoder})
             build = model.build_inputs
 
             def build_inputs(sample, *args, **kwargs):
-                self.inputs["sample"] = fingerprint({k: sample[k] for k in (
+                self.work = supervision(self.model, sample)
+                self.inputs["sample"] = _input({k: sample[k] for k in (
                     "video", "proprio", "action", "action_is_pad", "image_is_pad")})
                 result = build(sample, *args, **kwargs)
-                self.inputs["encoded"] = fingerprint(result)
+                self.inputs["encoded"] = _input(result)
                 self.seed_forward()
                 return result
 
@@ -147,27 +163,39 @@ class Trace:
 
             def prepare_inputs(batch, *args, **kwargs):
                 item, = batch
+                self.work = supervision(self.model, batch)
                 # Observe either PIL or uint8 collation without touching the batch sent upstream.
                 sample = {k: item[k] for k in ("action", "action_mask", "proprio", "proprio_mask",
                                                 "video_mask", "prompt", "video")}
                 if isinstance(sample["video"], list):
                     sample["video"] = np.stack([np.asarray(frame) for frame in sample["video"]])
-                self.inputs["sample"] = fingerprint(sample)
+                self.inputs["sample"] = _input(sample)
                 return prepare(batch, *args, **kwargs)
 
             self.stack.enter_context(patch.object(model, "prepare_inputs", prepare_inputs))
         else:
             modules, method = model, "forward"
         self.params = {id(p): n for n, p in modules.named_parameters() if p.requires_grad}
+        self.trainable = {n: p for n, p in modules.named_parameters() if p.requires_grad}
         original = getattr(model, method)
 
         def forward(*args, **kwargs):
             if self.losses:
                 raise ValueError("Multiple forwards per diagnostic update")
+            self.start_state()
             if self.model != "fastwam":
-                self.inputs["model"] = fingerprint(kwargs if method == "compute_loss" else args[0])
+                batch = kwargs if method == "compute_loss" else args[0]
+                if method == "forward" and isinstance(batch, dict):
+                    # Only this non-training diagnostic field is excluded.
+                    batch = {k: v for k, v in batch.items() if k != "logging_id"}
+                    if "action_mask" in batch or "action" in batch:
+                        self.work = supervision(self.model, batch)
+                self.inputs["model"] = _input(batch)
                 self.seed_forward()
-            result = original(*args, **kwargs)
+            with ExitStack() as sampling:
+                draws = observe_draws(sampling, self.model, self.full_model)
+                result = original(*args, **kwargs)
+            self.rng["draws"] = draws
             if isinstance(result, dict):
                 loss, parts = result["loss"], result
             else:
@@ -182,6 +210,13 @@ class Trace:
         self.stack.enter_context(patch.object(model, method, forward))
         self.stack.enter_context(optimizer.register_step_pre_hook(self.before_step))
         self.stack.enter_context(optimizer.register_step_post_hook(self.after_step))
+
+    def start_state(self):
+        if self.previous is None:
+            self.frozen = frozen_snapshot(self.full_model)
+        self.before = {n: digest(p) for n, p in self.trainable.items()}
+        if self.previous is not None and self.before != self.previous:
+            raise ValueError("Trainable state changed between updates")
 
     def seed_forward(self):
         seed = self.plan["seed"] + self.steps
@@ -210,7 +245,10 @@ class Trace:
                 raise ValueError("Repeated optimizer parameter")
             self.norms.append(torch.linalg.vector_norm(grad.float()).square())
             self.positions[key] = (param, master, offset)
-            self.probes[key] = dict(initial=_sample(param), grad=_sample(grad).tolist(),
+            if digest(param) != self.before[key]:
+                raise ValueError(f"Parameter changed before optimizer step: {key}")
+            self.probes[key] = dict(full=dict(before=self.before[key], grad=digest(grad)),
+                                    initial=_sample(param), grad=_sample(grad).tolist(),
                                     dtype=str(param.dtype), shape=list(param.shape), lr=float(group["lr"]))
 
     def after_step(self, _optimizer, _args, _kwargs):
@@ -229,18 +267,28 @@ class Trace:
                 raise ValueError("Missing WAM sample or encoded inputs")
             if not all(k in self.losses for k in ("loss_video", "loss_action")):
                 raise ValueError("Missing video or action loss")
+        if frozen_snapshot(self.full_model) != self.frozen:
+            raise ValueError("Frozen parameters changed")
+        self.previous = {n: digest(p) for n, p in self.trainable.items()}
         self.norm = float(torch.stack(self.norms).sum().sqrt())
         for key, (param, master, offset) in self.positions.items():
             probe = self.probes[key]
             state = self.optimizer.state[master]
-            probe["moments"] = {
-                k: _sample(state[k].reshape(-1).narrow(0, offset, param.numel())).tolist()
-                for k in ("exp_avg", "exp_avg_sq")
-            }
+            if float(state["step"]) != self.steps + 1:
+                raise ValueError(f"Missing Adam update: {key}")
+            moments = {k: state[k].reshape(-1).narrow(0, offset, param.numel())
+                       for k in ("exp_avg", "exp_avg_sq")}
+            probe["full"].update(after=self.previous[key], moments={k: digest(v) for k, v in moments.items()})
+            probe["moments"] = {k: _sample(v).tolist() for k, v in moments.items()}
+            probe["final"] = _sample(param).tolist()
             probe["delta"] = (_sample(param) - probe["initial"]).tolist()
             probe["initial"] = probe["initial"].tolist()
+        inactive = {n: value for n, value in self.previous.items() if n not in self.probes}
+        if any(self.before[n] != value for n, value in inactive.items()):
+            raise ValueError("Parameter changed outside optimizer")
         self.steps += 1
-        row = dict(metrics=dict(step=self.steps, grad_norm=self.norm, **self.losses),
+        row = dict(frozen=self.frozen, inactive=inactive, work={k: int(v) for k, v in self.work.items()},
+                   role=self.role, metrics=dict(step=self.steps, grad_norm=self.norm, **self.losses),
                    sources=[self.sources.pop(0)], inputs=self.inputs, rng=self.rng, probes=self.probes)
         print(json.dumps(row, allow_nan=False), file=self.stream, flush=True)
         self.inputs, self.losses, self.probes = {}, {}, None
@@ -287,5 +335,9 @@ def world_trace(trainer, plan, output):
         for _ in range(plan["measurement"]["updates"]):
             row = trainer.update()
             trace.sources = row["source_windows"]
+            if trace.work and plan["model"] in ("pi05", "groot_n17"):
+                for key, count in trace.work.items():
+                    if row.get(key) != int(count):
+                        raise ValueError(f"Incorrect supervision count: {key}")
             trace.finish()
         return trace.record()

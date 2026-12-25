@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import torch
 import yaml
 
 from benchmarks.training.adapters.lerobot import arguments, observe
@@ -108,14 +109,21 @@ class TestRunner(unittest.TestCase):
         cfg = SimpleNamespace(policy=SimpleNamespace(type="groot", base_model_path=weights),
                               dataset=SimpleNamespace(root=dataset), seed=42, steps=3, batch_size=1,
                               to_dict=lambda: {})
-        native = SimpleNamespace(make_accelerator=lambda _: accelerator, cycle=iter,
-                                 update_policy=lambda **kw: (SimpleNamespace(loss=SimpleNamespace(val=0.1)), {}))
+        parameter = torch.nn.Parameter(torch.ones(1))
+        optimizer = torch.optim.AdamW([parameter])
+
+        def update(**kw):
+            parameter.grad = torch.ones_like(parameter)
+            optimizer.step()
+            return SimpleNamespace(loss=SimpleNamespace(val=0.1)), {}
+
+        native = SimpleNamespace(make_accelerator=lambda _: accelerator, cycle=iter, update_policy=update)
 
         def train():
             acc = native.make_accelerator(cfg)
-            batches = native.cycle([{"index": [i]} for i in range(3)])
+            batches = native.cycle([{"index": [i], "action_mask": torch.ones(1)} for i in range(3)])
             for _ in range(3):
-                native.update_policy(batch=next(batches), accelerator=acc)
+                native.update_policy(batch=next(batches), accelerator=acc, optimizer=optimizer)
 
         native.main = train
         with patch.dict(os.environ, ASSET_ROOT=str(self.root)):

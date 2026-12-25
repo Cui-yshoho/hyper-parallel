@@ -25,6 +25,8 @@ from unittest.mock import patch
 
 import torch
 
+from ..evidence import WindowProof, supervision
+
 
 def arguments(plan: dict, output: Path) -> list[str]:
     """Build local-only options for raw GR00T or converted LeRobot π0.5 weights."""
@@ -59,6 +61,7 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
     """Time native fetch through optimizer completion without replacing the training loop."""
     create, cycle, update = native.make_accelerator, native.cycle, native.update_policy
     window = plan["measurement"]
+    proof = None if trace else WindowProof(plan)
     counts = []
     rows = []
     result = {}
@@ -105,6 +108,13 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
             yield batch
 
     def step(*args, **kwargs):
+        if proof:
+            optimizer = args[3] if len(args) > 3 else kwargs["optimizer"]
+            if not rows:
+                proof.boundary(0, optimizer)
+            if len(rows) >= window["warmup"]:
+                inputs = args[2] if len(args) > 2 else kwargs["batch"]
+                proof.work.append(supervision(plan["model"], inputs))
         if api is torch.cuda:
             with patch.object(api, "reset_peak_memory_stats", lambda *a, **kw: None):
                 response = update(*args, **kwargs)
@@ -115,12 +125,16 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
             raise ValueError("Incomplete LeRobot optimizer update")
         if trace:
             trace.finish()
+        else:
+            proof.boundary(len(rows) + 1, optimizer)
         if len(counts) == window["updates"]:
             if api:
                 api.synchronize()
             result["record"] = dict(rank=0, elapsed_s=time.perf_counter() - start, global_samples=counts,
                                     peak_allocated_bytes=api.max_memory_allocated() if api else 0,
                                     peak_reserved_bytes=api.max_memory_reserved() if api else 0)
+            if proof:
+                proof.finish(optimizer, result["record"])
         rows.append(dict(step=len(rows) + 1, loss=float(response[0].loss.val)))
         return response
 

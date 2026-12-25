@@ -27,6 +27,8 @@ from unittest.mock import patch
 
 import torch
 
+from ..evidence import WindowProof, supervision
+
 
 def command(plan: dict, name: str, output: Path) -> tuple[Path, list[str]]:
     """Resolve a local upstream checkout and pass its own Hydra configuration."""
@@ -95,6 +97,8 @@ class _Loader:
             size = len(batch) if isinstance(batch, list) else len(batch["action"])
             if size != run.batch:
                 raise ValueError("Native loader returned a partial batch")
+            if run.proof and run.steps >= run.warmup:
+                run.proof.work.append(supervision(run.model, batch))
             run.pending = True
             yield batch
 
@@ -104,6 +108,8 @@ def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, l
     window = plan["measurement"]
     run = SimpleNamespace(steps=0, warmup=window["warmup"], start=None, pending=False,
                           batch=plan["batch"]["micro"], record=None, losses=[], hooked=False)
+    run.proof = None if trace else WindowProof(plan)
+    run.model = plan["model"]
     prepare, backward = accelerator_cls.prepare, accelerator_cls.backward
 
     def instrument(acc, *args, **kwargs):
@@ -116,6 +122,8 @@ def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, l
         run.api = getattr(torch, acc.device.type)
         run.hooked = True
         optimizer = prepared[1]
+        if run.proof:
+            run.proof.boundary(0, optimizer)
         original = optimizer.step
 
         def step(*pos, **kw):
@@ -126,12 +134,16 @@ def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, l
                 trace.finish()
             run.pending = False
             run.steps += 1
+            if run.proof:
+                run.proof.boundary(run.steps, optimizer)
             if run.steps == run.warmup + window["updates"]:
                 run.api.synchronize()
                 run.record = dict(rank=0, elapsed_s=time.perf_counter() - run.start,
                                   global_samples=[run.batch] * window["updates"],
                                   peak_allocated_bytes=run.api.max_memory_allocated(),
                                   peak_reserved_bytes=run.api.max_memory_reserved())
+                if run.proof:
+                    run.proof.finish(optimizer, run.record)
             return result
 
         optimizer.step = step

@@ -33,6 +33,7 @@ from embodied.trainer import WorldTrainer
 
 from ..capture import capture
 from ..metrics import measure_rank
+from ..evidence import WindowProof, supervision
 from .reference import Reference
 
 
@@ -69,8 +70,17 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         torch.manual_seed(seed + backend.rank)
         rows = []
 
+        proof = WindowProof(plan)
+        observed = []
+
         def update():
+            observed.clear()
             row = trainer.update()
+            proof.boundary(trainer.step, trainer.optimizer)
+            if trainer.step > window["warmup"]:
+                if len(observed) != batch["accumulation"]:
+                    raise ValueError("Missing online microbatch")
+                proof.work.append({key: sum(item[key] for item in observed) for key in observed[0]})
             rows.append(row)
             return len(row["window_ids"])
 
@@ -85,12 +95,28 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
             # LeRobot resets the CUDA peak on every update. Preserve the full measurement window.
             suppress_reset = name == "lerobot_step" and backend.kind == "cuda"
             reset_peak = api.reset_peak_memory_stats if api else lambda: None
-            with patch.object(api, "reset_peak_memory_stats", lambda *a, **kw: None) if suppress_reset else nullcontext():
+            target, method = recipe, "batch"
+            if plan["model"] == "openwam_alpha":
+                target, method = recipe.model.architecture, "prepare_inputs"
+            original = getattr(target, method)
+
+            def observe(samples, *args, **kwargs):
+                if method == "prepare_inputs":
+                    observed.append(supervision(plan["model"], samples))
+                result = original(samples, *args, **kwargs)
+                if method == "batch":
+                    observed.append(supervision(plan["model"], result[0]))
+                return result
+
+            guard = patch.object(api, "reset_peak_memory_stats", lambda *a, **kw: None)
+            proof.boundary(0, trainer.optimizer)
+            with patch.object(target, method, observe), (guard if suppress_reset else nullcontext()):
                 record = measure_rank(
                     plan, backend.rank, update, backend.synchronize, dist.barrier if backend.size > 1 else lambda: None,
                     reset_peak,
                     (lambda: (api.max_memory_allocated(), api.max_memory_reserved())) if api else lambda: (0, 0),
                 )
+            proof.finish(trainer.optimizer, record)
             if backend.rank == 0:
                 with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
                     for row in rows:

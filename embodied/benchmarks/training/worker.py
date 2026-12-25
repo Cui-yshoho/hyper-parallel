@@ -20,6 +20,55 @@ import sys
 from pathlib import Path
 
 
+def inventory(model, diagnostic):
+    """Bind repeats to local assets. Hash the contents only outside timed runs."""
+    import hashlib
+    import os
+
+    root = Path(os.environ["ASSET_ROOT"]).resolve()
+    weights = root / "hf_weights"
+    locations = {
+        "pi05": ["pi05_libero_base", "pi05-paligemma-tokenizer"],
+        "groot_n17": ["GR00T-N1.7-3B", "Cosmos-Reason2-2B-processor"],
+        "openwam_alpha": ["OpenWAM-Alpha-Pretrain-Foundation-Model"],
+        "fastwam": ["fastwam", "Wan2.2-TI2V-5B"],
+    }
+    folders = [weights / name for name in locations[model]]
+    if model == "pi05":
+        folders.append(Path(os.environ["LEROBOT_PI05_PATH"]).resolve())
+    data = "OpenWAM-LIBERO" if model == "openwam_alpha" else "LIBERO_LeRobot_v3/libero_spatial"
+    meta = root / "data" / data / "meta"
+    files = {p for folder in folders for p in folder.rglob("*")
+             if p.is_file() and p.suffix in (".safetensors", ".pt", ".pth", ".bin", ".json", ".yaml", ".model")}
+    files.update(p for p in meta.glob("*") if p.suffix in (".json", ".npy"))
+    manifest = {}
+    for path in sorted(files):
+        stat = path.stat()
+        item = dict(size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+        if diagnostic:
+            checksum = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(4 << 20), b""):
+                    checksum.update(block)
+            item["sha256"] = checksum.hexdigest()
+        manifest[str(path)] = item
+    return manifest
+
+
+def check_native(plan, output):
+    """Surface unsupported sampling APIs separately from numerical disagreement."""
+    expected = 2 if plan["model"] in ("openwam_alpha", "fastwam") else 1
+    with (output / "trace-0.jsonl").open() as trace:
+        for line in trace:
+            row = json.loads(line)
+            draws = row["rng"]["draws"]
+            if any(len(draws[k]) < expected for k in ("noise", "time")):
+                return "Missing noise or timestep observations"
+            if not row["work"] or min(row["work"].values()) <= 0:
+                return "Insufficient supervision evidence"
+    return None
+
+
 def main() -> None:
     """Import only the selected implementation in its own Python environment."""
     plan_path, name, directory, *flags = sys.argv[1:]
@@ -31,7 +80,15 @@ def main() -> None:
         from .adapters.wan_native import run
     else:
         from .adapters.world import run
-    result = run(plan, name, output, diagnostic=True) if flags == ["--diagnostic"] else run(plan, name, output)
+    diagnostic = flags == ["--diagnostic"]
+    native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
+    if native:
+        assets = inventory(plan["model"], diagnostic)
+    result = run(plan, name, output, diagnostic=True) if diagnostic else run(plan, name, output)
+    if native:
+        result["inventory"] = assets
+        if diagnostic:
+            result["insufficient"] = check_native(plan, output)
     rank = result["record"]["rank"]
     with (output / f"rank-{rank}.json").open("x", encoding="utf-8") as stream:
         json.dump(result, stream, allow_nan=False)
