@@ -170,8 +170,7 @@ def main() -> None:
     with init_backend(cfg["distributed"]) as b:
         if b.size != plan["hardware"]["devices"]:
             raise ValueError("Incorrect replica count")
-        if spec.get("deterministic"):
-            torch.use_deterministic_algorithms(True)
+        torch.use_deterministic_algorithms(spec.get("deterministic", False))
         random.seed(seed)
         np.random.seed(seed)
         torch.manual_seed(seed)

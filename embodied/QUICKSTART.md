@@ -55,6 +55,8 @@ python examples/openwam_alpha/train.py --output-dir outputs/openwam-one
 
 `--check` 只检查配方和必需文件。用 `--set pretrained=/path/to/model --set data.path=/path/to/data` 覆盖路径，GR00T 还可设置 `--set model_args.processor_path=/path/to/processor`。样例默认单步。多步训练使用下方通用入口。
 
+GR00T 的普通训练默认按种子打乱窗口。复现旧版顺序训练，或从旧版顺序采样断点续训时，传入 `--set training.shuffle=false`，保持断点记录的采样设置。精度诊断和断点对照仍按顺序取样。参见 [GR00T 留出验证](benchmarks/training/README.md#gr00t-留出验证)。
+
 π0.5 还需要 Spatial 目录下的 `meta/pi05_stats.json`。从训练集统计得到动作和状态各维的 q01、q99，按 LeRobot stats 格式保存。Fast-WAM 使用模型配套统计和同一套 NVIDIA Spatial v3 轨迹。两个新配方可分别用 `--set model_args.tokenizer_path=/path/to/tokenizer` 和 `--set model_args.wan_path=/path/to/Wan` 指定额外资产。
 
 ## 3. 双卡训练与导出

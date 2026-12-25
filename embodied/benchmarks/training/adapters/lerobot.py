@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import time
+from contextlib import ExitStack
 from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
@@ -103,6 +104,7 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
             batch = next(iterator)
             if trace:
                 trace.source(batch)
+                trace.seed_preprocessing()
             if start is not None:
                 counts.append(len(batch["index"]))
             yield batch
@@ -154,6 +156,29 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
     from lerobot.scripts import lerobot_train
 
     argv = arguments(plan, output)
+    with ExitStack() as stack:
+        if plan["model"] == "groot_n17" and plan["hardware"]["device"] == "npu":
+            # The external LeRobot config rejects NPU before Accelerate checks the actual device.
+            from lerobot.configs import policies
+
+            available = policies.is_torch_device_available
+
+            def available_device(device):
+                if device == "npu":
+                    return hasattr(torch, "npu") and torch.npu.is_available()
+                return available(device)
+
+            stack.enter_context(patch.object(policies, "is_torch_device_available", available_device))
+        if plan["model"] == "groot_n17":
+            from lerobot.policies.groot import processor_groot
+
+            processor = Path(os.environ["ASSET_ROOT"]) / "hf_weights/Cosmos-Reason2-2B-processor"
+            if processor.is_dir():
+                stack.enter_context(patch.object(processor_groot, "GROOT_N1_7_BACKBONE_MODEL", str(processor)))
+        return _execute(lerobot_train, argv, plan, name, output, diagnostic)
+
+
+def _execute(lerobot_train, argv, plan, name, output, diagnostic):
     if diagnostic:
         from accelerate import Accelerator
         from ..native_trace import upstream

@@ -70,12 +70,12 @@
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
 <td><strong>原生框架对照</strong></td>
 <td>核对四套配方的训练精度、在线吞吐与峰值显存</td>
-<td><strong>已有入口，待标定</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。独立读取数据，记录原生配置差异。Fast-WAM 原生入口要求 CUDA。</td>
+<td><strong>已有入口，待标定</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。GR00T 在昇腾单卡与 LeRobot 独立读取数据的两步更新已对齐，另有<a href="../benchmarks/training/README.md#gr00t-留出验证">留出验证</a>。Fast-WAM 原生入口要求 CUDA。</td>
 </tr>
 <tr>
 <td><strong>分布式回归</strong></td>
 <td>核对梯度累积、断点恢复和逐步损失</td>
-<td><strong>双卡已测</strong>　<a href="../benchmarks/training/README.md#2026-12-25-昇腾实测">四套配方</a>在指定模式下通过。两套 WAM 依赖确定性算法，继续定位默认算法下的梯度和 Adam 差异。</td>
+<td><strong>双卡已测</strong>　<a href="../benchmarks/training/README.md#2026-12-25-昇腾实测">四套配方</a>在指定模式下通过。已单卡复现 Conv3D 权重梯度波动，两套 WAM 的昇腾连续性对照默认开启确定性算法。</td>
 </tr>
 <tr>
 <td rowspan="5"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>

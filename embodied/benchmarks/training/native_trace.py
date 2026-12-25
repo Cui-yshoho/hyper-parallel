@@ -126,6 +126,11 @@ class Trace:
 
             self.stack.enter_context(patch.object(type(dataset), "__getitem__", read))
 
+    def seed_preprocessing(self):
+        """Align the training crop and state dropout before the independent processors run."""
+        if self.model == "groot_n17":
+            _seed(self.plan["seed"] + self.steps)
+
     def source(self, batch):
         self.sources.append(dict(episode=int(batch["episode_index"]), frame=int(batch["frame_index"])))
 
@@ -310,6 +315,10 @@ def upstream(plan, output, accelerator):
             if len(args) < 3 or not isinstance(args[1], torch.optim.Optimizer):
                 return prepare(acc, *args, **kwargs)
             trace.loader(args[2])
+            if trace.model == "groot_n17":
+                # Normalize raw actions on the host on both sides. The native processor
+                # still moves its own finished batch to the accelerator.
+                kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
             result = prepare(acc, *args, **kwargs)
             engine = getattr(result[0], "optimizer", None)
             zero = engine if hasattr(engine, "bit16_groups") else None
@@ -333,6 +342,7 @@ def world_trace(trainer, plan, output):
             model = model.architecture
         trace.attach(model, trainer.optimizer, objective=trainer.model)
         for _ in range(plan["measurement"]["updates"]):
+            trace.seed_preprocessing()
             row = trainer.update()
             trace.sources = row["source_windows"]
             if trace.work and plan["model"] in ("pi05", "groot_n17"):

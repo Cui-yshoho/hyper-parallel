@@ -114,7 +114,8 @@ def main() -> None:
     parser.add_argument("--steps", type=int, help="Untimed updates (continuity 32, accuracy 2)")
     parser.add_argument("--timeout", type=int, default=3600, help="Seconds per worker launch")
     parser.add_argument("--split", type=int)
-    parser.add_argument("--deterministic", action="store_true", help="Require PyTorch deterministic algorithms")
+    parser.add_argument("--deterministic", action=argparse.BooleanOptionalAction,
+                        help="Require deterministic algorithms (default on for NPU WAM continuity checks)")
     parser.add_argument("--accumulation", type=int)
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--target", type=float)
@@ -124,7 +125,9 @@ def main() -> None:
     continuity = args.phase == "continuity"
     if args.steps is None:
         args.steps = 32 if continuity else 2
-    extra = ["--deterministic"] if args.deterministic else []
+    extra = []
+    if args.deterministic is not None:
+        extra.append("--deterministic" if args.deterministic else "--no-deterministic")
     for key in ("split", "accumulation", "scratch", "target", "grad_atol", "grad_rtol"):
         if getattr(args, key) is not None:
             extra.extend(["--" + key.replace("_", "-"), str(getattr(args, key))])

@@ -9,7 +9,7 @@
 | [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器和联合损失，Accelerate 执行更新 | OpenWAM scripts/train.py |
 | [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，原生 training_loss 和 Accelerate 更新 | FastWAM scripts/train.py |
 
-默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。四套模型尚待实机验证。
+默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 两步原生训练对照已跑通，其他原生实现待实测。
 
 ## 运行更新对照
 
@@ -97,13 +97,13 @@ export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 python -m benchmarks.training.suite --track backends --phase continuity --models groot pi05 \
   --steps 128 --split 96 --accumulation 2 --scratch /dev/shm --output outputs/replay-vla
 python -m benchmarks.training.suite --track backends --phase continuity --models openwam_alpha fastwam \
-  --steps 12 --split 8 --accumulation 2 --deterministic --scratch /dev/shm --output outputs/replay-wam
+  --steps 12 --split 8 --accumulation 2 --scratch /dev/shm --output outputs/replay-wam
 ```
 
 - **梯度规约和累积**。第一步用每卡一份完整模型，逐微批清空梯度，按全局监督总量加权反向，显式 SUM 后除以卡数，再在 CPU 上累加各卡对应的第 0 维分片。两个后端分别在每次反向完成、裁剪之前逐元素对照累计梯度。检查仅覆盖首个更新的所有微批。参考模型须能单卡执行前反向，各卡活跃参数集合须一致。
 - **断点恢复**。在完整更新边界保存后继续训练。另起进程组从该断点恢复到同一总步数。在边界和终点逐卡严格比较模型、Adam 两阶矩、计数、参数组和随机状态。连续训练与续训的每一步都严格核对输入、窗口、监督数、损失和梯度范数。仅覆盖相同后端、相同卡数恢复。
 - **收敛对照**。全程按步比较两个后端的损失、梯度范数和 WAM 视频、动作损失。报告首尾各 `max(1, 步数 // 4)` 步均值。可为单个模型预设 `--target` 作为末段平均总损失上限，超过即失败。未设目标时只判断一致性，不要求损失单调下降。训练曲线不能证明验证集精度或 LIBERO 成功率。
-- **确定性算法**。默认沿用训练环境。加上 `--deterministic` 时，参考、训练、恢复三个阶段均调用 `torch.use_deterministic_algorithms(True)`，遇到不支持的算子应检查日志。使用不同算法的结果分开保存。对两套 WAM，去掉示例中的该选项可复查默认模式的梯度差异。
+- **确定性算法**。在 continuity 阶段，NPU 的 OpenWAM-α 和 FastWAM 默认开启确定性算法，其他计划默认关闭。显式传入 `--deterministic` 时，参考、训练、恢复三个阶段均调用 `torch.use_deterministic_algorithms(True)`，遇到不支持的算子应检查日志。使用不同算法的结果分开保存。使用 `--no-deterministic` 复查非确定性路径。该设置不影响性能测试和普通训练。
 - **判定与资源**。默认零容差。梯度参考用 `--grad-atol/--grad-rtol`，后端曲线用 `--atol/--rtol`，按绝对容差加相对容差乘参考绝对值判定。摘要和断点重放始终严格相等。全局 batch 按每卡微批大小、卡数和累积次数重算。临时目录需容纳每次累积后的全量梯度及两个后端的分片断点，大模型建议预留百 GB 以上并核实可用内存。正常退出自动清理，默认放在结果目录内。
 - **报告**。suite 汇总到 `results.csv`，每个模型的 `continuity/` 下有生效配置 `spec.json`、结果 `continuity.json` 和各阶段日志。单计划入口直接写到指定目录。先查 `status`、`reason` 或 `differences`。每个后端的 `replay.restore`、`replay.curve`、`replay.final` 分别标记恢复状态、重放曲线和终点状态是否相同。按 rank 查看 `rank-*.json` 与 `curve-*.jsonl`。只有 `matched` 返回零。报告中的 `quality_verified` 仍为 false。
 
@@ -123,3 +123,44 @@ python -m benchmarks.training.suite --track backends --phase continuity --models
 **默认算法下的反例**。两套 WAM 在 BF16 视频 `patch_embedding.weight` 上出现少量梯度差异。OpenWAM-α 首步最大绝对差约 1.91e-6，两端总损失从第 9 步开始不同，最大绝对差约 6.57e-4。FastWAM 首步最大绝对差约 2.38e-7，12 步损失相同。两者的断点恢复瞬间均对齐，但 OpenWAM-α 两后端和 FastWAM 的 Hyper 后端在续训终点有 Adam 状态摘要不同。独立复跑 FastWAM 的未分片参考也观察到单个梯度元素变化。这些结果均保留零容差失败判定，不能仅凭损失相同认定正确。
 
 **带目标的合成测试**。两卡累积 2 次和四卡累积 3 次都在第 96 步恢复至 128 步。末段平均损失分别为 0.000240 和 0.000194，均低于预设 0.05。对未分片参考的梯度最大绝对差分别为 0 和 5.96e-8，预设绝对容差 1e-6。真实模型中 GR00T 的末段均值更高，短程对齐不能说明已收敛。
+
+## GR00T 留出验证
+
+在 `embodied/` 下运行。需要两张昇腾卡、GR00T 权重、Cosmos 处理器和完整 LIBERO Spatial 数据。各模式从相同初始权重开始，固定种子 42、微批 1、累积 2 次、全局 batch 4，默认使用 Hyper FSDP2。另可传入 `--backend torch`。顺序对照与随机对照均使用相同的训练窗口集合。
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+for mode in sequential shuffle; do
+  python -m torch.distributed.run --standalone --nproc-per-node=2 \
+    -m benchmarks.training.convergence --mode "$mode" --steps 1000 \
+    --interval 100 --draws 2 --output "outputs/groot-$mode"
+done
+```
+
+- 默认 `shuffle` 每个 epoch 重新打乱训练窗口，`sequential` 按帧序读取。诊断可改为 `fixed_noise` 重复前四个窗口并重置每步随机流，`fixed` 保留随机性，`small` 在前 32 个窗口上循环。过拟合诊断仅检查能否学会特定样本。
+- 按任务各留出最后一条完整轨迹。验证使用每条轨迹的起点和四分之一、二分之一、四分之三位置。逐步检查训练数据未读到留出轨迹。训练与验证共用原始数据集发布的归一化统计。这是开发集诊断，不能代替独立的隐藏测试集。
+- 预处理验证窗口时关闭训练裁剪和状态丢弃，独立检查动作归一化、掩码、填充和机器人编号。每次验证重用同一组输入和随机种子，按有效动作坐标数加权汇总流匹配损失，结束后恢复训练随机状态。两组实验应核对 `spec.json` 中的留出窗口和初始验证损失一致。
+- `training.jsonl` 包含每步的实际轨迹和帧号，`loss.json` 保存训练首尾段均值和各次验证的逐样本结果。核对最后一次验证的步数与计划相同。多步训练观察验证集趋势，成功率需另做 LIBERO 闭环评测。
+
+### 单卡原生训练对照
+
+使用上文 `--models groot --track native --phase accuracy --device npu`。LeRobot b07adcc5 的设备名单未包含 NPU，适配器只在 GR00T 工作进程中补充设备可用性检查，仍核对 Accelerate 实际设备。Cosmos 处理器从本地资产目录解析。两端使用相同的顺序窗口，独立读取原始轨迹。诊断时双方在 CPU 上归一化动作，在预处理和前向前分别重置随机状态，以对齐随机裁剪、状态丢弃、扩散噪声和时间步。原生计时保留 Accelerate 自身的数据搬运行为。上游和 WorldTrainer 共用 LeRobot 的模型和处理器实现，该对照无法排除共享实现的错误。
+
+### 2026-12-25 精度复测
+
+以 `4a0c7a8e` 和本轮修改为基点，使用同工作区 HyperParallel、LeRobot b07adcc5 和本地 GR00T-N1.7-3B。单卡原生两步对照返回 `sampled_match`，每步输入、损失、537 个活跃参数的更新记录与 493 个冻结参数摘要一致。
+
+以下为昇腾双卡 Hyper FSDP2 的单种子实测。可训练集合有 51,778 个窗口，每组验证都使用 10 条留出轨迹、40 个窗口，每窗口两次固定噪声采样。初始验证损失为 1.286742。训练损失取首尾各四分之一段均值。
+
+| 模式 | 步数 | 实际训练轨迹数 | 训练损失首段 → 末段 | 最终验证损失 |
+| --- | ---: | ---: | ---: | ---: |
+| 固定四窗口及随机流 | 200 | 1 | 0.291544 → 0.000012 | 1.777130 |
+| 固定四窗口 | 200 | 1 | 1.009701 → 0.614183 | 1.275163 |
+| 循环前 32 个窗口 | 500 | 1 | 1.162609 → 0.856048 | 1.245607 |
+| 顺序 | 1000 | 34 | 1.199747 → 1.251809 | 1.416790 |
+| 打乱 | 1000 | 421 | 1.191463 → 0.822898 | 0.833070 |
+
+打乱训练在 10 条留出轨迹上的末步验证损失均低于初始值和同训练步数的顺序组。每组取 4000 个窗口，实际有效动作坐标数会随轨迹末尾填充比例变化。此次只比较学习趋势，不用于比较速度。GR00T 普通训练默认打乱窗口，旧版顺序断点续训需显式设置 `--set training.shuffle=false`。
+
+**WAM 回归**。单卡上固定输入、权重和输出梯度，使用 48 输入通道、3072 输出通道、卷积核与步长均为 (1, 2, 2) 的 Conv3D，分别重复 100 次。输入空间为 24×20 和 14×28 时，非确定性模式下 BF16 权重梯度分别有 99 和 67 次不同于首轮，确定性模式均为 0 次。该差异可在没有集合通信时出现。两套 WAM 未传确定性参数的双卡复测均通过，训练 4 步，第 3 步保存并由新进程重放第 4 步。

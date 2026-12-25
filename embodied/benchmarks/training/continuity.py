@@ -69,6 +69,13 @@ def launch(root: Path, spec: dict, stage: str, timeout: int) -> None:
     _launch(command, folder, timeout)
 
 
+def deterministic_mode(plan: dict, requested: bool | None) -> bool:
+    """NPU Conv3D weight gradients can vary even for repeated identical inputs."""
+    if requested is not None:
+        return requested
+    return plan["hardware"]["device"] == "npu" and plan["model"] in ("openwam_alpha", "fastwam")
+
+
 def main() -> None:
     """Execute a new trial and retain its evidence even on failure."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -77,7 +84,8 @@ def main() -> None:
     parser.add_argument("--scratch", type=Path, help="Parent directory for transient gradients and checkpoints")
     parser.add_argument("--steps", type=int, default=32)
     parser.add_argument("--split", type=int)
-    parser.add_argument("--deterministic", action="store_true", help="Require PyTorch deterministic algorithms")
+    parser.add_argument("--deterministic", action=argparse.BooleanOptionalAction,
+                        help="Require deterministic algorithms (default on for NPU WAM continuity checks)")
     parser.add_argument("--accumulation", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--target", type=float, help="Optional upper limit on final quarter mean loss")
@@ -90,7 +98,7 @@ def main() -> None:
     split = args.split if args.split is not None else args.steps // 2
     spec = configure(plan, args.steps, split, args.accumulation, args.atol, args.rtol, args.grad_atol,
                      args.grad_rtol, args.target)
-    spec["deterministic"] = args.deterministic
+    spec["deterministic"] = deterministic_mode(plan, args.deterministic)
     root = args.output.resolve()
     root.mkdir(parents=True)
     (root / "command.txt").write_text(shlex.join([sys.executable, "-m", "benchmarks.training.continuity",

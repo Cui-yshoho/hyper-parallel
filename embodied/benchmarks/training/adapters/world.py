@@ -45,6 +45,9 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
                "training.save_every": 0, "training.export": False,
                "distributed.backend": "torch" if name.endswith("_step") else name,
                "distributed.device": plan["hardware"]["device"]}
+    if diagnostic and plan["model"] == "groot_n17":
+        # The independent LeRobot diagnostic uses a sequential sampler.
+        options["training.shuffle"] = False
     cfg = load_config(plan["model"], [f"{key}={value}" for key, value in options.items()])
     cfg["output_dir"] = str(output)
     check_assets(cfg)
