@@ -4,7 +4,7 @@
 
 - **性能**　DeepSeek-V4.1 标准尺寸下，Clamped SwiGLU 专家前反向耗时降低 **19.42%**，MegaGate 纯文本和图文路由分别降低 **8.23%** 和 **9.79%**。MegaMHC 融合 Attention 输出到 FFN 输入的计算后，较 CANN 实现耗时降低 **66.87%**。
 - **负载均衡**　HotReplica 在单个 EP rank 承接全部请求的偏载测试中降低耗时 **17.91%**。Qwen3.5-35B-A3B 图文视频训练未触发复制，Torch FSDP2 和 Hyper FSDP 平均步时分别增加 2.29% 和 0.92%。该负载建议沿用普通 MegaMoE。
-- **精度**　DeepSeek-V4.1 两层联测采用 CANN mHC 时，四项全开与基线的 1,024 次路由决策全部对齐，参数梯度相对 L2 误差为 **0.745%**。Qwen3.5 的 200 步确定性对照中，开启与关闭 HotReplica 的 Loss 和 Grad Norm 逐步对齐，本组未触发复制。
+- **精度**　DeepSeek-V4.1 两层联测采用 CANN mHC 时，四项全开与基线的 1,024 次路由决策全部对齐，参数梯度相对 L2 误差为 **0.745%**。两层 Toy 模型训练 200 步后，原生、三项融合、四项全开的验证集 Loss 分别为 2.851、2.869 和 2.843。Qwen3.5 的 200 步确定性对照中，开启与关闭 HotReplica 的 Loss 和 Grad Norm 逐步对齐，本组未触发复制。
 
 ## 2. 启用方式
 
@@ -63,6 +63,12 @@ MegaMHC 要求 BF16、四路残差和 20 轮 Sinkhorn。A3 上建议保留 `mhc_
 | HotReplica 偏载 | EP=4，H=2048，I=512，256 个专家，Top-8。仅选择第一个 rank 所属的 64 个专家 |
 | 组合验证 | 两层 V4.1 Backbone，随机初始化，EP=2，每 rank 256 tokens，H=512，16 个专家，Top-2，裁剪上限 1 |
 
+### DeepSeek-V4.1 Toy 训练
+
+两层随机初始化的 V4.1 Backbone，EP=4，隐藏维度 512，16 个专家，Top-2，专家中间维度 128。采用 CANN mHC、NPU RMSNorm 和 BF16，AdamW 使用 FP32 主权重，学习率 3e-4。训练集和验证集分别取自前述多模态数据的两个分片，只使用对话文本，按 UTF-8 字节预测下一字节。每步 4 × 256 个目标，验证集固定为 8,192 个目标。
+
+三组使用相同的初始参数和输入。原生组使用 fused_npu、eager 路由和未融合的层内边界。三项融合组使用裁剪 MegaMoE、MegaGate 和 MegaMHC。四项全开组额外启用 HotReplica，保留自然路由。
+
 ## 4. 性能
 
 ### 算子与模块前反向
@@ -89,7 +95,27 @@ CANN 9.2.0 的对照使用融合 post 和 NPU RMSNorm，因缺少 pre_mix 接口
 
 为判断副本未生效的原因，另取前篇同一负载第 1、11、20 步的路由计数，按 40 层、4 个 EP 组回放。480 组样本中，最忙 rank 的接收量与组内均值之比中位数为 1.095，最高为 1.295。HyperMulticore 0.5.0 的规划器对全部样本都保留原始放置，与整模实测一致。此时仍需执行规划，没有副本带来的计算收益。
 
+### Toy 模型 HotReplica 步时
+
+在相同的 4 个 A3 rank 上分两组交替切换 HotReplica。每轮重新初始化，运行 80 步，按最慢 rank 统计后 60 步。单位为毫秒。
+
+| 运行顺序 | 关闭均值 | 开启均值 | 关闭中位数 | 开启中位数 |
+| --- | ---: | ---: | ---: | ---: |
+| 关、开、开、关 | 101.58 | 59.21 | 61.83 | 59.50 |
+| 开、关、关、开 | 74.09 | 69.92 | 53.64 | 55.39 |
+
+两组均未触发副本。第一组关闭时有两步耗时超过 2 秒，第二组开关两侧均出现超过 1 秒的长步。保留所有计时样本后，两组中位步时的变化方向相反，未观察到稳定加速。
+
 ## 5. 精度
+
+### DeepSeek-V4.1 Toy 训练曲线
+
+三组训练 Loss 和验证集 Loss 整体下降，Loss 与 Grad Norm 全程有限。最后 20 步训练 Loss 均值依次为 2.854、2.854 和 2.831。第 200 步四项全开与原生的验证集 Loss 相差 0.0084。该实验验证短程训练趋势，未覆盖完整预训练模型的收敛。
+
+![Toy 模型训练、验证 Loss 和梯度范数](assets/megakernels/toy/toy.png)
+
+四项全开时，每个 rank 共记录 576 次规划调用，包括训练 400 次和验证 176 次。候选方案与实际复制次数均为 0。该尺寸下每层全组仅有 2,048 个专家请求，即使全部落在一个 rank 上，规划器估算的计算节省也不足以抵消复制成本。
+
 
 ### DeepSeek-V4.1 两层组合验证
 
@@ -122,6 +148,8 @@ Hyper FSDP 下，200 步共 3,200 对记录的输入和学习率一致，Loss �
 ![200 步 Loss 和 Grad Norm 以及各步最大绝对差](assets/megakernels/results/precision.png)
 
 ## 6. 附录
+
+- [Toy 复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [三项融合](assets/megakernels/toy/fused.csv) · [四项全开](assets/megakernels/toy/hot.csv) · [开关计时](assets/megakernels/toy/paired.csv) · [反序计时](assets/megakernels/toy/reverse.csv)
 
 - [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/a875a79a6171931b5e89818f05ab5914728b27a4) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
 - [Torch FSDP2 性能 CSV](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能 CSV](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度 CSV](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
