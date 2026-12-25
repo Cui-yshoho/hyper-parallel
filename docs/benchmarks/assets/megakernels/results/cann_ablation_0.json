@@ -4,15 +4,15 @@
     "output": 0.0,
     "input_grad": 0.0,
     "count": 50,
-    "grad_l2": 3.043404888103396e-07,
+    "grad_l2": 7.208341562536802e-11,
     "changed_routes": [
       0,
       0
     ],
     "largest_grad_deltas": [
       [
-        3.8399412538581146e-09,
-        "layers.0.self_attn.wkv.weight"
+        9.094947017729282e-13,
+        "layers.1.post_attention_layernorm.weight"
       ],
       [
         0.0,
@@ -29,19 +29,19 @@
     "output": 0.0,
     "input_grad": 0.0,
     "count": 50,
-    "grad_l2": 3.7826427501386206e-07,
+    "grad_l2": 2.2463468951627874e-07,
     "changed_routes": [
       0,
       0
     ],
     "largest_grad_deltas": [
       [
-        3.8399412538581146e-09,
-        "layers.0.self_attn.wkv.weight"
-      ],
-      [
         2.8342725943986125e-09,
         "layers.1.mlp.experts.gate_up_proj"
+      ],
+      [
+        9.094947017729282e-13,
+        "layers.1.post_attention_layernorm.weight"
       ],
       [
         0.0,
@@ -54,23 +54,23 @@
     "output": 0.0,
     "input_grad": 0.0,
     "count": 50,
-    "grad_l2": 3.7826427501386206e-07,
+    "grad_l2": 2.246346610945693e-07,
     "changed_routes": [
       0,
       0
     ],
     "largest_grad_deltas": [
       [
-        3.8399412538581146e-09,
-        "layers.0.self_attn.wkv.weight"
-      ],
-      [
         2.8342725943986125e-09,
         "layers.1.mlp.experts.gate_up_proj"
       ],
       [
-        9.094947017729282e-13,
-        "layers.1.post_attention_layernorm.weight"
+        0.0,
+        "norm.weight"
+      ],
+      [
+        0.0,
+        "layers.1.self_attn.wq_b.weight"
       ]
     ]
   },
@@ -129,7 +129,7 @@
     "output": 0.000780432135798037,
     "input_grad": 0.0033357401844114065,
     "count": 50,
-    "grad_l2": 0.007448617834597826,
+    "grad_l2": 0.007448649033904076,
     "changed_routes": [
       0,
       0

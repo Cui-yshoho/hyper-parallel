@@ -29,7 +29,7 @@
     "output": 0.0,
     "input_grad": 1.799153324100189e-05,
     "count": 50,
-    "grad_l2": 1.5236457329592668e-05,
+    "grad_l2": 1.5236502804327756e-05,
     "changed_routes": [
       0,
       0
@@ -52,14 +52,18 @@
   "no_mhc": {
     "rank": 1,
     "output": 0.0,
-    "input_grad": 1.4443116924667265e-05,
+    "input_grad": 1.799153324100189e-05,
     "count": 50,
-    "grad_l2": 9.571404007147066e-06,
+    "grad_l2": 1.5236457329592668e-05,
     "changed_routes": [
       0,
       0
     ],
     "largest_grad_deltas": [
+      [
+        1.4508755441511312e-07,
+        "layers.0.self_attn.compressor.wkv.weight"
+      ],
       [
         1.1546406142315391e-07,
         "layers.0.mlp.experts.gate_up_proj"
@@ -67,10 +71,6 @@
       [
         2.8822482178725295e-08,
         "layers.0.attn_hc.fn"
-      ],
-      [
-        1.0412503081980162e-09,
-        "layers.0.post_attention_layernorm.weight"
       ]
     ]
   },
@@ -127,9 +127,9 @@
   "all": {
     "rank": 1,
     "output": 0.0007447985699400306,
-    "input_grad": 0.0033244669903069735,
+    "input_grad": 0.0033243715297430754,
     "count": 50,
-    "grad_l2": 0.006141474470496178,
+    "grad_l2": 0.006141511257737875,
     "changed_routes": [
       0,
       0
@@ -144,7 +144,7 @@
         "layers.1.self_attn.wo_a.weight"
       ],
       [
-        3.2084586564451456e-05,
+        3.208774796803482e-05,
         "layers.1.self_attn.compressor.wkv.weight"
       ]
     ]

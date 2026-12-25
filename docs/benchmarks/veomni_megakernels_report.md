@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | DeepSeek-V4.1 使用带裁剪的 SwiGLU 专家 | 启用 MegaMoE，沿用模型的裁剪上限 | 专家前反向耗时缩短 **19.42%** |
 | DeepSeek-V4.1 进行文本或图文混合训练 | 使用 MegaGate 完成 Top-K 路由 | 纯文本和图文路由耗时分别缩短 **8.23%** 和 **9.79%** |
-| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC，其余 mHC 计算使用 CANN | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.87%** |
+| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 选择 MegaMHC，其余 mHC 操作自动使用 CANN | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.87%** |
 | 各卡处理的专家请求量接近，如本次 Qwen3.5-35B-A3B 图文视频训练 | 使用 MegaMoE，关闭 HotReplica | 两种 FSDP 配置下，关闭 HotReplica 的平均步时都更短 |
 | 请求持续集中在少数专家，其他卡需要等待这些专家完成计算 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **17.91%** |
 
@@ -14,7 +14,7 @@
 
 ## 2. 启用方式
 
-在 [VeOmni 开发分支](https://github.com/Cui-yshoho/VeOmni/tree/a875a79a6171931b5e89818f05ab5914728b27a4) 的 Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
+在 [VeOmni 开发分支](https://github.com/Cui-yshoho/VeOmni/tree/5c6c1336a9fc530b68d2ba34d7598d8e231515e6) 的 Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -30,16 +30,17 @@ source "$(command -v hyper_multicore_set_env.bash)"
 ops_implementation:
   moe_implementation: fused_hyper_megamoe
   moe_router_implementation: hyper_megagate
-  mhc_implementation: cann
+  mhc_implementation: hyper_megamhc
   rms_norm_implementation: torch_npu
-  mhc_boundary_implementation: hyper_megamhc
 ```
 
 | 功能 | 启用条件 | 说明 |
 | --- | --- | --- |
 | MegaMoE | Gate 和 Up 权重合并存储 | 模型设置 `swiglu_limit` 时自动应用裁剪，无需额外开关 |
 | MegaGate | 评分函数为 `sqrtsoftplus`，Top-K 大于 1 时归一化权重 | 文本与图像可使用不同的路由偏置 |
-| MegaMHC | 四路残差，20 轮 Sinkhorn | 仅融合 Attention 到 FFN 的计算。关闭时移除 `mhc_boundary_implementation`，保留 `mhc_implementation: cann` |
+| MegaMHC | 四路残差，20 轮 Sinkhorn | 融合 Attention 输出到 FFN 输入的计算，其余 mHC 操作自动使用 CANN。关闭融合时改为 `mhc_implementation: cann` |
+
+MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融合范围外的 RMSNorm。
 
 ### 2.2 Qwen3.5-35B-A3B
 
@@ -129,13 +130,13 @@ export NPU_DETERMINISTIC=1
 
 ### 5.1 DeepSeek-V4.1 小模型训练
 
-**三组训练的验证集 Loss 均从约 5.63 降至 2.84–2.87。** 训练期间 Loss 和 Grad Norm 均为有限值。此次验证覆盖随机初始化小模型的 200 步训练趋势。
+**三组训练的验证集 Loss 均从约 5.63 降至 2.82–2.83。** 训练期间 Loss 和 Grad Norm 均为有限值。此次验证覆盖随机初始化小模型的 200 步训练趋势。
 
 | 训练方案 | 最后 20 步训练 Loss 均值 | 第 200 步验证集 Loss |
 | --- | ---: | ---: |
-| 原生专家、eager 路由和 CANN mHC | 2.854 | 2.851 |
-| MegaMoE + MegaGate + MegaMHC | 2.854 | 2.869 |
-| MegaMoE + MegaGate + MegaMHC + HotReplica | 2.831 | 2.843 |
+| 原生专家、eager 路由和 CANN mHC | 2.833 | 2.825 |
+| MegaMoE + MegaGate + MegaMHC | 2.835 | 2.832 |
+| MegaMoE + MegaGate + MegaMHC + HotReplica | 2.843 | 2.831 |
 
 第三组允许复制专家，但训练和验证期间均未创建副本。因此，三组结果可以用于比较训练趋势，不能据此判断复制专家是否改善精度。
 
@@ -143,7 +144,7 @@ export NPU_DETERMINISTIC=1
 
 ### 5.2 DeepSeek-V4.1 路由与梯度
 
-**在 A3 上使用 MegaMHC 时，建议其余 mHC 计算选用 CANN。** 以相同后端的未融合实现为对照，采用 CANN 时，1,024 次 Top-K 路由选择的专家集合全部一致，参数梯度相对误差为 0.745%。
+**选择 MegaMHC 后，其余 mHC 操作自动使用 CANN。** 以相同后端的未融合实现为对照，采用 CANN 时，1,024 次 Top-K 路由选择的专家集合全部一致，参数梯度相对误差为 0.745%。
 
 | mHC | RMSNorm | 输出相对误差 | 输入梯度相对误差 | 参数梯度相对误差 | 路由变化数 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -192,11 +193,11 @@ CANN 9.2.0 使用融合的残差更新和 NPU RMSNorm，混合权重计算仍使
 
 ### 6.3 复现与原始数据
 
-DeepSeek-V4.1 接入版本为 `a875a79a`，基于 VeOmni `18973f40`。Qwen3.5 整模实验使用合并主线前的 `6c8bae07` 和 HyperParallel `f5700466`，两个版本的 MegaMoE 适配文件一致。
+DeepSeek-V4.1 小模型训练及 CANN 两层验证使用 VeOmni `5c6c1336`，算子基准使用 `a875a79a`。Qwen3.5 整模实验使用合并主线前的 `6c8bae07` 和 HyperParallel `f5700466`。
 
 - [小模型复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [三项融合](assets/megakernels/toy/fused.csv) · [额外开启 HotReplica](assets/megakernels/toy/hot.csv)
 - [小模型开关计时](assets/megakernels/toy/paired.csv) · [反序计时](assets/megakernels/toy/reverse.csv) · [算子性能对比图](assets/megakernels/results/operators.png)
-- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/a875a79a6171931b5e89818f05ab5914728b27a4) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
+- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/5c6c1336a9fc530b68d2ba34d7598d8e231515e6) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
 - [Torch FSDP2 性能 CSV](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能 CSV](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度 CSV](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
 - [路由回放结果](assets/megakernels/results/replay.json) · [偏载测试](assets/megakernels/results/skew.json) · [裁剪专家](assets/megakernels/results/clamp.json) · [文本路由](assets/megakernels/results/gate_text_8192.json) · [图文路由](assets/megakernels/results/gate_mixed_8192.json)
 - [MegaMHC 与 CANN](assets/megakernels/results/mhc_cann_8192.json) · [MegaMHC 与 eager](assets/megakernels/results/mhc_8192.json) · [两层对照 rank 0](assets/megakernels/results/cann_ablation_0.json) · [两层对照 rank 1](assets/megakernels/results/cann_ablation_1.json)
