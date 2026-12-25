@@ -80,7 +80,7 @@ model:
 
 算子测试使用标准模型尺寸，每个 rank 处理 8,192 个 token。两层小模型从随机权重开始，隐藏维度为 512，专家中间维度为 128，共 16 个专家，Top-2，裁剪上限为 1。
 
-小模型使用两个不同数据分片中的对话文本，按 UTF-8 字节预测下一字节。三组训练使用相同的初始参数和输入，采用 BF16、FP32 主权重和 AdamW，学习率为 3e-4。每 20 步在固定的 8,192 个验证目标上计算一次 Loss。
+小模型使用两个不同数据分片中的对话文本，按 UTF-8 字节预测下一字节。原生实现与融合实现使用相同的初始参数和输入，采用 BF16、FP32 主权重和 AdamW，学习率为 3e-4。每 20 步在固定的 8,192 个验证目标上计算一次 Loss。
 
 ### 3.2 Qwen3.5-35B-A3B
 
@@ -138,15 +138,9 @@ export NPU_DETERMINISTIC=1
 
 ### 5.1 DeepSeek-V4.1 小模型训练
 
-**三组训练的验证集 Loss 均从约 5.63 降至 2.82–2.83。** 训练期间 Loss 和 Grad Norm 均为有限值。此次验证覆盖随机初始化小模型的 200 步训练趋势。
+**原生实现与融合实现的 Loss 下降趋势一致。** 启用 MegaMoE、MegaGate 和 MegaMHC 后，第 200 步验证集 Loss 为 2.832，原生实现为 2.825。
 
-| 训练方案 | 最后 20 步训练 Loss 均值 | 第 200 步验证集 Loss |
-| --- | ---: | ---: |
-| 原生专家、eager 路由和 CANN mHC | 2.833 | 2.825 |
-| MegaMoE + MegaGate + MegaMHC | 2.835 | 2.832 |
-| MegaMoE + MegaGate + MegaMHC + HotReplica | 2.843 | 2.831 |
-
-第三组允许复制专家，但训练和验证期间均未创建副本。因此，三组结果可以用于比较训练趋势，不能据此判断复制专家是否改善精度。
+下图按步展示训练 Loss 和 Grad Norm。验证集 Loss 在训练前和每 20 步评估一次。
 
 ![两层小模型的训练 Loss、验证集 Loss 和 Grad Norm](assets/megakernels/toy/toy.png)
 
@@ -203,7 +197,7 @@ CANN 9.2.0 使用融合的残差更新和 NPU RMSNorm，混合权重计算仍使
 
 DeepSeek-V4.1 小模型训练及 CANN 两层验证使用 VeOmni `5c6c1336`，算子基准使用 `a875a79a`。Qwen3.5 整模实验使用合并主线前的 `6c8bae07` 和 HyperParallel `f5700466`。
 
-- [小模型复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [三项融合](assets/megakernels/toy/fused.csv) · [额外开启 HotReplica](assets/megakernels/toy/hot.csv)
+- [小模型复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [融合训练](assets/megakernels/toy/fused.csv) · [HotReplica 交叉验证](assets/megakernels/toy/hot.csv)
 - [小模型开关计时](assets/megakernels/toy/paired.csv) · [反序计时](assets/megakernels/toy/reverse.csv) · [算子性能对比图](assets/megakernels/results/operators.png)
 - [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
 - [Torch FSDP2 性能 CSV](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能 CSV](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度 CSV](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
