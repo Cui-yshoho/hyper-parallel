@@ -67,7 +67,7 @@
 <td><strong>待接入</strong>　Bridge 跑通后接入 DROID，转换 DCP 权重，核对三路相机、初始状态及 32 步动作。</td>
 </tr>
 <tr>
-<td rowspan="2"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
+<td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
 <td><strong>原生框架对照</strong></td>
 <td>核对四套配方的训练精度、在线吞吐与峰值显存</td>
 <td><strong>已有入口，待标定</strong>　GR00T、π0.5 对照 LeRobot，两套 WAM 对照官方脚本。GR00T 在昇腾单卡与 LeRobot 独立读取数据的两步更新已对齐，另有<a href="../benchmarks/training/README.md#gr00t-留出验证">留出验证</a>。Fast-WAM 原生入口要求 CUDA。</td>
@@ -78,10 +78,20 @@
 <td><strong>双卡已测</strong>　<a href="../benchmarks/training/README.md#2026-12-25-昇腾实测">四套配方</a>在指定模式下通过。已单卡复现 Conv3D 权重梯度波动，两套 WAM 的昇腾连续性对照默认开启确定性算法。</td>
 </tr>
 <tr>
-<td rowspan="5"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
+<td><strong>独立参考</strong></td>
+<td>按 GR00T 规格编写最小训练循环</td>
+<td><strong>待开发</strong>　私有评测仓先用原生 PyTorch 独立组批、归约和更新。与 WorldTrainer、LeRobot 核对精度、吞吐和峰值显存，记录共用依赖。</td>
+</tr>
+<tr>
+<td rowspan="6"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
 <td><strong>公开仓</strong></td>
 <td>发布 GR00T 题面、初始工程与公开自测</td>
 <td><strong>已有<a href="reference/rsi-tasks/GR00T-DRAFT.md">草案</a></strong>　人工审核允许改动、资源预算、联网和计分规则。固定起始版本，提供单步自测与交付样例。</td>
+</tr>
+<tr>
+<td><strong><a href="EMBODIED_RSI.md#generation">独立构建题</a></strong></td>
+<td>发布无起始工程的训练规格，复跑 Agent 提交</td>
+<td><strong>待设计</strong>　公开输入、更新规则和自测，不限定 PyTorch。在干净环境验收多卡更新、续训与策略重载，单列构建达标率、卡时和加速比。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>执行与交接</strong></td>
