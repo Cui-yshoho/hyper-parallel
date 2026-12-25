@@ -60,6 +60,6 @@ python compare.py precision hyper_fsdp2
 
 ## 4. 两层消融与专家负载
 
-在加载 CANN 算子包后执行 `CANN_COMPARE=1 bash ops.sh`，额外运行三组两层对照。常规复现使用 `MHC_REFERENCE=cann`，融合组选择 `mhc_implementation: hyper_megamhc`。为单独考察残差更新的影响，`eager` 和 `norm` 组仅在测试脚本内单独挂载融合算子。`post` 仅更改 mHC，`norm` 仅更改 RMSNorm，`cann` 同时更改两项。CANN 9.2.0 下 pre_mix 使用 eager。
+在加载 CANN 算子包后执行 `CANN_COMPARE=1 bash ops.sh`，额外运行三组两层对照。常规复现使用 `MHC_REFERENCE=cann`，融合组选择 `mhc_implementation: fused_hyper_megamhc`。为单独考察残差更新的影响，`eager` 和 `norm` 组仅在测试脚本内单独挂载融合算子。`post` 仅更改 mHC，`norm` 仅更改 RMSNorm，`cann` 同时更改两项。CANN 9.2.0 下 pre_mix 使用 eager。
 
 在已激活的 HyperMulticore 环境中，执行 `python replay.py` 回放随附的专家计数。执行 `python replay.py /path/to/route_histograms --cores 24` 可离线检查 Qwen3.5 的路由负载。输入为 16 个 `route_<rank>.json`，每个文件的 `samples` 字段按步和层保存 256 个专家的 token 计数。按连续 4 个 rank 分组。回放仅计算规划结果，实际副本提交次数以训练日志为准。

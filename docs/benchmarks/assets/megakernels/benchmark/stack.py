@@ -55,17 +55,17 @@ def build(fused):
     if fused in ("moe", "all", "no_mhc"):
         ops.update(moe_implementation="fused_hyper_megamoe_hot_replica")
     if fused in ("gate", "all", "no_mhc"):
-        ops.update(moe_router_implementation="hyper_megagate")
+        ops.update(moe_router_implementation="fused_hyper_megagate")
     use_boundary = fused in ("mhc", "all", "fixed_mhc")
     if use_boundary and variant in ("post", "cann"):
-        ops.update(mhc_implementation="hyper_megamhc")
+        ops.update(mhc_implementation="fused_hyper_megamhc")
     cfg._set_ops_implementation(ops)
     torch.manual_seed(42)
     model = DeepseekV41Backbone(cfg)
     if use_boundary and variant in ("eager", "norm"):
         # Diagnostic only: reproduce the original eager residual comparison.
         for layer in model.layers:
-            layer.veomni_boundary = VeomniOp("mhc", "shifted", "hyper_megamhc")
+            layer.veomni_boundary = VeomniOp("mhc", "shifted", "fused_hyper_megamhc")
     with torch.no_grad():
         for n, p in model.named_parameters():
             if p.ndim > 1:

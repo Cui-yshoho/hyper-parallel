@@ -73,8 +73,8 @@ def run():
             moe_implementation="fused_hyper_megamoe_hot_replica"
             if mode == "hot"
             else "fused_hyper_megamoe",
-            moe_router_implementation="hyper_megagate",
-            mhc_implementation="hyper_megamhc",
+            moe_router_implementation="fused_hyper_megagate",
+            mhc_implementation="fused_hyper_megamhc",
         )
     cfg._set_ops_implementation(ops)
     torch.manual_seed(42)

@@ -14,7 +14,7 @@
 
 ## 2. 启用方式
 
-在 [VeOmni 开发分支](https://github.com/Cui-yshoho/VeOmni/tree/5c6c1336a9fc530b68d2ba34d7598d8e231515e6) 的 Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
+在 [VeOmni 开发分支](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) 的 Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
 
 ```bash
 source /path/to/cann/set_env.sh
@@ -29,8 +29,8 @@ source "$(command -v hyper_multicore_set_env.bash)"
 ```yaml
 ops_implementation:
   moe_implementation: fused_hyper_megamoe
-  moe_router_implementation: hyper_megagate
-  mhc_implementation: hyper_megamhc
+  moe_router_implementation: fused_hyper_megagate
+  mhc_implementation: fused_hyper_megamhc
   rms_norm_implementation: torch_npu
 ```
 
@@ -205,7 +205,7 @@ DeepSeek-V4.1 小模型训练及 CANN 两层验证使用 VeOmni `5c6c1336`，算
 
 - [小模型复现说明](assets/megakernels/toy/README.md) · [原生训练](assets/megakernels/toy/native.csv) · [三项融合](assets/megakernels/toy/fused.csv) · [额外开启 HotReplica](assets/megakernels/toy/hot.csv)
 - [小模型开关计时](assets/megakernels/toy/paired.csv) · [反序计时](assets/megakernels/toy/reverse.csv) · [算子性能对比图](assets/megakernels/results/operators.png)
-- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/5c6c1336a9fc530b68d2ba34d7598d8e231515e6) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
+- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) · [复现说明](assets/megakernels/benchmark/README.md) · [开发与验收清单](assets/megakernels/TASKS.md)
 - [Torch FSDP2 性能 CSV](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能 CSV](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度 CSV](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
 - [路由回放结果](assets/megakernels/results/replay.json) · [偏载测试](assets/megakernels/results/skew.json) · [裁剪专家](assets/megakernels/results/clamp.json) · [文本路由](assets/megakernels/results/gate_text_8192.json) · [图文路由](assets/megakernels/results/gate_mixed_8192.json)
 - [MegaMHC 与 CANN](assets/megakernels/results/mhc_cann_8192.json) · [MegaMHC 与 eager](assets/megakernels/results/mhc_8192.json) · [两层对照 rank 0](assets/megakernels/results/cann_ablation_0.json) · [两层对照 rank 1](assets/megakernels/results/cann_ablation_1.json)

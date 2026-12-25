@@ -105,12 +105,12 @@ def gate():
         m.e_score_correction_bias_vl.uniform_(-0.05, 0.05)
     alt = DeepseekV41TopKRouter(
         DeepseekV41LlmConfig(
-            ops_implementation={"moe_router_implementation": "hyper_megagate"}
+            ops_implementation={"moe_router_implementation": "fused_hyper_megagate"}
         )
     ).to("npu")
     alt.load_state_dict(m.state_dict())
     alt.weight = m.weight
-    assert alt.veomni_moe_router.impl == "hyper_megagate"
+    assert alt.veomni_moe_router.impl == "fused_hyper_megagate"
     x = rand(1, T, H, dtype=torch.bfloat16)
     for name, mask in [
         ("text", None),
@@ -135,7 +135,7 @@ def mhc():
     post = (2 * torch.sigmoid(rand(1, T, 4))).detach().requires_grad_()
     comb = rand(1, T, 4, 4).softmax(-1).detach().requires_grad_()
     args = (out, r, pre, post, comb, hc.fn, hc.scale, hc.base, norm.weight)
-    op = VeomniOp("mhc", "shifted", "hyper_megamhc")
+    op = VeomniOp("mhc", "shifted", "fused_hyper_megamhc")
 
     def eager():
         res = hc.veomni_mhc_post(out, r, post, comb)
