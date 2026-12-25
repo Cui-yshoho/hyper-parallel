@@ -44,7 +44,7 @@ MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融�
 
 ### 2.2 Qwen3.5-35B-A3B
 
-常规图文视频训练沿用[上一篇报告](veomni_megamoe_report.md)的 MegaMoE 配置。
+对于专家负载相对均衡的训练场景，建议直接使用 MegaMoE。
 
 ```yaml
 model:
@@ -52,7 +52,15 @@ model:
     moe_implementation: fused_hyper_megamoe
 ```
 
-如果少数专家所在的卡持续繁忙，其他卡经常等待，可以将 `moe_implementation` 改为 `fused_hyper_megamoe_hot_replica`。HotReplica 会评估复制专家的成本，只有预计能节省时间时，才将部分请求交给其他卡上的专家副本处理。
+对于专家负载持续不均衡的训练场景，可启用 HotReplica，通过复制热点专家分摊计算负载。
+
+```yaml
+model:
+  ops_implementation:
+    moe_implementation: fused_hyper_megamoe_hot_replica
+```
+
+启用 HotReplica 后，系统会评估复制成本，只有预计能缩短计算时间时才会创建副本。
 
 两种配置均要求 EP > 1，使用 Push 模式，分发和汇合均按 128 行分块。测试 HotReplica 时关闭 VeOmni 独立的 EP 负载均衡器。
 
@@ -109,7 +117,7 @@ export NPU_DETERMINISTIC=1
 
 ### 4.2 何时开启 HotReplica
 
-**Qwen3.5-35B-A3B 图文视频训练建议关闭 HotReplica。** [上一篇实验](veomni_megamoe_report.md)比较原生 MoE 与 MegaMoE。本次两组都使用 MegaMoE，只改变是否允许复制热点专家。
+**Qwen3.5-35B-A3B 图文视频训练建议关闭 HotReplica。** 两组均使用 MegaMoE，仅切换 HotReplica 开关。
 
 | 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 开启后步时变化 |
 | --- | ---: | ---: | ---: |
@@ -167,7 +175,7 @@ Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对�
 
 | 场景 | 负载情况 | 复制结果 |
 | --- | --- | --- |
-| Qwen3.5-35B-A3B 路由回放 | 取前篇第 1、11、20 步，覆盖 40 层和 4 个 EP 组。最忙卡请求量与组内均值之比的中位数为 1.095，最大值为 1.295 | 480 组均保留原始专家分布 |
+| Qwen3.5-35B-A3B 路由回放 | 选取 MegaMoE 训练第 1、11、20 步的路由计数，覆盖 40 层和 4 个 EP 组。最忙卡请求量与组内均值之比的中位数为 1.095，最大值为 1.295 | 480 组均保留原始专家分布 |
 | DeepSeek-V4.1 小模型 | 每层共 2,048 个专家请求，每个 rank 在训练和验证期间调用规划器 576 次 | 未创建副本 |
 | 人工偏载 | EP=4，隐藏维度 2,048，专家中间维度 512，256 个专家，Top-8，全部请求集中到第一个 rank | 35 次调用均创建副本 |
 
