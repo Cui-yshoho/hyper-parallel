@@ -38,7 +38,7 @@ ops_implementation:
 | --- | --- | --- |
 | MegaMoE | Gate 和 Up 权重合并存储 | 模型设置 `swiglu_limit` 时自动应用裁剪，无需额外开关 |
 | MegaGate | 评分函数为 `sqrtsoftplus`，Top-K 大于 1 时归一化权重 | 文本与图像可使用不同的路由偏置 |
-| MegaMHC | 四路残差，20 轮 Sinkhorn | 融合 Attention 输出到 FFN 输入的计算，其余 mHC 操作自动使用 CANN。关闭融合时改为 `mhc_implementation: cann` |
+| MegaMHC | `hc_mult=4`，`hc_sinkhorn_iters=20` | 融合 Attention 输出到 FFN 输入的计算，其余 mHC 操作自动使用 CANN。关闭融合时改为 `mhc_implementation: cann` |
 
 MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融合范围外的 RMSNorm。
 
@@ -70,17 +70,25 @@ model:
 
 ### 3.1 DeepSeek-V4.1
 
-| 实验 | 并行与规模 | 验证内容 |
+| 模型参数 | 算子基准 | 两层小模型 |
+| --- | ---: | ---: |
+| `hidden_size` | 5120 | 512 |
+| `moe_intermediate_size` | 2304 | 128 |
+| `n_routed_experts` | 384 | 16 |
+| `num_experts_per_tok` | 6 | 2 |
+| `swiglu_limit` | 10 | 1 |
+| `hc_mult` | 4 | 4 |
+| `hc_sinkhorn_iters` | 20 | 20 |
+
+| 测试项 | 并行配置 | 每个 rank 的输入 |
 | --- | --- | --- |
-| 专家计算 | EP=4，隐藏维度 5,120，专家中间维度 2,304，384 个专家，Top-6 | 裁剪上限为 10 的 SwiGLU |
-| 路由 | 单卡，隐藏维度 5,120，384 个专家，Top-6 | 纯文本及图文混合，图文组每三个 token 中有一个视觉位置 |
-| mHC | 单卡，隐藏维度 5,120，四路残差，20 轮 Sinkhorn | 残差更新、混合权重计算、多路合并及 RMSNorm |
-| 两层前反向 | EP=2，每个 rank 256 个 token | 比较输出、梯度和 Top-K 专家集合 |
-| 两层小模型训练 | EP=4，每个 rank 256 个训练目标，200 步 | 比较训练 Loss、验证集 Loss 和 Grad Norm |
+| Clamped SwiGLU | EP=4 | 8192 tokens |
+| MegaGate | 单卡 | 8192 tokens，分别测试纯文本和图文混合，图文组每 3 个 token 中有 1 个视觉位置 |
+| MegaMHC | 单卡 | 8192 tokens |
+| 两层前反向 | EP=2 | 256 tokens |
+| 两层训练 | EP=4 | 每步 256 个字节，共 200 步 |
 
-算子测试使用标准模型尺寸，每个 rank 处理 8,192 个 token。两层小模型从随机权重开始，隐藏维度为 512，专家中间维度为 128，共 16 个专家，Top-2，裁剪上限为 1。
-
-小模型使用两个不同数据分片中的对话文本，按 UTF-8 字节预测下一字节。原生实现与融合实现使用相同的初始参数和输入，采用 BF16、FP32 主权重和 AdamW，学习率为 3e-4。每 20 步在固定的 8,192 个验证目标上计算一次 Loss。
+小模型从随机权重开始训练，使用两个不同数据分片中的对话文本，按 UTF-8 字节预测下一字节。原生实现与融合实现使用相同的初始参数和输入，采用 BF16、FP32 主权重和 AdamW，学习率为 3e-4。每 20 步在固定的 8,192 个验证目标上计算一次 Loss。
 
 ### 3.2 Qwen3.5-35B-A3B
 
@@ -171,7 +179,9 @@ Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对�
 | --- | --- | --- |
 | Qwen3.5-35B-A3B 路由回放 | 选取 MegaMoE 训练第 1、11、20 步的路由计数，覆盖 40 层和 4 个 EP 组。最忙卡请求量与组内均值之比的中位数为 1.095，最大值为 1.295 | 480 组均保留原始专家分布 |
 | DeepSeek-V4.1 小模型 | 每层共 2,048 个专家请求，每个 rank 在训练和验证期间调用规划器 576 次 | 未创建副本 |
-| 人工偏载 | EP=4，隐藏维度 2,048，专家中间维度 512，256 个专家，Top-8，全部请求集中到第一个 rank | 35 次调用均创建副本 |
+| 人工偏载 | EP=4，全部请求集中到第一个 rank | 35 次调用均创建副本 |
+
+人工偏载测试使用 `hidden_size=2048`、`moe_intermediate_size=512`、`num_experts=256`、`top_k=8`。
 
 小模型在同一组设备上交替切换 HotReplica。每轮重新初始化，训练 80 步，统计后 60 步的最慢 rank 耗时，单位为毫秒。
 
