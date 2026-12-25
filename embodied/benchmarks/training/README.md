@@ -13,6 +13,43 @@
 
 默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 两步原生训练对照已跑通，其他原生实现待实测。
 
+## GR00T N1.7 训练正确性基线
+
+**问题**　从同一份 GR00T-N1.7-3B 权重和 LIBERO Spatial 原始轨迹出发，WorldTrainer 能否复现 LeRobot 的训练更新，并训练出任务成功率相近的策略？
+
+从 `embodied/` 启动。按 [QUICKSTART.md](../../QUICKSTART.md) 设置 `ASSET_ROOT`，使用 LeRobot b07adcc5、Accelerate 和本地 Cosmos 处理器。可通过 `--reference-python` 指定 LeRobot 环境。留出评测和仿真统一使用启动命令的 Python 环境。仿真需要 hf-libero、模拟器资产和可用的 MuJoCo 渲染后端。输出目录必须为新目录。
+
+```bash
+# 首次联调。两边各训练 10 步，只验证一个任务的一次回合能否执行
+python -m benchmarks.training.groot --check-steps 2 --steps 10 --task-ids 0 --episodes 1 \
+  --output outputs/groot-link
+
+# 单卡昇腾完整流程。可用 --device cuda 改用 GPU
+python -m benchmarks.training.groot --output outputs/groot-baseline
+```
+
+| 阶段 | 对照方式 | 主要记录 |
+| --- | --- | --- |
+| 数据和训练更新 | 默认 100 步，LeRobot 与 WorldTrainer 独立读数。逐步核对轨迹、帧、输入、有效动作坐标、随机采样、损失、梯度、参数变化和 Adam 两阶矩。默认零容差，未通过则停止 | `diagnostic/groot/accuracy/accuracy.json` |
+| 分布式训练（可选） | 增加 `--check-backends` 需要两卡。独立执行 WorldTrainer 的 Torch 和 Hyper FSDP2 对照，累积 2 次，训练 128 步，在第 96 步恢复并核对终点 | `backends/groot/continuity/continuity.json` |
+| 配对训练 | 丢弃诊断权重。两端从原始权重重新启动，单卡、batch 1、种子 42、固定基础学习率。每个任务最后一条完整轨迹留出。两端独立打乱训练窗口，逐步核对实际轨迹、帧和有效动作数 | `lerobot/result.json`、`worldtrainer/result.json` 和两端的 `metrics.jsonl` |
+| 导出和留出评测 | 各自导出策略和处理器，在新进程严格重载并核对训练终点参数摘要。检查轨迹尾部补齐、动作归一化和掩码。每条留出轨迹取 4 个窗口，默认每窗口 2 次固定随机采样 | `evaluation/validation.json` |
+| LIBERO 闭环 | 默认 Spatial 全部 10 个任务，每项 10 回合。按任务和回合配对，核对种子、初始观测、指令和步数上限，报告双方成功率、百分点差及仅一方成功的次数 | `evaluation/libero/<实现>/result.json`、`comparison.json` |
+
+**训练与仿真分开运行**　训练机无渲染环境时可先保存两端产物。更换回合数或仿真失败后可再次评测，保留原始训练目录和相同的资产路径、文件及时间戳。
+
+```bash
+python -m benchmarks.training.groot --train-only --output outputs/groot-train
+python -m benchmarks.training.groot --training-run outputs/groot-train \
+  --episodes 10 --output outputs/groot-eval
+```
+
+**如何读结果**　`--check-steps` 控制数值诊断，`--steps` 控制重新训练的长度（默认 1,000 步）。`--timeout` 只限制每个诊断子进程，默认 14,400 秒。诊断会读取完整张量并写入逐步记录，需预留磁盘空间。通用 `suite` 的快速检查仍为 2 步。
+
+- `training` 展示首尾各四分之一的训练 Loss 均值。`validation` 给出按有效动作坐标加权的留出 Loss 和首个七维动作在原始控制空间的平均绝对误差。动作预测仅输入观测与指令。
+- `libero.overall.delta_pp` 为 WorldTrainer 减去 LeRobot 的成功率差（百分点）。回合缺失或初始观测不一致时不生成可比结论。两边均为零成功不能证明策略有效。
+- 1,000 步是单种子短程实验。正式验收需按训练配方确定训练量、多种子复测和可接受的效果差距。未指定质量阈值，`quality_verified` 保持 `false`。双方共享 LeRobot 的模型和处理器实现，无法排除共享代码中的错误。此流程不计时。
+
 ## 运行更新对照
 
 在 `embodied/` 目录按 [QUICKSTART.md](../../QUICKSTART.md) 安装项目和对应模型依赖，准备本地资产并设置 `ASSET_ROOT`。默认单卡，FastWAM 使用 CUDA，其余计划使用 NPU，同一环境需能导入 Accelerate 与对应的上游训练模块。各模型可分环境执行。输出目录须为新目录。

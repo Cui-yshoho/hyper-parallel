@@ -165,6 +165,15 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
     return results
 
 
+def _trace_digest(path):
+    """Check long diagnostic traces without loading a whole run into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.digest()
+
+
 def compare_native(plan, root, names, report, atol, rtol):
     """Compare independently observed updates, retaining both losses even on an input mismatch."""
     steps = plan["measurement"]["updates"]
@@ -318,10 +327,10 @@ def main() -> None:
             python = args.reference_python if native and directory == "reference" else sys.executable
             launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True)
             for path, expected in sealed.items():
-                if hashlib.sha256(path.read_bytes()).digest() != expected:
+                if _trace_digest(path) != expected:
                     raise ValueError("Reference evidence changed during candidate run")
             if directory == "reference":
-                sealed = {p: hashlib.sha256(p.read_bytes()).digest() for p in folder.glob("*.json*")}
+                sealed = {p: _trace_digest(p) for p in folder.glob("*.json*")}
             if native:
                 data = json.loads((folder / "rank-0.json").read_text())
                 if data["insufficient"]:

@@ -34,36 +34,7 @@ from embodied.trainer import WorldTrainer
 
 from .capture import fingerprint
 from .curves import trend
-
-
-def partition(episodes: list, length: int) -> tuple[list, list]:
-    """Reserve the last whole demonstration per task and sample four evaluation frames per task."""
-    spans = []
-    last = {}
-    cursor = 0
-    for row in episodes:
-        start, stop = int(row["dataset_from_index"]), int(row["dataset_to_index"])
-        tasks = row["tasks"]
-        if start != cursor or stop <= start or len(tasks) != 1:
-            raise ValueError("Expected contiguous single-task episodes")
-        spans.append((start, stop, int(row["episode_index"]), tasks[0]))
-        last[tasks[0]] = start
-        cursor = stop
-    if cursor != length or len({s[2] for s in spans}) != len(spans):
-        raise ValueError("Invalid episode index")
-    train, validation = [], []
-    covered = set()
-    for start, stop, episode, task in spans:
-        if start == last[task]:
-            if stop - start < 4:
-                raise ValueError("Validation episode too short")
-            validation.extend((start + i * (stop - start) // 4, episode) for i in range(4))
-        else:
-            train.extend(range(start, stop))
-            covered.add(task)
-    if not train or covered != last.keys():
-        raise ValueError("Need training and validation episodes for each task")
-    return train, validation
+from .groot_split import partition
 
 
 @contextmanager
