@@ -92,7 +92,7 @@
 </tr>
 <tr>
 <td>实现精度对照、计时和报告归档</td>
-<td><strong>CPU 自检通过</strong>　已检查误判用例、参数与 Adam 状态、计时窗口更新数。四套模型的实际精度、吞吐和峰值显存待标定。</td>
+<td><strong>CPU 自检通过</strong>　已检查误判用例、参数与 Adam 状态、计时窗口更新数。已增加<a href="../benchmarks/training/README.md#多卡梯度断点与收敛对照">多卡梯度、累积、断点和曲线对照</a>。外部原生训练精度、吞吐和峰值显存待标定。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">RSI 验收</a></strong></td>

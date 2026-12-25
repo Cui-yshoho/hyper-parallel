@@ -1,10 +1,10 @@
 # 具身模型预训练与监督微调基准测试方案
 
-2026-12-24 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
+2026-12-25 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
 
 同一个模型在相同硬件和训练工作量下，换训练框架能节省多少时间和显存？收益来自取数、模型计算，还是分布式执行？先用同一份实验配置复跑不同实现，再逐项替换优化，保存可以重现的基线。
 
-[现有入口与运行方式](../benchmarks/training/README.md)覆盖四套单卡 SFT 计划。GR00T 和 π0.5 对照 LeRobot，OpenWAM-α 和 Fast-WAM 对照官方脚本。当前已做 CPU 故障注入，实机基线、收敛和 LIBERO 效果待标定。下文其余任务和测量模式为扩展计划。
+[现有入口与运行方式](../benchmarks/training/README.md)覆盖四套单卡 SFT 计划。GR00T 和 π0.5 对照 LeRobot，OpenWAM-α 和 Fast-WAM 对照官方脚本。当前已做 CPU 故障注入，实机基线、收敛和 LIBERO 效果待标定。另有 [WorldTrainer 多卡对照](../benchmarks/training/README.md#多卡梯度断点与收敛对照)，使用未分片梯度参考、同后端断点重放和跨后端训练曲线。下文其余任务和测量模式为扩展计划。
 
 **先检查评测本身。** 手工给出双相机窗口的帧序、补齐、动作槽位和归一化预期。正例包含只更新少量位置和参数改名，负例包含梯度翻转、冻结参数改写、非有限值和计时期漏更新。每次改动判定规则后，先跑[回归用例](../tests/ut/test_benchmark_integrity.py)，再用实际训练记录复核影响。日常诊断结果不能直接作为 Agent 的正式成绩。
 

@@ -76,20 +76,62 @@ def _rows(plan, check, performance):
         yield row
 
 
+def _continuity_rows(plan, result):
+    for name in plan["implementations"]:
+        run = result.get("backends", {}).get(name, {})
+        summaries = run.get("curves", {})
+        gradients = [v["max_abs"] for rank in run.get("gradient_prefixes", []) for v in rank]
+        errors = result.get("cross_backend_errors", {}).get("0", {})
+        row = dict(model=plan["model"], implementation=name, accuracy=result["status"], performance="not_run",
+                   reason=result.get("reason") or " | ".join(result.get("differences", [])),
+                   device=plan["hardware"]["device"], devices=plan["hardware"]["devices"],
+                   deterministic=result.get("deterministic", False),
+                   reduction_verified=result.get("reduction_verified", ""), target=result.get("target"),
+                   target_met=result.get("target_met"), global_batch=result.get("global_batch", ""),
+                   accumulation=result.get("accumulation", ""), replay_steps=run.get("replay_steps", ""),
+                   replay_verified=run.get("replay_verified", ""), grad_max_abs=max(gradients, default=""),
+                   steps=summaries.get("loss", {}).get("steps", ""))
+        for section in ("restore", "curve", "final"):
+            row[f"replay_{section}"] = run.get("replay", {}).get(section, "")
+        for metric in ("loss", "loss_action", "loss_video", "grad_norm"):
+            for key in ("first_mean", "last_mean"):
+                row[f"{metric}_{key}"] = summaries.get(metric, {}).get(key, "")
+            row[f"{metric}_max_abs"] = errors.get(metric, {}).get("max_abs", "")
+        yield row
+
+
 def main() -> None:
     """Run diagnostics first. A failed comparison blocks timing only for that model."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--models", nargs="+", choices=(*MODELS, "smoke"), default=MODELS)
     parser.add_argument("--track", choices=("reference", "native", "backends"), default="native")
-    parser.add_argument("--phase", choices=("accuracy", "performance", "both"), default="both")
+    parser.add_argument("--phase", choices=("accuracy", "performance", "both", "continuity"), default="both")
     parser.add_argument("--device", choices=("cuda", "npu"))
     parser.add_argument("--reference-python", default=sys.executable, help="Native trainer interpreter")
     parser.add_argument("--atol", type=float, default=0.0)
     parser.add_argument("--rtol", type=float, default=0.0)
-    parser.add_argument("--steps", type=int, default=2, help="Untimed diagnostic updates")
+    parser.add_argument("--steps", type=int, help="Untimed updates (continuity 32, accuracy 2)")
     parser.add_argument("--timeout", type=int, default=3600, help="Seconds per worker launch")
+    parser.add_argument("--split", type=int)
+    parser.add_argument("--deterministic", action="store_true", help="Require PyTorch deterministic algorithms")
+    parser.add_argument("--accumulation", type=int)
+    parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--target", type=float)
+    parser.add_argument("--grad-atol", type=float)
+    parser.add_argument("--grad-rtol", type=float)
     args = parser.parse_args()
+    continuity = args.phase == "continuity"
+    if args.steps is None:
+        args.steps = 32 if continuity else 2
+    extra = ["--deterministic"] if args.deterministic else []
+    for key in ("split", "accumulation", "scratch", "target", "grad_atol", "grad_rtol"):
+        if getattr(args, key) is not None:
+            extra.extend(["--" + key.replace("_", "-"), str(getattr(args, key))])
+    if (continuity and args.track != "backends") or (extra and not continuity):
+        parser.error("Continuity options require --track backends --phase continuity")
+    if args.target is not None and len(args.models) != 1:
+        parser.error("Set a target for one model at a time")
     if len(set(args.models)) != len(args.models) or min(args.steps, args.timeout) <= 0:
         parser.error("Models must be unique and timeouts and steps positive")
     root = args.output.resolve()
@@ -112,21 +154,28 @@ def main() -> None:
             performance = {}
             if args.phase != "performance":
                 options = [*timeout, "--steps", str(args.steps), "--rtol", str(args.rtol),
-                           "--atol", str(args.atol), "--reference-python", args.reference_python]
-                check = _run("accuracy", plan, folder / "accuracy", options, "accuracy.json")
-            if check["status"] not in ("not_run", "sampled_match"):
+                           "--atol", str(args.atol)]
+                if continuity:
+                    check = _run("continuity", plan, folder / "continuity", options + extra, "continuity.json")
+                else:
+                    options.extend(["--reference-python", args.reference_python])
+                    check = _run("accuracy", plan, folder / "accuracy", options, "accuracy.json")
+            accepted = ("matched",) if continuity else ("not_run", "sampled_match")
+            if check["status"] not in accepted:
                 failed = True
-            elif args.phase != "accuracy":
+            elif args.phase in ("performance", "both"):
                 performance = _run("runner", plan, folder / "performance",
                                    [*timeout, "--reference-python", args.reference_python], "comparison.json")
-            for row in _rows(yaml.safe_load(plan.read_text(encoding="utf-8")), check, performance):
+            config = yaml.safe_load(plan.read_text(encoding="utf-8"))
+            rows = _continuity_rows(config, check) if continuity else _rows(config, check, performance)
+            for row in rows:
                 if writer is None:
                     writer = csv.DictWriter(stream, fieldnames=list(row))
                     writer.writeheader()
                 writer.writerow(row)
                 stream.flush()
                 print(row["model"], row["implementation"], row["accuracy"], row["performance"], flush=True)
-                if args.phase != "accuracy" and row["performance"] != "measured":
+                if args.phase in ("performance", "both") and row["performance"] != "measured":
                     failed = True
     if failed:
         raise SystemExit(1)

@@ -77,3 +77,49 @@ python -m benchmarks.training.suite --track native --models fastwam --device cud
 - 在线计时从预热后首次取批到最后一次更新完成。对稠密 Adam 系列优化器，在窗口外读取状态步数和参数摘要，要求活跃参数更新次数符合计划且全局有权重变化。窗口内按模型统计有效动作坐标、动作步或视频帧，逐步证据见各轮 rank 文件。监测计数有少量开销。条件更新、动态参数组和其他优化器需另行适配。
 - 两端原生采样与调度可能不同。仅测性能时精度为 `not_run`，不计算跨框架加速比。诊断与计时使用不同进程，未隔离文件权限，不能据此认定收敛、策略成功率或 Agent 正式成绩。
 - 需要排查分布式后端时可显式使用 `--track backends`，沿用双卡 Torch 与 Hyper FSDP2 计划。
+
+## 多卡梯度、断点与收敛对照
+
+在 `embodied/` 下单独运行 `--track backends --phase continuity`。默认比较同一配方的 Torch 和 Hyper FSDP2，按计划选卡，固定顺序取样，每卡每步累积两个微批。默认 32 步，在中点保存。诊断有额外同步、张量读取和文件写入，不能作为吞吐测量。
+
+```bash
+# 单进程 CPU 检查，不产生多卡规约结论
+python -m benchmarks.training.suite --track backends --phase continuity --models smoke \
+  --steps 128 --split 96 --target 0.05 --output outputs/replay-cpu
+
+# 两卡合成样本，首步各卡的有效监督数为 [1, 3] 和 [2, 4]
+python -m benchmarks.training.continuity benchmarks/training/configs/smoke_fsdp.yaml \
+  --steps 128 --split 96 --target 0.05 --grad-atol 1e-6 --output outputs/replay-mask
+
+# 真实模型使用已有双卡计划。将临时目录指向本机容量充足的文件系统
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+python -m benchmarks.training.suite --track backends --phase continuity --models groot pi05 \
+  --steps 128 --split 96 --accumulation 2 --scratch /dev/shm --output outputs/replay-vla
+python -m benchmarks.training.suite --track backends --phase continuity --models openwam_alpha fastwam \
+  --steps 12 --split 8 --accumulation 2 --deterministic --scratch /dev/shm --output outputs/replay-wam
+```
+
+- **梯度规约和累积**。第一步用每卡一份完整模型，逐微批清空梯度，按全局监督总量加权反向，显式 SUM 后除以卡数，再在 CPU 上累加各卡对应的第 0 维分片。两个后端分别在每次反向完成、裁剪之前逐元素对照累计梯度。检查仅覆盖首个更新的所有微批。参考模型须能单卡执行前反向，各卡活跃参数集合须一致。
+- **断点恢复**。在完整更新边界保存后继续训练。另起进程组从该断点恢复到同一总步数。在边界和终点逐卡严格比较模型、Adam 两阶矩、计数、参数组和随机状态。连续训练与续训的每一步都严格核对输入、窗口、监督数、损失和梯度范数。仅覆盖相同后端、相同卡数恢复。
+- **收敛对照**。全程按步比较两个后端的损失、梯度范数和 WAM 视频、动作损失。报告首尾各 `max(1, 步数 // 4)` 步均值。可为单个模型预设 `--target` 作为末段平均总损失上限，超过即失败。未设目标时只判断一致性，不要求损失单调下降。训练曲线不能证明验证集精度或 LIBERO 成功率。
+- **确定性算法**。默认沿用训练环境。加上 `--deterministic` 时，参考、训练、恢复三个阶段均调用 `torch.use_deterministic_algorithms(True)`，遇到不支持的算子应检查日志。使用不同算法的结果分开保存。对两套 WAM，去掉示例中的该选项可复查默认模式的梯度差异。
+- **判定与资源**。默认零容差。梯度参考用 `--grad-atol/--grad-rtol`，后端曲线用 `--atol/--rtol`，按绝对容差加相对容差乘参考绝对值判定。摘要和断点重放始终严格相等。全局 batch 按每卡微批大小、卡数和累积次数重算。临时目录需容纳每次累积后的全量梯度及两个后端的分片断点，大模型建议预留百 GB 以上并核实可用内存。正常退出自动清理，默认放在结果目录内。
+- **报告**。suite 汇总到 `results.csv`，每个模型的 `continuity/` 下有生效配置 `spec.json`、结果 `continuity.json` 和各阶段日志。单计划入口直接写到指定目录。先查 `status`、`reason` 或 `differences`。每个后端的 `replay.restore`、`replay.curve`、`replay.final` 分别标记恢复状态、重放曲线和终点状态是否相同。按 rank 查看 `rank-*.json` 与 `curve-*.jsonl`。只有 `matched` 返回零。报告中的 `quality_verified` 仍为 false。
+
+### 2026-12-25 昇腾实测
+
+基于 `feat/embodied-standalone` 的 `dc698613` 及本轮 benchmark 修改。使用同一工作区的 HyperParallel 1.2.0.dev0、PyTorch 2.10.0、torch_npu 2.10.0.post7 和 Ascend 910。四个 SFT 配方均为两卡、每卡微批 1、累积 2 次、全局 batch 4、种子 42。VLA 沿用默认算法，WAM 使用 `--deterministic`。表中是训练总损失的首尾四分之一均值，未设真实模型的收敛阈值。
+
+| 模型 | 总步数 / 断点 | 首段 → 末段 | 两后端逐步损失最大绝对差 | 首步各微批梯度相对未分片参考的最大绝对差 |
+| --- | --- | --- | --- | --- |
+| GR00T N1.7 | 128 / 96 | 1.161851 → 1.252554 | 0 | 0 |
+| π0.5 | 128 / 96 | 0.613357 → 0.271993 | 0 | 0 |
+| OpenWAM-α | 12 / 8 | 0.648015 → 0.265421 | 0 | 0 |
+| FastWAM | 12 / 8 | 0.644265 → 0.209495 | 0 | 0 |
+
+表中四组均在零容差下通过。各后端在断点处以新进程组恢复，重放的每步记录及终点模型、Adam 状态全部对齐。两套 WAM 的 12 步确定性复测将 Torch 与 Hyper 分别放在两组同型号双卡上并行执行，共用同一份未分片参考，仅比较精度。
+
+**默认算法下的反例**。两套 WAM 在 BF16 视频 `patch_embedding.weight` 上出现少量梯度差异。OpenWAM-α 首步最大绝对差约 1.91e-6，两端总损失从第 9 步开始不同，最大绝对差约 6.57e-4。FastWAM 首步最大绝对差约 2.38e-7，12 步损失相同。两者的断点恢复瞬间均对齐，但 OpenWAM-α 两后端和 FastWAM 的 Hyper 后端在续训终点有 Adam 状态摘要不同。独立复跑 FastWAM 的未分片参考也观察到单个梯度元素变化。这些结果均保留零容差失败判定，不能仅凭损失相同认定正确。
+
+**带目标的合成测试**。两卡累积 2 次和四卡累积 3 次都在第 96 步恢复至 128 步。末段平均损失分别为 0.000240 和 0.000194，均低于预设 0.05。对未分片参考的梯度最大绝对差分别为 0 和 5.96e-8，预设绝对容差 1e-6。真实模型中 GR00T 的末段均值更高，短程对齐不能说明已收敛。
