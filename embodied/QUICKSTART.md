@@ -21,6 +21,8 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [π0.5](src/embodied/models/pi05/AGENTS.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/AGENTS.md) 依赖 LeRobot、PyAV、Hydra 和 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)，按上游准备环境后使用 `python -m pip install --no-deps -e /path/to/FastWAM` 保留配置目录。按需准备相应模型的依赖和资产。
 
+[Cosmos3-Edge](src/embodied/models/cosmos3_edge/AGENTS.md) 使用 OpenWAM 的单系统架构、NVIDIA 的 Transformer、VAE 和分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
+
 将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/AGENTS.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/AGENTS.md) 准备以下目录。
 
 ```text
@@ -28,6 +30,7 @@ $ASSET_ROOT/
 ├── hf_weights/
 │   ├── GR00T-N1.7-3B/
 │   ├── Cosmos-Reason2-2B-processor/
+│   ├── Cosmos3-Edge/
 │   ├── pi05_libero_base/
 │   ├── pi05-paligemma-tokenizer/
 │   ├── fastwam/
@@ -47,10 +50,12 @@ $ASSET_ROOT/
 export ASSET_ROOT=/path/to/assets
 embodied-train groot_n17 --check
 embodied-train openwam_alpha --check
+embodied-train cosmos3_edge --check
 embodied-train pi05 --check
 embodied-train fastwam --check
 python examples/groot_n17/train.py --output-dir outputs/groot-one
 python examples/openwam_alpha/train.py --output-dir outputs/openwam-one
+embodied-train cosmos3_edge --steps 1 --export --output-dir outputs/cosmos3-one
 ```
 
 `--check` 只检查配方和必需文件。用 `--set pretrained=/path/to/model --set data.path=/path/to/data` 覆盖路径，GR00T 还可设置 `--set model_args.processor_path=/path/to/processor`。样例默认单步。多步训练使用下方通用入口。

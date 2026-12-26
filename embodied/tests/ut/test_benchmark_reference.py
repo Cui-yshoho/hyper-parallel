@@ -80,7 +80,23 @@ class TestReference(unittest.TestCase):
                 for name in plan["implementations"]:
                     support(plan, name)
                 with self.assertRaises(ValueError):
-                    support(plan, "openwam_step" if model != "openwam_alpha" else "lerobot_step")
+                    support(plan, "lerobot_step" if model in ("openwam_alpha", "cosmos3_edge") else "openwam_step")
+
+    def test_cosmos3_native_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("scripts/train.py", "data/OpenWAM-LIBERO/meta/conversion.json",
+                         "hf_weights/Cosmos3-Edge/transformer/config.json"):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            plan = yaml.safe_load((CONFIGS / "native/cosmos3_edge.yaml").read_text())
+            with patch.dict("os.environ", {"ASSET_ROOT": tmp, "OPENWAM_ROOT": tmp}):
+                _, argv = wan_native.command(plan, "openwam", root)
+            self.assertIn("model=single_system", argv)
+            self.assertIn("model/video_backbone=cosmos3_edge", argv)
+            self.assertIn("training.lr_scheduler=null", argv)
+            self.assertFalse(any("finetune_ckpt_path" in arg for arg in argv))
 
     def test_matched(self):
         plan = yaml.safe_load((CONFIGS / "reference/pi05.yaml").read_text())

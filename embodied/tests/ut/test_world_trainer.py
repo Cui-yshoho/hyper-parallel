@@ -28,6 +28,7 @@ import yaml
 from embodied import checkpoint
 from embodied.config import load_config
 from embodied.data.trajectory import TrajectoryWindow
+from embodied.distributed.backend import Backend
 from embodied.distributed.torch import pack_gradients
 from embodied.evaluation.errors import action_errors, video_errors
 from embodied.evaluation.reload import reload_model
@@ -41,6 +42,22 @@ class TestWorldTrainer(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_single_device_bf16_clipping(self):
+        backend = Backend({"device": "cpu", "backend": "torch"})
+        model = torch.nn.Linear(3, 2, dtype=torch.bfloat16)
+        with self.assertRaisesRegex(ValueError, "No gradients"):
+            backend.clip(model, 1.0)
+        for param in model.parameters():
+            param.grad = torch.full_like(param, 0.65)
+        original = [p.grad.clone() for p in model.parameters()]
+        expected = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        clipped = [p.grad.clone() for p in model.parameters()]
+        for param, grad in zip(model.parameters(), original):
+            param.grad = grad
+        self.assertEqual(backend.clip(model, 1.0), expected.item())
+        for param, grad in zip(model.parameters(), clipped):
+            self.assertTrue(torch.equal(param.grad, grad))
 
     def train(self, name, *options, resume=None):
         """Run an isolated synthetic job."""

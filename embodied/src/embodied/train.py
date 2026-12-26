@@ -111,7 +111,7 @@ def run(cfg: dict, resume: Path | None = None) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Expose the same arguments to console scripts and model examples."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recipe", help="smoke, groot_n17, pi05, openwam_alpha, fastwam or a YAML path")
+    parser.add_argument("recipe", help="smoke, groot_n17, pi05, openwam_alpha, cosmos3_edge, fastwam or a YAML path")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--output-dir")
     parser.add_argument("--steps", type=int, help="Absolute number of optimizer updates")

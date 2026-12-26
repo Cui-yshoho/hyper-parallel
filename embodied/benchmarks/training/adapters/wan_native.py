@@ -50,6 +50,11 @@ def command(plan: dict, name: str, output: Path) -> tuple[Path, list[str]]:
                 "training.save_steps=0", f"training.output_path={path}", f"project.output_dir={path}",
                 f"project.seed={seed}"]
         required = [data / "meta/conversion.json", weights / "config.yaml"]
+        if plan["model"] == "cosmos3_edge":
+            weights = assets / "hf_weights/Cosmos3-Edge"
+            args[2:3] = ["model=single_system", "model/video_backbone=cosmos3_edge",
+                         f"model.video_backbone.model_path={weights}"]
+            required = [data / "meta/conversion.json", weights / "transformer/config.json"]
     else:
         data = assets / "data/LIBERO_LeRobot_v3/libero_spatial"
         weights = assets / "hf_weights/fastwam/libero_uncond_2cam224.pt"
@@ -64,6 +69,12 @@ def command(plan: dict, name: str, output: Path) -> tuple[Path, list[str]]:
                 f"batch_size={batch}", "gradient_accumulation_steps=1", "num_workers=0", "eval_every=0",
                 "save_every=0", "wandb.enabled=false"]
         required = [data / "meta/info.json", weights, stats, wan / "Wan2.2_VAE.pth"]
+    if plan["hardware"]["device"] == "npu":
+        if name == "openwam":
+            args.extend(["training.initialize_model_on_cpu=true", "training.lr_scheduler=null",
+                         "training.speed_preset=null"])
+        else:
+            args.append("lr_scheduler_type=constant")
     for file in required:
         if not file.is_file():
             raise FileNotFoundError(file)
@@ -174,7 +185,12 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
     (output / "native_argv.json").write_text(json.dumps(argv), encoding="utf-8")
 
     def bootstrap():
-        runpy.run_path(argv[0], run_name="__main__")
+        if plan["hardware"]["device"] == "npu":
+            from .wan_npu import launch
+
+            launch(name, argv[0])
+        else:
+            runpy.run_path(argv[0], run_name="__main__")
 
     with patch.object(sys, "argv", argv):
         if diagnostic:

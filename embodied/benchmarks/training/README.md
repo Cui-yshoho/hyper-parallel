@@ -10,8 +10,55 @@
 | [π0.5](configs/native/pi05.yaml) | LeRobot 的 update_policy，直接调用 π0.5 policy | LeRobot π0.5 |
 | [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器和联合损失，Accelerate 执行更新 | OpenWAM scripts/train.py |
 | [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，原生 training_loss 和 Accelerate 更新 | FastWAM scripts/train.py |
+| [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | OpenWAM 单系统联合视频与动作损失 | OpenWAM 的 Cosmos3-Edge 配方 |
 
-默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其他原生实现待实测。
+默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其余模型的短程对照见下表。
+
+## π0.5、Fast-WAM、OpenWAM-α 和 Cosmos3-Edge 单卡对照
+
+2026-12-26 在 `2c2c6fe5` 加本轮适配上实测，使用 Ascend 910、CANN 9.1.0、PyTorch 2.10.0 和 torch_npu 2.10.0.post7。上游版本分别为 LeRobot `b07adcc5`、FastWAM `7faa7110` 和 OpenWAM `74457862`。π0.5 对照 LeRobot，Cosmos3-Edge 对照 OpenWAM 的单系统实现。
+
+两端全局 batch 1，种子 42，在线取数。独立管线从原始数据开始，对照输入和训练更新。共享输入共用 WorldTrainer 的数据处理和模型构造，参考侧执行上游更新步骤。两种口径分别从初始权重启动，不能将吞吐差值直接折算成数据处理耗时。表内每格按**上游 / WorldTrainer** 排列。吞吐为三轮中位数，显存为三轮峰值分配量的最大值。每轮单独启动，预热 10 步、计时 50 步。
+
+| 模型 | 对照方式 | 吞吐（样本/秒） | 峰值显存（GiB） |
+| --- | --- | ---: | ---: |
+| π0.5 | 独立管线 | 2.132 / 2.158 | 22.476 / 22.476 |
+| π0.5 | 共享输入 | 2.118 / 2.129 | 22.476 / 22.476 |
+| Fast-WAM | 独立管线 | 0.535 / 0.314 | 56.968 / 46.387 |
+| Fast-WAM | 共享输入 | 0.324 / 0.319 | 56.776 / 46.387 |
+| OpenWAM-α | 独立管线 | 0.327 / 0.227 | 56.971 / 46.062 |
+| OpenWAM-α | 共享输入 | 0.232 / 0.219 | 57.278 / 46.062 |
+| Cosmos3-Edge | 独立管线 | 1.397 / 1.187 | 15.316 / 15.324 |
+| Cosmos3-Edge | 共享输入 | 1.282 / 1.283 | 15.690 / 15.324 |
+
+零容差抽检覆盖每步损失、梯度、参数更新和优化器状态，结果为 `sampled_match`。独立管线下 π0.5 检查 4 步，其余模型各检查 2 步。共享输入均检查 4 步。精度检查与计时在不同进程中执行，计时窗口不做逐步参数比对。结果不代表长期收敛或闭环策略成功率。
+
+这四个模型在 NPU 上的独立管线均按顺序取样。计时后核对六个窗口每一步的有效监督量，任何一项不同均标为 `inconclusive`。例如 Cosmos3-Edge 每轮计时均有 450 帧、16,000 个有效动作坐标。独立管线下 WorldTrainer 吞吐比 OpenWAM 低约 15%，共享输入下两端接近。需单独采集分阶段耗时才能定位原因。
+
+[面板](EmbodiedBench.html)可切换两种口径并展开逐轮记录。以下命令从原始归档重算指标并生成离线面板。传入本次需要展示的全部模型目录，缺少精度记录或统计与原始数据不符时生成失败。模板中的 GR00T 历史数据保持不变。
+
+```bash
+python -m benchmarks.training.suite --models cosmos3_edge --track reference --steps 4 --output outputs/shared
+python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/bench.html \
+  outputs/openwam-native/cosmos3_edge outputs/shared/cosmos3_edge
+```
+
+Cosmos3-Edge 另做了两卡 Torch 与 Hyper FSDP2 对照。前两步零容差抽检通过。累积 2 次、全局 batch 4 的 4 步续训实验也通过，两端手工规约检查的梯度最大绝对误差均为 0。在第 2 步保存并重新启动，后 2 步损失、梯度范数和最终状态都与连续训练一致。数据读取和组批的主机耗时只用于性能分析，精度比较仍检查每卡样本、随机状态和监督量。
+
+```bash
+python -m benchmarks.training.suite --models cosmos3_edge --track backends --phase continuity \
+  --steps 4 --split 2 --accumulation 2 --scratch /path/to/scratch --output outputs/edge-replay
+```
+
+### Cosmos3-Nano 的 DROID 输入验证
+
+[Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano/tree/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1) 使用 NVIDIA Cosmos Framework 的 DROID 配方，单独记录，不计入 Edge 基线。安装 [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 和 LeRobot 依赖。将 `DROID_ROOT` 指向 [Cosmos3-DROID](https://huggingface.co/datasets/nvidia/Cosmos3-DROID/tree/5c11a20accb11497270a5247a7f1e66ad04c956c) 中含 `success/` 的 `droid_plus_lerobot_640x360_20260412/` 目录。
+
+```bash
+python -m benchmarks.training.droid_windows "$DROID_ROOT" --windows 4
+```
+
+本次使用第一组完整文件中的 27 条成功轨迹，关闭图像增强，按相同轨迹和帧索引读入。检查了轨迹 22 的第 0 帧、轨迹 4 的第 63 帧、轨迹 1 的第 305 帧和轨迹 8 的第 346 帧。三个相机合成的 33 帧画面、初始关节与夹爪状态、后续 32 步绝对动作均逐元素相等。这里只验证输入，不发布 Nano 的训练精度和性能。
 
 <a id="groot-ddp-performance"></a>
 
@@ -125,7 +172,7 @@ python -m benchmarks.training.suite --models smoke --output outputs/check
 # 昇腾上先用 GR00T 做两步原生精度对照
 python -m benchmarks.training.suite --models groot --phase accuracy --device npu --output outputs/groot-check
 
-# 四套模型依次执行，需要满足各自的设备和依赖要求
+# 五套模型依次执行，需要满足各自的设备和依赖要求
 python -m benchmarks.training.suite --output outputs/libero
 
 # 也可以在各自的依赖环境里单独运行
@@ -148,6 +195,7 @@ python -m benchmarks.training.suite --models fastwam --output outputs/fastwam
 | [π0.5](configs/native/pi05.yaml) | [LeRobot π0.5](https://github.com/huggingface/lerobot/blob/b07adcc5e3ce42c26a248236dbb3571f84c28c43/src/lerobot/policies/pi05/configuration_pi05.py) 的 50 步动作配置和 2.5e-5 学习率，训练专家和投影层 | 使用固定学习率，训练计数含末尾重复动作。[OpenPI 的 pi05_libero](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/config.py) 为 10 步、batch 256、峰值学习率 5e-5，不能混用 |
 | [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAM 训练配置](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/configs/train.yaml) 的 BF16、AdamW、1e-4 和权重衰减 0.01 | 使用转换后的 OpenWAM-LIBERO 原生动作数据。每卡微批从上游默认 16 调到 1，固定学习率，冻结编码器按微批搬运 |
 | [Fast-WAM](configs/native/fastwam.yaml) | [FastWAM LIBERO 双相机配方](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/configs/task/libero_uncond_2cam224_1e-4.yaml) 的 1e-4 和权重衰减 0.01 | 每卡微批从 16 调到 1，使用 NVIDIA LIBERO Spatial v3、固定学习率、BF16 参数和 AdamW 状态。数据源与上游 no-noops 轨迹不同 |
+| [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | OpenWAM 单系统每个样本使用 9 帧和 32 步动作，冻结理解分支及 VAE | VAE 常驻设备，保留 FP32 时间投影，双卡 FSDP2 将其独立分片 |
 
 ## 如何检查差异
 
@@ -170,17 +218,26 @@ python -m benchmarks.training.runner benchmarks/training/configs/native/groot.ya
 python -m benchmarks.training.suite --track native --models groot \
   --reference-python /path/to/lerobot-env/bin/python --output outputs/groot-native
 
+# 单独生成 π0.5 参考资产，ASSET_ROOT 的变更只在子进程内生效。
+python -m benchmarks.training.prepare_pi05 --output outputs/pi05-assets
+(
+  export ASSET_ROOT="$PWD/outputs/pi05-assets"
+  export LEROBOT_PI05_PATH="$ASSET_ROOT/lerobot_pi05"
+  python -m benchmarks.training.suite --track native --models pi05 --steps 4 --output outputs/pi05-native
+)
+
 export OPENWAM_ROOT=/path/to/OpenWAM
-python -m benchmarks.training.suite --track native --models openwam_alpha --output outputs/openwam-native
+python -m benchmarks.training.suite --track native --models openwam_alpha cosmos3_edge --output outputs/openwam-native
 
 export FASTWAM_ROOT=/path/to/FastWAM
-python -m benchmarks.training.suite --track native --models fastwam --device cuda --output outputs/fastwam-native
+python -m benchmarks.training.suite --track native --models fastwam --device npu --output outputs/fastwam-native
 ```
 
 - 外部环境需安装 PyYAML、对应训练依赖和本地缓存。LeRobot 使用 b07adcc5。π0.5 另需将 `LEROBOT_PI05_PATH` 指向同一初始权重转换的 LeRobot 目录，包含模型、配置和前后处理器，并保证分词器可离线访问。使用 `--models pi05` 运行。
-- WAM 需要上游 Git 工作区、Accelerate 和 DeepSpeed。FastWAM 的原生设备选择依赖 CUDA，指定 NPU 时标为不支持。可用 `--device cuda` 同时切换两端。上游脚本可能在结束时保存大文件，需预留磁盘空间。
+- WAM 使用对应版本的上游 Git 工作区和 Accelerate。CUDA 入口沿用 DeepSpeed。NPU 单卡使用 [Ascend 适配](adapters/wan_npu.py)，保留上游数据集、训练循环和梯度更新。模型直接使用 BF16，关闭额外自动混合精度，固定学习率和 AdamW 的 `foreach=False`。FastWAM 在 NPU 上使用等价的实数对旋转编码，关闭 VAE 编译和末尾存盘。默认开启 WAM 的 NPU 确定性算法，精度检查和计时一致。
+- [Cosmos3-Edge](../../src/embodied/models/cosmos3_edge/AGENTS.md) 使用 OpenWAM 的 `single_system/vanilla`。这组数据只评价该组合，不能代表 NVIDIA Cosmos Framework 的 Cosmos3-Nano DROID 配方。
 - 在线计时从预热后首次取批到最后一次更新完成。对稠密 Adam 系列优化器，在窗口外读取状态步数和参数摘要，要求活跃参数更新次数符合计划且全局有权重变化。窗口内按模型统计有效动作坐标、动作步或视频帧，逐步证据见各轮 rank 文件。监测计数有少量开销。条件更新、动态参数组和其他优化器需另行适配。
-- 两端原生采样与调度可能不同。仅测性能时精度为 `not_run`，不计算跨框架加速比。诊断与计时使用不同进程，未隔离文件权限，不能据此认定收敛、策略成功率或 Agent 正式成绩。
+- GR00T 两端原生采样与调度可能不同。仅测性能时精度为 `not_run`，不计算跨框架加速比。诊断与计时使用不同进程，未隔离文件权限，不能据此认定收敛、策略成功率或 Agent 正式成绩。
 - 需要排查分布式后端时可显式使用 `--track backends`，沿用双卡 Torch 与 Hyper FSDP2 计划。
 
 ## 多卡梯度、断点与收敛对照

@@ -73,7 +73,7 @@ def deterministic_mode(plan: dict, requested: bool | None) -> bool:
     """NPU Conv3D weight gradients can vary even for repeated identical inputs."""
     if requested is not None:
         return requested
-    return plan["hardware"]["device"] == "npu" and plan["model"] in ("openwam_alpha", "fastwam")
+    return plan["hardware"]["device"] == "npu" and plan["model"] in ("openwam_alpha", "fastwam", "cosmos3_edge")
 
 
 def main() -> None:

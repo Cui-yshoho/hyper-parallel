@@ -17,6 +17,7 @@
 #charts td:nth-child(2){width:25%}
 .meter{display:flex;align-items:center;gap:15px;justify-content:flex-end}
 .meter span{flex:1;background:#eceef7;height:8px;border-radius:4px;min-width:52px}
+.modes button:disabled{color:#7b8798;cursor:default}
 .meter i{display:block;background:#259483;height:100%;border-radius:4px}
 .meter .worldtrainer{background:var(--violet)}
 .meter b{min-width:56px}
@@ -58,6 +59,10 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
     <button id="import" title="选择 groot_ddp_perf 汇总的 performance.json">导入性能结果</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
+  <div class="modes" id="tracks" aria-label="单卡对照方式" hidden>
+    <button data-track="native">独立训练管线</button>
+    <button data-track="reference">共享输入对照</button>
+  </div>
   <p id="errors" role="alert"></p>
   <div id="summary" aria-live="polite"></div>
   <div class="card scroll" id="charts"></div>
@@ -69,8 +74,8 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
 <footer class="flex"><span id="source"></span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer>
 </main>
 <script>
-const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM'];
-const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM'];
+const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge'];
+const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM', 'NVIDIA Cosmos Framework'];
 const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
 // Each entry holds [seconds for 50 updates, peak allocated bytes] for one independent launch.
@@ -115,11 +120,297 @@ const source = {
   ddp: '2026-12-26 · 8 卡 DDP · f5bb0e1d + 计时入口',
   local: '本地导入 · 仅在当前页面保留'
 };
+// Single-device evidence. Keys are model IDs, then comparison tracks.
+const measured = {
+  "pi05": {
+    "native": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 4,
+      "runs": {
+        "reference": [
+          [
+            23.316280445083976,
+            24133722624
+          ],
+          [
+            23.451970622874796,
+            24133722624
+          ],
+          [
+            23.684290199540555,
+            24133722624
+          ]
+        ],
+        "worldtrainer": [
+          [
+            23.084693763405085,
+            24133722624
+          ],
+          [
+            23.16539374459535,
+            24133722624
+          ],
+          [
+            23.376054492779076,
+            24133722624
+          ]
+        ]
+      }
+    },
+    "reference": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 4,
+      "runs": {
+        "reference": [
+          [
+            23.08245268277824,
+            24133722624
+          ],
+          [
+            24.674787867814302,
+            24133722624
+          ],
+          [
+            23.6023893551901,
+            24133722624
+          ]
+        ],
+        "worldtrainer": [
+          [
+            24.339368233457208,
+            24133722624
+          ],
+          [
+            23.353987499140203,
+            24133722624
+          ],
+          [
+            23.48233465012163,
+            24133722624
+          ]
+        ]
+      }
+    }
+  },
+  "fastwam": {
+    "native": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 2,
+      "runs": {
+        "reference": [
+          [
+            94.85057886783034,
+            61169105920
+          ],
+          [
+            93.20182379707694,
+            61169105920
+          ],
+          [
+            93.40239047259092,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            182.19230015017092,
+            49808179200
+          ],
+          [
+            159.33551519084722,
+            49808179200
+          ],
+          [
+            154.2097869683057,
+            49808179200
+          ]
+        ]
+      }
+    },
+    "reference": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 4,
+      "runs": {
+        "reference": [
+          [
+            158.64309630263597,
+            60962504704
+          ],
+          [
+            154.45032953936607,
+            60962504704
+          ],
+          [
+            148.11400188226253,
+            60962504704
+          ]
+        ],
+        "worldtrainer": [
+          [
+            156.92573121003807,
+            49808179200
+          ],
+          [
+            162.56274485308677,
+            49808179200
+          ],
+          [
+            154.89895146153867,
+            49808179200
+          ]
+        ]
+      }
+    }
+  },
+  "openwam_alpha": {
+    "native": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 2,
+      "runs": {
+        "reference": [
+          [
+            149.9895104188472,
+            61171610624
+          ],
+          [
+            152.88886074349284,
+            61171610624
+          ],
+          [
+            154.43626783881336,
+            61171610624
+          ]
+        ],
+        "worldtrainer": [
+          [
+            227.199852950871,
+            49458756608
+          ],
+          [
+            220.09209623374045,
+            49458756608
+          ],
+          [
+            217.6738163176924,
+            49458756608
+          ]
+        ]
+      }
+    },
+    "reference": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 4,
+      "runs": {
+        "reference": [
+          [
+            215.83742629271,
+            61501911552
+          ],
+          [
+            263.3846529321745,
+            61501911552
+          ],
+          [
+            203.85729208681732,
+            61501911552
+          ]
+        ],
+        "worldtrainer": [
+          [
+            232.5925327623263,
+            49458756608
+          ],
+          [
+            228.51504821237177,
+            49458756608
+          ],
+          [
+            216.56092364434153,
+            49458756608
+          ]
+        ]
+      }
+    }
+  },
+  "cosmos3_edge": {
+    "native": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 2,
+      "runs": {
+        "reference": [
+          [
+            37.90825517103076,
+            16445302784
+          ],
+          [
+            35.67315879184753,
+            16445302784
+          ],
+          [
+            35.795375500805676,
+            16445302784
+          ]
+        ],
+        "worldtrainer": [
+          [
+            42.136517592705786,
+            16453930496
+          ],
+          [
+            40.21284256037325,
+            16453930496
+          ],
+          [
+            42.59517296217382,
+            16453930496
+          ]
+        ]
+      }
+    },
+    "reference": {
+      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
+      "steps": 4,
+      "runs": {
+        "reference": [
+          [
+            38.13240260165185,
+            16846910464
+          ],
+          [
+            38.9905506381765,
+            16846910464
+          ],
+          [
+            40.51035962346941,
+            16846910464
+          ]
+        ],
+        "worldtrainer": [
+          [
+            38.96241217944771,
+            16453930496
+          ],
+          [
+            38.53016402758658,
+            16453930496
+          ],
+          [
+            44.039028476923704,
+            16453930496
+          ]
+        ]
+      }
+    }
+  }
+};
+const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge'];
+const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM'];
+let track = 'native';
 let model = 0, mode = runs.ddp ? 'ddp' : 'single';
 
 function metrics(row) {
   const [seconds, bytes] = row;
-  const batch = mode === 'single' ? 1 : 16;
+  const batch = model !== 0 || mode === 'single' ? 1 : 16;
   return {rate: 50 * batch / seconds, ms: seconds * 1000 / 50, gib: bytes / 2 ** 30};
 }
 
@@ -141,13 +432,28 @@ function render() {
     b.classList.toggle('active', b.dataset.mode === mode);
     b.setAttribute('aria-pressed', b.dataset.mode === mode);
   });
-  const impls = [['official',official[model],'官方实现'], ...implementations.slice(model < 2 ? 0 : 1)];
-  const data = groot ? runs[mode] : {};
+  const tracks = measured[ids[model]] || {};
+  const active = tracks[track];
+  const shared = track === 'reference';
+  const label = shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
+  q('#tracks').hidden = groot || !Object.keys(tracks).length;
+  q('#tracks').querySelectorAll('button').forEach(b => {
+    b.disabled = !tracks[b.dataset.track];
+    b.classList.toggle('active', b.dataset.track === track);
+    b.setAttribute('aria-pressed', b.dataset.track === track);
+  });
+  const reference = ['reference', upstream[model], label];
+  const pair = groot ? implementations : [reference, implementations[1]];
+  const impls = groot ? [['official',official[model],'官方实现'], ...pair] : [...pair];
+  if (!groot && official[model] !== upstream[model]) impls.unshift(['official', official[model], '官方实现']);
+  const data = groot ? runs[mode] : active?.runs || {};
+  const timed = Object.keys(data).length === 2;
   const values = Object.fromEntries(Object.entries(data).map(([key,rows]) => [key,stats(rows)]));
   const maxRate = Math.max(...Object.values(values).map(v => v.rate));
   q('#summary').textContent = groot
     ? 'Ascend 910  /  LIBERO Spatial  /  ' + (single ? '单卡原生训练' : '每卡微批 1 · 梯度累积 2 次 · 全局 Batch 16')
-    : names[model] + ' 尚无相同配置下的性能实测。';
+    : active ? 'Ascend 910  /  ' + (model === 2 || model === 4 ? 'OpenWAM-LIBERO' : 'LIBERO Spatial') +
+      '  /  单卡 · Batch 1  /  ' + label : names[model] + ' 尚无相同配置下的性能实测。';
   q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
     impls.map(([key,name,role]) => {
       const v = values[key];
@@ -158,13 +464,23 @@ function render() {
     }).join('') + '</tbody></table>';
   const headers = Array.from(q('#charts').querySelectorAll('th'), cell => cell.textContent);
   q('#charts').querySelectorAll('tbody td').forEach(cell => {cell.dataset.label = headers[cell.cellIndex];});
-  q('#detail').hidden = !groot;
-  q('#accuracy').hidden = !groot || mode === 'local';
-  q('#rounds').innerHTML = groot ? '<table><thead><tr><th>实现 / 轮次</th><th>计时窗口（秒）</th><th>全局吞吐（样本/秒）</th><th>平均步时（ms）</th><th>峰值显存（GiB/卡）</th></tr></thead><tbody>' +
-    [0,1,2].map(i => implementations.map(([key,name]) => {
+  q('#detail').hidden = !timed;
+  q('#accuracy').hidden = groot ? mode === 'local' : !active;
+  q('#rounds').innerHTML = timed ? '<table><thead><tr><th>实现 / 轮次</th><th>计时窗口（秒）</th><th>全局吞吐（样本/秒）</th><th>平均步时（ms）</th><th>峰值显存（GiB/卡）</th></tr></thead><tbody>' +
+    [0,1,2].map(i => pair.map(([key,name]) => {
       const row = data[key][i], m = metrics(row);
       return '<tr><td>'+name+' / '+(i+1)+'</td><td>'+row[0].toFixed(3)+'</td><td>'+m.rate.toFixed(3)+'</td><td>'+m.ms.toFixed(1)+'</td><td>'+m.gib.toFixed(3)+'</td></tr>';
     }).join('')).join('') + '</tbody></table>' : '';
+  if (!groot) {
+    q('#accuracy').textContent = active ? label + '　' + active.steps +
+      ' 步零容差抽检通过，覆盖损失、梯度、参数更新和优化器状态。尚未验证长期收敛或策略成功率。' : '';
+    q('#scope').textContent = !active ? '' : shared
+      ? '两侧共用数据处理和模型构造。参考侧执行上游训练步骤，结果仅用于比较更新路径。'
+      : '两侧独立加载数据并训练。' + (model === 1 ? 'π0.5 使用 LeRobot 转换权重与固定学习率。'
+        : '上游训练脚本使用单卡 Ascend 适配与 Accelerate，未使用 DeepSpeed。');
+    q('#source').textContent = active ? active.source : 'EmbodiedBench / Training';
+    return;
+  }
   q('#accuracy').innerHTML = single
     ? '<b>历史精度对照</b>　100 步更新抽检一致。另行训练 1,000 步后，两端均成功 0/100。'
     : '<b>独立精度基线</b>　1,500 步损失和梯度范数逐步一致，1,030 个参数张量一致。LIBERO Spatial 双方各成功 <b>18/100</b>，逐回合判定全部相同。';
@@ -194,7 +510,14 @@ function importedRuns(report) {
 
 q('#models').innerHTML = names.map((n,i) => '<button data-id="'+i+'">'+n+'</button>').join('');
 q('#models').onclick = e => {
-  if (e.target.tagName === 'BUTTON') {model = +e.target.dataset.id; q('#errors').textContent = ''; render();}
+  if (e.target.tagName !== 'BUTTON') return;
+  model = +e.target.dataset.id;
+  track = measured[ids[model]]?.native ? 'native' : 'reference';
+  q('#errors').textContent = '';
+  render();
+};
+q('#tracks').onclick = e => {
+  if (e.target.dataset.track) {track = e.target.dataset.track; render();}
 };
 q('.modes').onclick = e => {
   if (e.target.dataset.mode) {mode = e.target.dataset.mode; q('#errors').textContent = ''; render();}

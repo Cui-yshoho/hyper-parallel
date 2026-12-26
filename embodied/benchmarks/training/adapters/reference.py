@@ -50,14 +50,14 @@ class Reference:
         self.forward_target = self.model
         if self.name == "pi05":
             self.forward_target = self.model.policy
-        if self.name in ("openwam_alpha", "fastwam"):
+        if self.name in ("openwam_alpha", "fastwam", "cosmos3_edge"):
             self.forward_target = None
         self.observe_rng = None
 
     def _optimizer(self):
         if self.name == "groot_n17":
             return self.model.config.get_optimizer_preset().build(self.model.get_optim_params())
-        if self.name == "openwam_alpha":
+        if self.name in ("openwam_alpha", "cosmos3_edge"):
             from openwam.train.openwam_trainer import OpenWAMTrainer
 
             settings = SimpleNamespace(learning_rate=1e-4, weight_decay=0.01, adam_betas=(0.9, 0.95))

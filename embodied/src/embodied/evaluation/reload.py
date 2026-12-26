@@ -56,7 +56,7 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
             raise ValueError("FastWAM needs --wan-path or ASSET_ROOT for the frozen Wan encoders")
         adapter = import_module("embodied.models.fastwam.model")
         policy, _, _ = adapter.load_export(path, wan_path, torch.device("cpu"))
-    elif model == "openwam_alpha":
+    elif model in ("openwam_alpha", "cosmos3_edge"):
         loader = import_module("embodied.models.openwam_alpha.checkpoint")
         policy, _ = loader.load_architecture(path)
     else:
@@ -67,7 +67,7 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
 def main() -> None:
     """Verify deployment artifacts without initializing a training backend."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha", "pi05", "fastwam"])
+    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha", "cosmos3_edge", "pi05", "fastwam"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--wan-path", type=Path, help="Local Wan2.2 encoders for FastWAM")
     args = parser.parse_args()

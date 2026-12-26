@@ -28,7 +28,7 @@ import torch
 import yaml
 
 from benchmarks.training.adapters.lerobot import arguments, observe
-from benchmarks.training.runner import main, support
+from benchmarks.training.runner import _check_work, main, support
 from embodied.config import load_config
 from embodied.train import run
 
@@ -42,6 +42,23 @@ class TestRunner(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_native_work_must_match_each_step(self):
+        names = ["openwam", "torch"]
+        plan = {"model": "cosmos3_edge", "implementations": names, "hardware": {"device": "npu"}}
+        results = {name: {"status": "measured"} for name in names}
+        counts = [{"valid_frames": 9, "valid_action_elements": n} for n in (310, 320)]
+        repeats = [[{"work": counts}] for _ in range(3)]
+        for name in names:
+            path = self.root / name / "archive/records.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"repeats": repeats}))
+        _check_work(plan, self.root, results)
+        self.assertEqual(results["torch"]["status"], "measured")
+        repeats[2][0]["work"] = counts[::-1]
+        path.write_text(json.dumps({"repeats": repeats}))
+        _check_work(plan, self.root, results)
+        self.assertEqual([results[k]["status"] for k in names], ["inconclusive"] * 2)
 
     def test_real_world_trainer(self) -> None:
         """Restart from the same seed and exclude warmup from throughput."""

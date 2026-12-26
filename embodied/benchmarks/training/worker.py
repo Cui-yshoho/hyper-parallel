@@ -30,13 +30,14 @@ def inventory(model, diagnostic):
     locations = {
         "pi05": ["pi05_libero_base", "pi05-paligemma-tokenizer"],
         "groot_n17": ["GR00T-N1.7-3B", "Cosmos-Reason2-2B-processor"],
+        "cosmos3_edge": ["Cosmos3-Edge"],
         "openwam_alpha": ["OpenWAM-Alpha-Pretrain-Foundation-Model"],
         "fastwam": ["fastwam", "Wan2.2-TI2V-5B"],
     }
     folders = [weights / name for name in locations[model]]
     if model == "pi05":
         folders.append(Path(os.environ["LEROBOT_PI05_PATH"]).resolve())
-    data = "OpenWAM-LIBERO" if model == "openwam_alpha" else "LIBERO_LeRobot_v3/libero_spatial"
+    data = "OpenWAM-LIBERO" if model in ("openwam_alpha", "cosmos3_edge") else "LIBERO_LeRobot_v3/libero_spatial"
     meta = root / "data" / data / "meta"
     files = {p for folder in folders for p in folder.rglob("*")
              if p.is_file() and p.suffix in (".safetensors", ".pt", ".pth", ".bin", ".json", ".yaml", ".model")}
@@ -57,7 +58,7 @@ def inventory(model, diagnostic):
 
 def check_native(plan, output):
     """Surface unsupported sampling APIs separately from numerical disagreement."""
-    expected = 2 if plan["model"] in ("openwam_alpha", "fastwam") else 1
+    expected = 2 if plan["model"] in ("openwam_alpha", "fastwam", "cosmos3_edge") else 1
     with (output / "trace-0.jsonl").open() as trace:
         for line in trace:
             row = json.loads(line)
@@ -71,9 +72,15 @@ def check_native(plan, output):
 
 def main() -> None:
     """Import only the selected implementation in its own Python environment."""
+    import torch
+    from .continuity import deterministic_mode
+
     plan_path, name, directory, *flags = sys.argv[1:]
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     output = Path(directory)
+    deterministic = deterministic_mode(plan, None)
+    if deterministic:
+        torch.use_deterministic_algorithms(True)
     if name == "lerobot":
         from .adapters.lerobot import run
     elif name in ("openwam", "fastwam"):
@@ -85,6 +92,10 @@ def main() -> None:
     if native:
         assets = inventory(plan["model"], diagnostic)
     result = run(plan, name, output, diagnostic=True) if diagnostic else run(plan, name, output)
+    if deterministic:
+        if not torch.are_deterministic_algorithms_enabled():
+            raise RuntimeError("Deterministic algorithms disabled during the WAM benchmark")
+        result["environment"]["deterministic"] = True
     if native:
         result["inventory"] = assets
         if diagnostic:

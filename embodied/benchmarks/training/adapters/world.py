@@ -65,7 +65,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         else:
             trainer = WorldTrainer(cfg, recipe, backend)
         native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
-        if (matched or native) and plan["model"] in ("fastwam", "openwam_alpha"):
+        if (matched or native) and plan["model"] in ("fastwam", "openwam_alpha", "cosmos3_edge"):
             for group in trainer.optimizer.param_groups:
                 group["foreach"] = False
                 if plan["model"] == "fastwam":
@@ -99,7 +99,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
             suppress_reset = name == "lerobot_step" and backend.kind == "cuda"
             reset_peak = api.reset_peak_memory_stats if api else lambda: None
             target, method = recipe, "batch"
-            if plan["model"] == "openwam_alpha":
+            if plan["model"] in ("openwam_alpha", "cosmos3_edge"):
                 target, method = recipe.model.architecture, "prepare_inputs"
             original = getattr(target, method)
 

@@ -168,7 +168,13 @@ def _pi05_runtime(native, policy_cls, accelerator):
     prepare = accelerator.prepare
 
     def fixed_expert(cfg, policy):
-        policy.model.paligemma_with_expert.gemma_expert.lm_head.requires_grad_(False)
+        backbone = policy.model.paligemma_with_expert
+        paligemma = backbone.paligemma
+        # Safetensors stores both names separately. Verify before restoring the shared parameter.
+        if not torch.equal(paligemma.lm_head.weight, paligemma.model.language_model.embed_tokens.weight):
+            raise ValueError("Converted PaliGemma embedding and LM head differ")
+        paligemma.tie_weights(recompute_mapping=False)
+        backbone.gemma_expert.lm_head.requires_grad_(False)
         optimizer, scheduler = build(cfg, policy)
         for group in optimizer.param_groups:
             group["foreach"] = False
@@ -177,6 +183,9 @@ def _pi05_runtime(native, policy_cls, accelerator):
     def host_batches(acc, *args, **kwargs):
         if len(args) >= 3 and isinstance(args[1], torch.optim.Optimizer):
             # The last π0.5 processor moves normalized inputs to the training device.
+            loader = args[2]
+            if isinstance(loader, torch.utils.data.DataLoader):
+                loader.batch_sampler.sampler = torch.utils.data.SequentialSampler(loader.dataset)
             kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
         return prepare(acc, *args, **kwargs)
 

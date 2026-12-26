@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-MODELS = ("groot", "pi05", "openwam_alpha", "fastwam")
+MODELS = ("groot", "pi05", "openwam_alpha", "fastwam", "cosmos3_edge")
 CONFIGS = Path(__file__).with_name("configs")
 
 

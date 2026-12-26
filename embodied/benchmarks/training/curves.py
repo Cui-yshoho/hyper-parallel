@@ -20,7 +20,7 @@ import math
 from pathlib import Path
 from statistics import fmean
 
-from .accuracy import _diff
+from .accuracy import _diff, _numerical_metrics
 
 
 def same(left: object, right: object, field: str) -> None:
@@ -48,7 +48,7 @@ def compare_curve(left: list, right: list, atol: float, rtol: float, failures: l
     for a, b in zip(left, right):
         step = a["metrics"]["step"]
         same(a["batches"], b["batches"], f"step {step} inputs/RNG")
-        x, y = a["metrics"], b["metrics"]
+        x, y = _numerical_metrics(a["metrics"]), _numerical_metrics(b["metrics"])
         same(sorted(x), sorted(y), f"step {step} fields")
         for key, value in x.items():
             if key in ("loss", "loss_action", "loss_video", "grad_norm"):
@@ -101,7 +101,7 @@ def _validate_work(curves, plan, size, count_name):
             raise ValueError(f"Incorrect global denominator at step {step}")
         if not all(math.isfinite(metrics[k]) for k in ("loss", "grad_norm")):
             raise ValueError(f"Nonfinite metric at step {step}")
-        if plan["model"] in ("fastwam", "openwam_alpha"):
+        if plan["model"] in ("fastwam", "openwam_alpha", "cosmos3_edge"):
             if not all(math.isfinite(metrics[k]) for k in ("loss_video", "loss_action")):
                 raise ValueError("Missing joint loss")
 

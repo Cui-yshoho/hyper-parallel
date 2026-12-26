@@ -103,7 +103,7 @@ class Trace:
                 return value
 
             self.stack.enter_context(patch.object(type(outer), "__getitem__", item))
-        if self.model == "openwam_alpha":
+        if self.model in ("openwam_alpha", "cosmos3_edge"):
             original = dataset._getitem_impl
 
             def read(index):
@@ -162,7 +162,7 @@ class Trace:
                 model, method = objective, "forward"
             else:
                 method = "training_loss"
-        elif self.model == "openwam_alpha":
+        elif self.model in ("openwam_alpha", "cosmos3_edge"):
             modules, method = model, "compute_loss"
             prepare = model.prepare_inputs
 
@@ -266,7 +266,7 @@ class Trace:
             raise ValueError("Missing optimizer update or ambiguous source window")
         if self.zero is not None and len(self.probes) != len(self.params):
             raise ValueError("Incomplete ZeRO optimizer groups")
-        if self.model in ("openwam_alpha", "fastwam"):
+        if self.model in ("openwam_alpha", "fastwam", "cosmos3_edge"):
             encoded = "encoded" if self.model == "fastwam" else "model"
             if not all(self.inputs.get(k) for k in ("sample", encoded)):
                 raise ValueError("Missing WAM sample or encoded inputs")
@@ -338,7 +338,7 @@ def world_trace(trainer, plan, output):
             model = trainer.recipe.policy
         elif plan["model"] == "pi05":
             model = model.policy
-        elif plan["model"] == "openwam_alpha":
+        elif plan["model"] in ("openwam_alpha", "cosmos3_edge"):
             model = model.architecture
         trace.attach(model, trainer.optimizer, objective=trainer.model)
         for _ in range(plan["measurement"]["updates"]):

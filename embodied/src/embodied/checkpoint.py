@@ -39,6 +39,12 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cfg["model"] == "cosmos3_edge" and cfg["pretrained"]:
+        for name in ("transformer/config.json", "transformer/diffusion_pytorch_model.safetensors.index.json",
+                     "vae/config.json", "text_tokenizer/tokenizer.json", "text_tokenizer/tokenizer_config.json"):
+            path = Path(cfg["pretrained"]) / name
+            if path.is_file():
+                descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     for root, files in [(cfg["pretrained"], ("config.json", "config.yaml", "processor_config.json",
                                              "model.safetensors.index.json",
                                              "libero_uncond_2cam224_dataset_stats.json")),
@@ -50,7 +56,7 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    if cfg["model"] == "openwam_alpha":
+    if cfg["model"] in ("openwam_alpha", "cosmos3_edge"):
         # Distinguish a verified empty selection file set from pre-fix manifests.
         descriptors.setdefault("meta/excluded_episodes.json", None)
     return descriptors
@@ -88,7 +94,7 @@ def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
     """Rebind local Adam moments to the live mesh without serializing process groups."""
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     expected = signature(cfg, backend)
-    if cfg["model"] == "openwam_alpha" and "descriptor_sha256" not in manifest["signature"]:
+    if cfg["model"] in ("openwam_alpha", "cosmos3_edge") and "descriptor_sha256" not in manifest["signature"]:
         raise ValueError("Cannot verify the OpenWAM episode selection in a legacy checkpoint")
     if "descriptor_sha256" not in manifest["signature"]:
         # Legacy manifests only recorded paths. Make this weaker guarantee visible.

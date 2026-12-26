@@ -43,7 +43,7 @@ class TestAccuracy(unittest.TestCase):
     def test_four_models(self) -> None:
         """Allow only model and dataset to differ between packaged comparison plans."""
         common = None
-        for name in ("groot", "pi05", "openwam_alpha", "fastwam"):
+        for name in ("groot", "pi05", "openwam_alpha", "fastwam", "cosmos3_edge"):
             plan = yaml.safe_load((CONFIGS / f"{name}.yaml").read_text())
             validate_plan(plan)
             self.assertEqual(plan["implementations"], ["torch", "hyper"])
@@ -98,6 +98,17 @@ class TestAccuracy(unittest.TestCase):
             traces = path.read_text().splitlines()
             ref = json.loads(traces[0])
             self.assertTrue(any(ref["probes"]["bias"]["delta"]))
+            ranked = copy.deepcopy(ref)
+            ranked["metrics"]["data_by_rank"] = [dict(rank=0, dataset_read_host_ms=1.0,
+                                                      batch_prepare_host_ms=2.0, async_h2d_bytes=128)]
+            other = copy.deepcopy(ranked)
+            other["metrics"]["data_by_rank"][0].update(dataset_read_host_ms=0.5, batch_prepare_host_ms=3.0)
+            compare_step(ranked, other, 0, 0)
+            for key in ("async_h2d_bytes", "rank"):
+                other = copy.deepcopy(ranked)
+                other["metrics"]["data_by_rank"][0][key] += 1
+                with self.assertRaisesRegex(ValueError, key):
+                    compare_step(ranked, other, 0, 0)
             for group in ("grad", "delta", "initial"):
                 other = copy.deepcopy(ref)
                 other["probes"]["weight"][group][0] += 0.01

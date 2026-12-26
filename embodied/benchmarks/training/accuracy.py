@@ -87,6 +87,15 @@ def _align_names(left, right):
         extra.remove(alias)
 
 
+def _numerical_metrics(metrics):
+    """Preserve per-rank work and rank identity, excluding host timing jitter from accuracy."""
+    if "data_by_rank" not in metrics:
+        return metrics
+    timing = {"dataset_read_host_ms", "batch_prepare_host_ms"}
+    return {**metrics, "data_by_rank": [{k: v for k, v in row.items() if k not in timing}
+                                        for row in metrics["data_by_rank"]]}
+
+
 def compare_step(ref: dict, other: dict, atol: float, rtol: float) -> dict:
     """Keep identifiers, masks, counts, frozen values and starting weights exact."""
     stats = {key: {"max_abs": 0.0} for key in ("metrics", "grad", "delta", "moments")}
@@ -94,7 +103,8 @@ def compare_step(ref: dict, other: dict, atol: float, rtol: float) -> dict:
     _diff(ref["batches"], other["batches"], "batches", exact)
     _diff(ref["rng"], other["rng"], "forward_rng", exact)
     _diff(ref["frozen"], other["frozen"], "frozen", exact)
-    _diff(ref["metrics"], other["metrics"], "metrics", stats["metrics"], atol, rtol)
+    _diff(_numerical_metrics(ref["metrics"]), _numerical_metrics(other["metrics"]),
+          "metrics", stats["metrics"], atol, rtol)
     if not ref["probes"] or ref["probes"].keys() != other["probes"].keys():
         raise ValueError("Missing or different trainable parameter names")
     for name, values in ref["probes"].items():
@@ -192,7 +202,7 @@ def compare_native_step(plan, step, left, right, report, previous, samples, atol
         previous[role] = {n: p["full"]["after"] for n, p in entry["probes"].items()}
         previous[role].update(entry["inactive"])
         metrics = entry["metrics"]
-        if plan["model"] in ("openwam_alpha", "fastwam"):
+        if plan["model"] in ("openwam_alpha", "fastwam", "cosmos3_edge"):
             encoded = "encoded" if plan["model"] == "fastwam" else "model"
             if not all(entry["inputs"].get(k) for k in ("sample", encoded)):
                 raise ValueError(f"Incomplete WAM inputs at step {step}")

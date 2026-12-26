@@ -48,13 +48,13 @@ from .report import archive, validate_execution
 
 
 REFERENCES = {"groot_n17": "lerobot_step", "pi05": "lerobot_step",
-              "openwam_alpha": "openwam_step", "fastwam": "fastwam_step"}
+              "openwam_alpha": "openwam_step", "cosmos3_edge": "openwam_step", "fastwam": "fastwam_step"}
 
 
 def support(plan: dict, name: str) -> None:
     """Fail closed on unsupported experiments instead of substituting defaults."""
     models = {"smoke": "synthetic", "groot_n17": "libero_spatial", "pi05": "libero_spatial",
-              "fastwam": "libero_spatial", "openwam_alpha": "openwam_libero"}
+              "fastwam": "libero_spatial", "openwam_alpha": "openwam_libero", "cosmos3_edge": "openwam_libero"}
     if plan["stage"] != "sft" or models.get(plan["model"]) != plan["dataset"]:
         raise ValueError("Unsupported model, dataset or stage")
     fields = {"hardware": {"device", "devices"}, "batch": {"global", "micro", "accumulation"},
@@ -83,8 +83,8 @@ def support(plan: dict, name: str) -> None:
         if (count != 1 or REFERENCES.get(plan["model"]) != name + "_step"
                 or plan["batch"]["accumulation"] != 1):
             raise ValueError("Expected the matching native trainer on one device with accumulation=1")
-        if name == "fastwam" and device != "cuda":
-            raise ValueError("Native FastWAM requires CUDA. Use the matched update on NPU.")
+        if name == "fastwam" and device not in ("cuda", "npu"):
+            raise ValueError("Native FastWAM requires CUDA or NPU.")
     elif name not in ("torch", "hyper") or (name == "hyper" and count == 1):
         raise ValueError("Expected torch, multi-device hyper or single-device lerobot")
 
@@ -121,7 +121,7 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
                   timeout: int, diagnostic: bool = False, *, progress=None) -> str:
     """Run the selected backend once in a clean process or torchrun group."""
     command = [python]
-    if name == "fastwam":
+    if name == "fastwam" and json.loads((root / "plan.json").read_text())["hardware"]["device"] == "cuda":
         checkout = Path(os.environ["FASTWAM_ROOT"]).resolve()
         source = checkout / "scripts/accelerate_configs/accelerate_zero1_ds.yaml"
         config = yaml.safe_load(source.read_text(encoding="utf-8"))
@@ -178,6 +178,23 @@ def _run(plan, source, name, root, python, timeout):
                 effective_config=evidence["effective_config"], inventory=evidence.get("inventory"))
 
 
+def _check_work(plan, root, results):
+    """Do not publish native pairs that timed different effective training work."""
+    names = plan["implementations"]
+    if (names[0] not in ("lerobot", "openwam", "fastwam") or plan["model"] == "groot_n17"
+            or plan["hardware"]["device"] != "npu" or len(names) != 2
+            or any(results[name]["status"] != "measured" for name in names)):
+        return
+    work = []
+    for name in names:
+        archive_path = root / name / "archive/records.json"
+        records = json.loads(archive_path.read_text(encoding="utf-8"))["repeats"]
+        work.extend(repeat[0]["work"] for repeat in records)
+    if not work or any(window != work[0] for window in work):
+        for name in names:
+            results[name] = dict(status="inconclusive", reason="Measured supervision differs across runs")
+
+
 def main() -> None:
     """Launch independent repeats and keep failures visible in the comparison."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -208,6 +225,7 @@ def main() -> None:
             results[name] = dict(status="timeout", reason=str(exc))
         except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
             results[name] = dict(status="failed", reason=str(exc))
+    _check_work(plan, root, results)
     report = json.dumps(results, indent=2, allow_nan=False)
     (root / "comparison.json").write_text(report + "\n", encoding="utf-8")
     print(report)

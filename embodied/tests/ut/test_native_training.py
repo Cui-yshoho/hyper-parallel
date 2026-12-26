@@ -29,6 +29,7 @@ import yaml
 from benchmarks.training.accuracy import compare_native, native_progress
 from benchmarks.training.adapters import lerobot, world
 from benchmarks.training.native_trace import Trace, upstream
+from benchmarks.training.prepare_pi05 import link_dataset
 from benchmarks.training.suite import CONFIGS, _rows
 
 
@@ -78,6 +79,27 @@ class TestNative(unittest.TestCase):
         self.plan["hardware"]["device"] = "cpu"
         self.plan["measurement"].update(warmup=0, updates=2, repeats=1)
 
+    def test_pi05_dataset_overlay(self):
+        source = self.root / "original"
+        meta = source / "meta"
+        meta.mkdir(parents=True)
+        (source / "data").mkdir()
+        stats = {key: {"mean": [1.0]} for key in ("observation.state", "action")}
+        quantiles = {key: {"q01": [0.0], "q99": [2.0]} for key in stats}
+        (meta / "stats.json").write_text(json.dumps(stats))
+        (meta / "pi05_stats.json").write_text(json.dumps(quantiles))
+        target = self.root / "view"
+        link_dataset(source, target)
+        self.assertTrue((target / "data").samefile(source / "data"))
+        self.assertEqual(json.loads((meta / "stats.json").read_text()), stats)
+        result = json.loads((target / "meta/stats.json").read_text())
+        for key, fields in stats.items():
+            self.assertEqual(result[key], fields | quantiles[key])
+        stats["action"]["q01"] = [-1.0]
+        (meta / "stats.json").write_text(json.dumps(stats))
+        with self.assertRaisesRegex(ValueError, "action.q01"):
+            link_dataset(source, self.root / "invalid")
+
     def test_pi05_runtime(self):
         class NativeAccelerator:
             def prepare(self, *args, device_placement=None):
@@ -89,15 +111,26 @@ class TestNative(unittest.TestCase):
 
         native = SimpleNamespace(make_optimizer_and_scheduler=build)
         head = torch.nn.Linear(2, 1)
-        expert = SimpleNamespace(gemma_expert=SimpleNamespace(lm_head=head))
+        embedding = torch.nn.Embedding(2, 2)
+        lm_head = torch.nn.Linear(2, 2, bias=False)
+        language = SimpleNamespace(embed_tokens=embedding)
+        paligemma = SimpleNamespace(lm_head=lm_head, model=SimpleNamespace(language_model=language),
+                                    tie_weights=lambda **kw: setattr(lm_head, "weight", embedding.weight))
+        expert = SimpleNamespace(gemma_expert=SimpleNamespace(lm_head=head), paligemma=paligemma)
         policy = SimpleNamespace(model=SimpleNamespace(paligemma_with_expert=expert))
         cls = SimpleNamespace(use_native_pretrained_loader=False)
         acc = NativeAccelerator()
         with lerobot._pi05_runtime(native, cls, NativeAccelerator):
             self.assertTrue(cls.use_native_pretrained_loader)
+            with self.assertRaisesRegex(ValueError, "embedding and LM head differ"):
+                native.make_optimizer_and_scheduler(SimpleNamespace(scheduler=None), policy)
+            lm_head.load_state_dict(embedding.state_dict())
             optimizer, _ = native.make_optimizer_and_scheduler(SimpleNamespace(scheduler=None), policy)
+            self.assertIs(lm_head.weight, embedding.weight)
             self.assertFalse(optimizer.param_groups[0]["foreach"])
-            self.assertEqual(acc.prepare(policy, optimizer, [], None), [None, None, False, None])
+            loader = torch.utils.data.DataLoader(range(8), shuffle=True)
+            self.assertEqual(acc.prepare(policy, optimizer, loader, None), [None, None, False, None])
+            self.assertEqual(list(loader.batch_sampler.sampler), list(range(8)))
             self.assertIsNone(acc.prepare(policy))
         self.assertFalse(cls.use_native_pretrained_loader)
         self.assertIs(native.make_optimizer_and_scheduler, build)

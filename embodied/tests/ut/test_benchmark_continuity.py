@@ -83,6 +83,19 @@ class TestContinuity(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare_curve([row], [dict(shifted, batches=[dict(rng="other")])], 1, 1)
 
+    def test_curve_preserves_rank_work(self) -> None:
+        """Host timings may change across a restart, rank identity and batch size may not."""
+        details = dict(rank=0, batch_bytes=128, dataset_read_host_ms=4, batch_prepare_host_ms=1)
+        row = dict(metrics=dict(step=1, loss=0.1, data_by_rank=[details]), batches=[])
+        other = dict(details, dataset_read_host_ms=2, batch_prepare_host_ms=3)
+        resumed = dict(row, metrics=dict(row["metrics"], data_by_rank=[other]))
+        compare_curve([row], [resumed], 0, 0)
+        for field in ("rank", "batch_bytes"):
+            other[field] += 1
+            with self.assertRaisesRegex(ValueError, field):
+                compare_curve([row], [resumed], 1, 1)
+            other[field] -= 1
+
     def test_real_cpu_restart(self) -> None:
         """Launch a fresh process, replay and check that corrupt evidence fails."""
         with tempfile.TemporaryDirectory() as tmp:

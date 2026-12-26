@@ -19,7 +19,7 @@ from importlib import import_module
 
 
 MODELS = {"groot_n17": "groot_n17.model", "openwam_alpha": "openwam_alpha.model",
-          "pi05": "pi05.model", "fastwam": "fastwam.model", "smoke": "smoke"}
+          "cosmos3_edge": "cosmos3_edge.model", "pi05": "pi05.model", "fastwam": "fastwam.model", "smoke": "smoke"}
 
 
 def get_model(name: str) -> type:

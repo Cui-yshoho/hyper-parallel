@@ -57,6 +57,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
             cfg.setdefault(key, default)
     model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": ""},
                       "pi05": {"tokenizer_path": ""}, "fastwam": {"wan_path": ""},
+                      "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
         raise ValueError("Unknown model_args or data fields")
@@ -79,7 +80,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
-    if model == "openwam_alpha":
+    if model in ("openwam_alpha", "cosmos3_edge"):
         weights = cfg["model_args"].values()
         if not all(type(w) in (int, float) and math.isfinite(w) and w >= 0 for w in weights) or not sum(weights):
             raise ValueError("Expected nonnegative finite loss weights with a positive sum")
@@ -128,7 +129,7 @@ def check_assets(cfg: dict) -> None:
         root = Path(value)
         if key == "data.path":
             files = ["meta/info.json"]
-            if cfg["model"] == "openwam_alpha":
+            if cfg["model"] in ("openwam_alpha", "cosmos3_edge"):
                 files += ["meta/conversion.json", "meta/libero_normalization_stats.npy"]
             if cfg["model"] == "pi05":
                 files.append("meta/pi05_stats.json")
@@ -140,6 +141,12 @@ def check_assets(cfg: dict) -> None:
             files = ["tokenizer.json", "preprocessor_config.json"]
         elif cfg["model"] == "pi05":
             files = ["config.json", "model.safetensors"]
+        elif cfg["model"] == "cosmos3_edge":
+            files = ["transformer/config.json", "transformer/diffusion_pytorch_model.safetensors.index.json",
+                     "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+                     "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
+                     "vae/config.json", "vae/diffusion_pytorch_model.safetensors",
+                     "text_tokenizer/tokenizer.json", "text_tokenizer/tokenizer_config.json"]
         elif cfg["model"] == "fastwam":
             files = ["libero_uncond_2cam224.pt", "libero_uncond_2cam224_dataset_stats.json"]
         else:

@@ -32,11 +32,12 @@ def _snapshot(optimizer):
         seen.add(id(optimizer))
         optimizer = optimizer.optimizer
     result, weights = {}, {}
+    states = optimizer.state
     for group_id, group in enumerate(optimizer.param_groups):
         for p in group["params"]:
             key = (group_id, id(p))
             weights[key] = digest(p)
-            state = optimizer.state.get(p, {})
+            state = states.get(p, {})
             if "step" in state:
                 step = float(state["step"])
                 if not math.isfinite(step) or not step.is_integer() or step < 0:
@@ -87,7 +88,7 @@ def supervision(model, inputs):
         return {"valid_action_elements": inputs["action_mask"].sum()}
     if model == "pi05":
         return {"action_steps": inputs["action"].shape[0] * inputs["action"].shape[1]}
-    if model == "openwam_alpha":
+    if model in ("openwam_alpha", "cosmos3_edge"):
         return {"valid_action_elements": sum(item["action_mask"].sum() for item in inputs),
                 "valid_frames": sum(item["video_mask"].sum() for item in inputs)}
     if model == "fastwam":
@@ -148,7 +149,7 @@ def observe_draws(stack, model, policy):
         watch(torch, "randn_like", "noise")
         for branch in ("train_video_scheduler", "train_action_scheduler"):
             watch(getattr(policy, branch, None), "sample_training_t", "time")
-    elif model == "openwam_alpha":
+    elif model in ("openwam_alpha", "cosmos3_edge"):
         watch(torch, "randn_like", "noise")
         watch(torch, "randint", "time")
         for branch in ("video_backbone", "action_backbone"):
