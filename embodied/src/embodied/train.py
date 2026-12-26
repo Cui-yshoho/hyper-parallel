@@ -88,7 +88,7 @@ def run(cfg: dict, resume: Path | None = None) -> None:
                 resolved.update(provenance(cfg))
                 resolved["global_batch"] = backend.size * cfg["training"]["micro_batch"] * cfg["training"]["accumulation"]
                 resolved["rankwise_gradient_packing"] = backend.large_npu_group
-                resolved["execution"] = "fsdp2" if backend.size > 1 else "single"
+                resolved["execution"] = backend.strategy if backend.size > 1 else "single"
                 (output / "resolved_config.yaml").write_text(yaml.safe_dump(resolved), encoding="utf-8")
             torch.manual_seed(seed + backend.rank)
             summary["stage"] = "training"
@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output-dir")
     parser.add_argument("--steps", type=int, help="Absolute number of optimizer updates")
     parser.add_argument("--backend", choices=("torch", "hyper"))
+    parser.add_argument("--strategy", choices=("fsdp2", "ddp"))
     parser.add_argument("--device", choices=("cpu", "npu", "cuda"))
     parser.add_argument("--save-every", type=int, help="Checkpoint interval in updates, 0 disables")
     parser.add_argument("--export", action=argparse.BooleanOptionalAction, default=None)
@@ -123,10 +124,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--check", action="store_true", help="Validate settings and asset paths only")
     args = parser.parse_args(argv)
     try:
-        for name in ("steps", "backend", "device", "save_every", "export"):
+        for name in ("steps", "backend", "strategy", "device", "save_every", "export"):
             value = getattr(args, name)
             if value is not None:
-                section = "distributed" if name in ("backend", "device") else "training"
+                section = "distributed" if name in ("backend", "device", "strategy") else "training"
                 args.set.append(f"{section}.{name}={value}")
         cfg = load_config(args.recipe, args.set)
         if args.output_dir:

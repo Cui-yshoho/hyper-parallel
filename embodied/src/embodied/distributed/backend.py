@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""One process per device, with the selected root FSDP implementation."""
+"""One process per device, with replicated or root-sharded parameters."""
 
 import os
 from contextlib import contextmanager
@@ -36,6 +36,7 @@ class Backend:
         self.size = int(os.getenv("WORLD_SIZE", "1"))
         self.kind = cfg["device"]
         self.name = cfg["backend"]
+        self.strategy = cfg.get("strategy", "fsdp2")
         self.device = torch.device(self.kind)
         self.api = None
         self.large_npu_group = False
@@ -43,7 +44,7 @@ class Backend:
             self.api = getattr(torch, self.kind)
             self.device = torch.device(self.kind, int(os.getenv("LOCAL_RANK", "0")))
             self.api.set_device(self.device)
-        if self.size > 1 and self.kind == "cpu":
+        if self.size > 1 and self.kind == "cpu" and self.strategy == "fsdp2":
             raise ValueError("Multi-rank FSDP2 requires npu or cuda")
         self.impl = import_module(f"embodied.distributed.{self.name}")
 
@@ -69,7 +70,12 @@ class Backend:
         return values
 
     def parallelize(self, model: torch.nn.Module) -> torch.nn.Module:
-        """Shard only at the root so native joint forward calls remain valid."""
+        """Wrap replicated training forwards or shard the native model in place."""
+        if self.size > 1 and self.strategy == "ddp":
+            devices = None if self.kind == "cpu" else [self.device.index]
+            return torch.nn.parallel.DistributedDataParallel(
+                model, device_ids=devices, find_unused_parameters=True, gradient_as_bucket_view=True,
+            )
         if self.size > 1:
             if self.kind == "npu" and self.name == "torch":
                 padded = sum(((p.size(0) + self.size - 1) // self.size) * self.size * p[0].numel()
@@ -87,7 +93,9 @@ class Backend:
             loss.backward()
 
     def clip(self, model: torch.nn.Module, limit: float) -> float:
-        """Clip once across all root shards, with no replicated trainable parameters."""
+        """A DDP replica already has the complete, averaged gradient."""
+        if self.strategy == "ddp":
+            return torch.nn.utils.clip_grad_norm_(model.parameters(), limit, error_if_nonfinite=True).item()
         if self.size > 1:
             self.impl.finish_backward()
         grads = [local(p.grad) for p in model.parameters() if p.grad is not None]
@@ -110,7 +118,7 @@ def init_backend(cfg: dict):
     """Own the process group only for this job."""
     backend = Backend(cfg)
     if backend.size > 1:
-        dist.init_process_group("hccl" if backend.kind == "npu" else "nccl")
+        dist.init_process_group({"npu": "hccl", "cuda": "nccl", "cpu": "gloo"}[backend.kind])
     try:
         yield backend
     finally:

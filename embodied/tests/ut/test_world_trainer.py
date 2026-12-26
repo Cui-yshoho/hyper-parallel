@@ -16,11 +16,14 @@
 """Offline tests for the training CLI, data order, updates and restart."""
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import torch
+import yaml
 
 from embodied.config import load_config
 from embodied.distributed.torch import pack_gradients
@@ -77,9 +80,45 @@ class TestWorldTrainer(unittest.TestCase):
 
     def test_invalid_overrides(self):
         """Do not silently coerce or ignore unsupported settings."""
-        for opt in ("training.steps=false", "training.stpes=1", "distributed.strategy=ddp", "training.micro_batch=0"):
+        for opt in ("training.steps=false", "training.stpes=1", "distributed.strategy=bad", "training.micro_batch=0"):
             with self.subTest(option=opt), self.assertRaises(ValueError):
                 load_config("smoke", [opt])
+
+        with self.assertRaises(ValueError):
+            load_config("smoke", ["distributed.backend=hyper", "distributed.strategy=ddp"])
+
+    @unittest.skipUnless(torch.distributed.is_gloo_available(), "Requires Gloo")
+    def test_ddp_replay_and_clipping(self):
+        """Compare two real CPU replicas to an independent global batch with uneven masks."""
+        from embodied.models.smoke import Recipe
+
+        path = self.root / "ddp"
+        replay = self.root / "replay"
+        command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node=2",
+                   "-m", "embodied.train", "smoke", "--strategy", "ddp"]
+        subprocess.run([*command, "--output-dir", str(path)], check=True, timeout=120)
+        subprocess.run([*command, "--output-dir", str(replay), "--resume", str(path / "step-2")],
+                       check=True, timeout=120)
+        cfg = yaml.safe_load((path / "resolved_config.yaml").read_text())
+        self.assertEqual((cfg["execution"], cfg["global_batch"]), ("ddp", 4))
+        rows = list(map(json.loads, (path / "metrics.jsonl").read_text().splitlines()))
+        self.assertEqual(rows[0]["window_ids"], [0, 2, 1, 3])
+        self.assertEqual(rows[0]["valid_action_elements"], 10)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(cfg["training"]["seed"])
+            recipe = Recipe(cfg, torch.device("cpu"))
+            batches = []
+            for rank in range(2):
+                torch.manual_seed(cfg["training"]["seed"] + rank)
+                batches.append(recipe.batch([rank, rank + 2])[0])
+            loss, _ = recipe.model({k: torch.cat([b[k] for b in batches]) for k in batches[0]})
+            loss.backward()
+            norm = torch.nn.utils.clip_grad_norm_(recipe.model.parameters(), 1.0)
+            self.assertAlmostEqual(rows[0]["grad_norm"], norm.item(), places=5)
+            self.assertAlmostEqual(rows[0]["loss"], loss.item(), places=5)
+        full, resumed = [torch.load(d / "export/policy.pt", weights_only=True) for d in (path, replay)]
+        self.assertEqual(set(full), {"weight", "bias"})
+        torch.testing.assert_close(full, resumed, atol=0, rtol=0)
 
     def test_missing_assets(self):
         """Report all missing assets before an optional model import."""

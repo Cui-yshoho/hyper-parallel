@@ -17,6 +17,7 @@
 
 import json
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -37,7 +38,9 @@ class WorldTrainer:
         self.recipe = recipe
         self.backend = backend
         self.windows = Windows(recipe, self.options, backend)
-        self.model = backend.parallelize(recipe.model)
+        # Keep native names for optimizer groups, checkpoints and policy exports.
+        self.model = recipe.model
+        self.forward_model = backend.parallelize(self.model)
         self.optimizer = recipe.optimizer(self.model)
         actual = [id(p) for group in self.optimizer.param_groups for p in group["params"]]
         expected = {id(p) for p in self.model.parameters() if p.requires_grad}
@@ -48,7 +51,7 @@ class WorldTrainer:
 
         # AdamW operates on local storage, keeping optimizer operations outside DTensor dispatch.
         self.shards = []
-        if backend.size > 1:
+        if backend.size > 1 and backend.strategy == "fsdp2":
             for group in self.optimizer.param_groups:
                 params = []
                 for param in group["params"]:
@@ -71,13 +74,16 @@ class WorldTrainer:
         if not total:
             raise ValueError("No supervised elements in update")
         metrics = {}
-        for inputs, count in batches:
-            loss, pieces = self.model(inputs)
-            if b.reduce(int(not torch.isfinite(loss))):
-                raise FloatingPointError("Nonfinite training loss")
-            for key, value in {**pieces, "loss": loss.detach()}.items():
-                metrics[key] = metrics.get(key, 0.0) + float(value) * count
-            b.backward(loss * (count * b.size / total))
+        for i, (inputs, count) in enumerate(batches):
+            defer = self.forward_model is not self.model and i + 1 < len(batches)
+            # DDP no_sync must cover both the forward and backward of each deferred batch.
+            with self.forward_model.no_sync() if defer else nullcontext():
+                loss, pieces = self.forward_model(inputs)
+                if b.reduce(int(not torch.isfinite(loss))):
+                    raise FloatingPointError("Nonfinite training loss")
+                for key, value in {**pieces, "loss": loss.detach()}.items():
+                    metrics[key] = metrics.get(key, 0.0) + float(value) * count
+                b.backward(loss * (count * b.size / total))
         norm = b.clip(self.model, self.options["max_grad_norm"])
         for param, view in self.shards:
             view.data = local(param).detach()

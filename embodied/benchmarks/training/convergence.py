@@ -111,7 +111,7 @@ def run(args: argparse.Namespace) -> None:
     """Run a fixed-work comparison without changing the packaged training recipe."""
     cfg = load_config("groot_n17", [f"training.steps={args.steps}", f"training.accumulation={args.accumulation}",
                                     f"training.shuffle={str(args.mode == 'shuffle').lower()}",
-                                    f"distributed.backend={args.backend}"])
+                                    f"distributed.backend={args.backend}", f"distributed.strategy={args.strategy}"])
     check_assets(cfg)
     with init_backend(cfg["distributed"]) as b:
         batch = b.size * args.accumulation * cfg["training"]["micro_batch"]
@@ -186,6 +186,7 @@ def main() -> None:
     """Use independent output directories for each sampling mode."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=["torch", "hyper"], default="hyper")
+    parser.add_argument("--strategy", choices=["fsdp2", "ddp"], default="fsdp2")
     parser.add_argument("--mode", choices=["fixed", "fixed_noise", "small", "sequential", "shuffle"],
                         default="shuffle")
     parser.add_argument("--steps", type=int, default=1000)

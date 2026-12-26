@@ -88,8 +88,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
     if any(type(train[k]) is not bool for k in ("shuffle", "export")):
         raise ValueError("Invalid clipping threshold, shuffle or export")
     dist = cfg["distributed"]
-    if dist["backend"] not in ("torch", "hyper") or dist["strategy"] != "fsdp2":
-        raise ValueError("Expected torch or hyper with fsdp2")
+    if (dist["backend"], dist["strategy"]) not in (("torch", "fsdp2"), ("hyper", "fsdp2"), ("torch", "ddp")):
+        raise ValueError("Expected torch or hyper with fsdp2, or torch with ddp")
     if dist["device"] not in ("cpu", "cuda", "npu"):
         raise ValueError("Expected cpu, cuda or npu")
     for section, key in [(cfg, "pretrained"), (cfg["data"], "path"), (cfg["model_args"], "processor_path"),
