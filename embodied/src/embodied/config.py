@@ -27,6 +27,7 @@ from .models.registry import MODELS
 DEFAULTS = {
     "training": {"steps": 1, "seed": 42, "micro_batch": 1, "accumulation": 1, "max_grad_norm": 1.0,
                  "save_every": 0, "export": False, "shuffle": False},
+    "loader": {"num_workers": 0, "prefetch_factor": 1, "timeout": 120, "async_h2d": False},
     "distributed": {"device": "cpu", "backend": "torch", "strategy": "fsdp2"},
     "model_args": {}, "data": {}, "pretrained": None, "output_dir": "outputs/train",
 }
@@ -82,6 +83,14 @@ def load_config(source: str, overrides: list[str]) -> dict:
         weights = cfg["model_args"].values()
         if not all(type(w) in (int, float) and math.isfinite(w) and w >= 0 for w in weights) or not sum(weights):
             raise ValueError("Expected nonnegative finite loss weights with a positive sum")
+    loader = cfg["loader"]
+    for key, minimum in (("num_workers", 0), ("prefetch_factor", 1), ("timeout", 1)):
+        if type(loader[key]) is not int or loader[key] < minimum:
+            raise ValueError(f"loader.{key} must be an integer >= {minimum}")
+    if type(loader["async_h2d"]) is not bool:
+        raise ValueError("loader.async_h2d must be a boolean")
+    if loader["async_h2d"] and cfg["distributed"]["device"] == "cpu":
+        raise ValueError("loader.async_h2d requires CUDA or NPU")
     limit = train["max_grad_norm"]
     if type(limit) not in (int, float) or not 0 < limit < float("inf"):
         raise ValueError("Expected positive finite training.max_grad_norm")

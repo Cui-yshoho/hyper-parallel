@@ -25,6 +25,7 @@ import torch.distributed as dist
 
 from . import checkpoint
 from .data.loader import Windows
+from .data.transfer import CopyAhead
 from .distributed.backend import Backend, local
 
 
@@ -37,7 +38,9 @@ class WorldTrainer:
         self.output = Path(cfg["output_dir"])
         self.recipe = recipe
         self.backend = backend
-        self.windows = Windows(recipe, self.options, backend)
+        loader = cfg.get("loader", {})
+        self.windows = Windows(recipe, self.options, backend, loader)
+        self.transfer = CopyAhead(backend) if loader.get("async_h2d") else None
         # Keep native names for optimizer groups, checkpoints and policy exports.
         self.model = recipe.model
         self.forward_model = backend.parallelize(self.model)
@@ -70,11 +73,12 @@ class WorldTrainer:
         fetch_start = time.perf_counter()
         batches, ids = self.windows.fetch(self.step)
         wait = time.perf_counter() - fetch_start
+        stream = self.transfer.batches(batches) if self.transfer else batches
         total = b.reduce(sum(count for _, count in batches))
         if not total:
             raise ValueError("No supervised elements in update")
         metrics = {}
-        for i, (inputs, count) in enumerate(batches):
+        for i, (inputs, count) in enumerate(stream):
             defer = self.forward_model is not self.model and i + 1 < len(batches)
             # DDP no_sync must cover both the forward and backward of each deferred batch.
             with self.forward_model.no_sync() if defer else nullcontext():
@@ -117,15 +121,19 @@ class WorldTrainer:
                    data_wait_ms=b.reduce(wait, dist.ReduceOp.MAX) * 1000,
                    **{self.recipe.count_name: int(total)})
         # Host timings include blocking work but do not force extra device synchronizations.
-        details = b.gather((self.windows.sources, self.windows.read_seconds, self.windows.prepare_seconds))
+        details = b.gather((self.windows.sources, self.windows.read_seconds, self.windows.prepare_seconds,
+                            self.transfer.nbytes if self.transfer else 0))
         sources = sum((detail[0] for detail in details), [])
         if b.size > 1:
             row["data_by_rank"] = [
-                dict(rank=rank, dataset_read_host_ms=read * 1000, batch_prepare_host_ms=prepare * 1000)
-                for rank, (_, read, prepare) in enumerate(details)
+                dict(rank=rank, dataset_read_host_ms=read * 1000, batch_prepare_host_ms=prepare * 1000,
+                     **({"async_h2d_bytes": nbytes} if self.transfer else {}))
+                for rank, (_, read, prepare, nbytes) in enumerate(details)
             ]
         row["dataset_read_host_ms"] = max(detail[1] for detail in details) * 1000
         row["batch_prepare_host_ms"] = max(detail[2] for detail in details) * 1000
+        if self.transfer:
+            row["async_h2d_bytes"] = sum(entry[3] for entry in details)
         if sources:
             row["source_windows"] = sources
         if b.api:
@@ -138,14 +146,17 @@ class WorldTrainer:
             self.step = checkpoint.restore(resume, self.cfg, self.backend, self.model, self.optimizer)
             if self.step >= self.options["steps"]:
                 raise ValueError("training.steps must exceed the restored step")
-        while self.step < self.options["steps"]:
-            row = self.update()
-            if self.backend.rank == 0:
-                line = json.dumps(row, allow_nan=False)
-                with (self.output / "metrics.jsonl").open("a", encoding="utf-8") as log:
-                    print(line, file=log)
-                print(line, flush=True)
-            interval = self.options["save_every"]
-            if interval and self.step % interval == 0:
-                checkpoint.save(self.output / f"step-{self.step}", self.cfg, self.backend,
-                                self.model, self.optimizer, self.step)
+        try:
+            while self.step < self.options["steps"]:
+                row = self.update()
+                if self.backend.rank == 0:
+                    line = json.dumps(row, allow_nan=False)
+                    with (self.output / "metrics.jsonl").open("a", encoding="utf-8") as log:
+                        print(line, file=log)
+                    print(line, flush=True)
+                interval = self.options["save_every"]
+                if interval and self.step % interval == 0:
+                    checkpoint.save(self.output / f"step-{self.step}", self.cfg, self.backend,
+                                    self.model, self.optimizer, self.step)
+        finally:
+            self.windows.close()

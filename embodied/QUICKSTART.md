@@ -86,6 +86,33 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 
 续训时保持后端、并行策略、卡数和训练配置一致。检查点含完整冻结参数，多卡会保存副本，运行前预留足够主机内存及磁盘。双卡 OpenWAM 一次检查点约 58 GiB。所有 rank 必须能访问同一输出目录。只有包含 `manifest.json` 的步骤目录可以恢复。迁移后端时从原始权重重新启动。
 
+### 多进程读取、异步预取与 H2D
+
+默认保持同步读取。下面三组使用相同的 GR00T 配方、每卡微批和累积次数。先比较前两组，确认读取等待下降后再看第三组的传输收益。多卡时将相同的 `--set` 参数追加到上面的分布式命令。
+
+```bash
+# 无需模型权重。设备用例需要可用的 CUDA 或 NPU，覆盖 worker 张量传输和异步复制
+python -m unittest discover -s tests/ut -p test_data_pipeline.py -v
+
+base=(groot_n17 --device npu --steps 60 --set training.accumulation=2)
+workers=(--set loader.num_workers=2 --set loader.prefetch_factor=1)
+python -m embodied.train "${base[@]}" --output-dir outputs/groot-sync
+python -m embodied.train "${base[@]}" "${workers[@]}" --output-dir outputs/groot-prefetch
+python -m embodied.train "${base[@]}" "${workers[@]}" --set loader.async_h2d=true --output-dir outputs/groot-h2d
+```
+
+| 配置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `loader.num_workers` | 0 | 每个训练进程的后台读取进程数。0 沿用逐样本读取 |
+| `loader.prefetch_factor` | 1 | 每个 worker 预取的微批数。仅多进程生效 |
+| `loader.timeout` | 120 | 主进程等待 worker 返回数据的超时秒数。首次加载慢时可调大 |
+| `loader.async_h2d` | false | CUDA 或 NPU 使用独立流复制组批后仍在主机的张量，可单独开启 |
+
+- 多进程使用 PyTorch DataLoader 和 spawn。只向 worker 发送可序列化的 Map-style 数据集，优先调用 `__getitems__`，普通数据集按索引读取。LeRobot 继续负责视频解码与多相机并行。8 卡、每卡 2 个 worker 会启动 16 个读取进程，需检查 CPU 线程、共享内存和文件描述符额度。
+- 主进程保留原抽样、组批、随机增强及在线编码。恢复时从已完成的更新重建窗口，丢弃预取结果。worker 内 Python、NumPy 和 Torch CPU 随机数按全局微批起点初始化。自定义随机数据集须额外核对同步路径，自带生成器或依赖 worker 状态的变换不会自动对齐。
+- H2D 使用固定主机内存和事件，先提交首个微批，在当前微批计算前提交下一份。累积次数为 1 时没有同一步内的下一份可重叠。π0.5 和 smoke 将主机组批与搬运分开。GR00T、Fast-WAM、OpenWAM 沿用原配方，已在设备上的输入、编码器权重和配方内部的传输不重复搬运。
+- 逐步对比 `window_ids`、`source_windows`、有效监督量、Loss 与梯度范数。剔除前 10 步后，比较 `step_time_ms` 和逐卡 `data_by_rank`。预取开启后 `dataset_read_host_ms` 反映前台取数等待，包含首次启动开销。`async_h2d_bytes` 记录本步复制流实际提交的张量字节数，全局值按卡求和。为 0 时没有额外 CPU 张量需要搬运。实际重叠以设备时间线为准。
+
 ## 4. 看结果与定位失败
 
 - `resolved_config.yaml` 保存生效配置、实际包路径、版本及模型和数据描述文件摘要。运行时使用[原始配方](src/embodied/recipes/)或其副本。

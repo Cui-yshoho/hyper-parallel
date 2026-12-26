@@ -89,13 +89,18 @@ class Recipe:
         self.pre.steps[0] = rename
         self.model = Objective(policy).to(device).train()
 
-    def batch(self, samples: list) -> tuple[dict, int]:
+    def host_batch(self, samples: list) -> tuple[dict, int]:
         """π0.5 includes the repeated final actions in its native training mean."""
         inputs = self.pre(torch.utils.data.default_collate(samples))
         if "observation.images.image2" not in inputs:
             raise ValueError("Missing π0.5 wrist camera after preprocessing")
+        return inputs, inputs["action"].shape[0] * inputs["action"].shape[1]
+
+    def batch(self, samples: list) -> tuple[dict, int]:
+        """Keep the original synchronous path for standalone recipe callers."""
+        inputs, count = self.host_batch(samples)
         batch = {k: v.to(self.device) if torch.is_tensor(v) else v for k, v in inputs.items()}
-        return batch, batch["action"].shape[0] * batch["action"].shape[1]
+        return batch, count
 
     def optimizer(self, model):
         """Train only the unfrozen expert and projections."""

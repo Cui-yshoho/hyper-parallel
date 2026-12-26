@@ -15,19 +15,49 @@
 
 """Map each optimizer step to disjoint, replayable rank windows."""
 
+import random
 import time
 
+import numpy as np
 import torch
+from torch.utils.data import DataLoader
+
+
+def _unchanged(value):
+    """Preserve raw samples and their types until the recipe collates them."""
+    return value
+
+
+class _Reader:
+    """Only the map-style dataset crosses the spawn boundary, never the model or trainer."""
+
+    def __init__(self, dataset):
+        self.dataset = dataset
+
+    def __getitem__(self, request):
+        position, seed, indices = request
+        # A worker can run ahead or be replaced on restart. Seed by logical batch, not PID.
+        random.seed(seed)
+        np.random.seed(seed % 2**32)
+        torch.default_generator.manual_seed(seed)
+        bulk = getattr(self.dataset, "__getitems__", None)
+        samples = bulk(indices) if callable(bulk) else [self.dataset[i] for i in indices]
+        if len(samples) != len(indices):
+            raise ValueError(f"Incomplete dataset batch at position {position}")
+        return position, indices, samples
 
 
 class Windows:
     """Recreate epoch order from seed and completed updates without replaying transforms."""
 
-    def __init__(self, recipe, settings: dict, backend):
+    def __init__(self, recipe, settings: dict, backend, loader=None):
         self.recipe = recipe
         self.size = len(recipe.dataset)
         self.settings = settings
         self.backend = backend
+        self.loader = loader or {}
+        self.reader = None
+        self.next_position = None
         self.epoch = -1
         if not self.size:
             raise ValueError("Empty dataset")
@@ -43,6 +73,41 @@ class Windows:
             self.epoch = epoch
         return int(self.order[offset])
 
+    def _indices(self, position):
+        return [self.index(position + i) for i in range(self.settings["micro_batch"])]
+
+    def _requests(self, start):
+        # DataLoader consumes this sampler only in the parent. Keep the original DP layout.
+        micro = self.settings["micro_batch"]
+        stride = self.backend.size * micro
+        stop = self.settings["steps"] * self.settings["accumulation"] * stride
+        for position in range(start, stop, stride):
+            yield position, (self.settings["seed"] + position) % 2**64, self._indices(position)
+
+    def close(self):
+        """Discard speculative requests. A new iterator resumes at the next committed step."""
+        self.reader = None
+        self.next_position = None
+
+    def _read(self, position):
+        workers = self.loader.get("num_workers", 0)
+        if not workers:
+            indices = self._indices(position)
+            return indices, [self.recipe.dataset[i] for i in indices]
+        if self.next_position != position:
+            self.close()
+            self.reader = iter(DataLoader(
+                _Reader(self.recipe.dataset), sampler=self._requests(position), batch_size=None,
+                collate_fn=_unchanged, num_workers=workers, prefetch_factor=self.loader["prefetch_factor"],
+                multiprocessing_context="spawn", timeout=self.loader.get("timeout", 120),
+                generator=torch.Generator().manual_seed(self.settings["seed"]),
+            ))
+        actual, indices, samples = next(self.reader)
+        if actual != position:
+            raise RuntimeError(f"Expected data position {position}, received {actual}")
+        self.next_position = position + self.backend.size * self.settings["micro_batch"]
+        return indices, samples
+
     def fetch(self, step: int) -> tuple[list, list]:
         """Load all microbatches for one update to compute its true denominator."""
         micro, accumulation = self.settings["micro_batch"], self.settings["accumulation"]
@@ -50,17 +115,19 @@ class Windows:
         self.sources = []
         self.read_seconds = 0.0
         self.prepare_seconds = 0.0
+        prepare = self.recipe.batch
+        if self.loader.get("async_h2d"):
+            prepare = getattr(self.recipe, "host_batch", prepare)
         for offset in range(accumulation):
             start = ((step * accumulation + offset) * self.backend.size + self.backend.rank) * micro
-            indices = [self.index(start + i) for i in range(micro)]
             start_read = time.perf_counter()
-            samples = [self.recipe.dataset[i] for i in indices]
+            indices, samples = self._read(start)
             self.read_seconds += time.perf_counter() - start_read
             ids.extend(indices)
             for sample in samples:
                 if isinstance(sample, dict) and "episode_index" in sample and "frame_index" in sample:
                     self.sources.append(dict(episode=int(sample["episode_index"]), frame=int(sample["frame_index"])))
             start_prepare = time.perf_counter()
-            batches.append(self.recipe.batch(samples))
+            batches.append(prepare(samples))
             self.prepare_seconds += time.perf_counter() - start_prepare
         return batches, ids

@@ -41,13 +41,18 @@ class Recipe:
         self.model = Policy(8, 4).to(device)
         self.dataset = range(64)
 
-    def batch(self, samples: list) -> tuple[dict, int]:
+    def host_batch(self, samples: list) -> tuple[dict, int]:
         """Build a small batch entirely offline."""
         ids = torch.tensor(samples)
         state = (ids[:, None] + torch.arange(8)).float().sin()
         mask = torch.arange(4) <= ids[:, None] % 4
         data = {"state": state + torch.stack([torch.randn_like(row) for row in state]) * 0.01, "action": state[:, :4] * 2, "mask": mask}
-        return {k: v.to(self.device) for k, v in data.items()}, int(mask.sum())
+        return data, int(mask.sum())
+
+    def batch(self, samples: list) -> tuple[dict, int]:
+        """Move the synthetic batch synchronously."""
+        data, count = self.host_batch(samples)
+        return {k: v.to(self.device) for k, v in data.items()}, count
 
     def optimizer(self, model: nn.Module) -> torch.optim.Optimizer:
         """Use a portable AdamW implementation."""
