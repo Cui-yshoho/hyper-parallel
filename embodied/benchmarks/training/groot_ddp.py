@@ -37,6 +37,8 @@ from .native_trace import _seed
 class MatchedWindows:
     """Seed each sample independently of loader lookahead and forward scheduling."""
 
+    save_policy = True
+
     def __init__(self, output, steps, rank, stream):
         self.output = output
         self.steps = steps
@@ -158,6 +160,8 @@ def worldtrainer(trace):
         trace.attach(trainer.model)
         for _ in range(trace.steps):
             trace.record(trainer.update()["grad_norm"])
+        if not trace.save_policy:
+            return
         if not trace.rank:
             write(trace.output / "endpoint.json", parameters(trainer.model))
         export(recipe, backend, trainer.model, trace.output, trainer.step)
@@ -205,7 +209,7 @@ def reference(trace, native, argv):
             raise ValueError("Inconsistent optimizer boundary")
         if acc.sync_gradients:
             trace.record(result[0].grad_norm.val)
-            if trace.micro == 2 * trace.steps:
+            if trace.save_policy and trace.micro == 2 * trace.steps:
                 if not trace.rank:
                     model = acc.unwrap_model(policy)
                     write(trace.output / "endpoint.json", parameters(model))
@@ -221,7 +225,7 @@ def reference(trace, native, argv):
         native.main()
 
 
-def train(root, role, steps):
+def train(root, role, steps, trace_type=MatchedWindows):
     """Launch each role separately using torchrun."""
     from accelerate.utils import set_seed
 
@@ -233,7 +237,7 @@ def train(root, role, steps):
     out = root / role
     out.mkdir(parents=True, exist_ok=True)
     with (out / f"rank{rank}.jsonl").open("x", encoding="utf-8") as stream:
-        trace = MatchedWindows(out, steps, rank, stream)
+        trace = trace_type(out, steps, rank, stream)
         if role == "worldtrainer":
             worldtrainer(trace)
         else:

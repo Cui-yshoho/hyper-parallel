@@ -233,6 +233,54 @@ class TestGrootBaseline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(root)
 
+    def test_ddp_performance_repeats(self):
+        """Count 800 samples per window, use slowest rank time and reject a shared sampling error."""
+        from benchmarks.training.groot_ddp_perf import summarize
+
+        windows = [(i, i // 100, i % 100, 7) for i in range(960)]
+        held = [[1000 + i, 20 + i // 4] for i in range(40)]
+        with tempfile.TemporaryDirectory() as folder, patch.object(groot, "spatial_metadata"), \
+                patch.object(groot, "expected_windows", return_value=(held, windows)):
+            root = Path(folder)
+            for repeat in range(1, 4):
+                for role in groot.ROLES:
+                    path = root / f"run{repeat}" / role
+                    path.mkdir(parents=True)
+                    groot.write(path / "plan.json", dict(steps=60, held=held, initial={"w": "base"}))
+                    groot.write(path / "done.json", dict(steps=60))
+                    for rank in range(8):
+                        elapsed = repeat + rank
+                        rows = [dict(index=i, episode=e, frame=f, count=n) for i, e, f, n in windows[rank::8]]
+                        record = dict(rank=rank, elapsed_s=elapsed, samples=rows, grad_norms=[1.] * 60,
+                                      elapsed_by_step_s=[elapsed * j / 50 for j in range(1, 51)],
+                                      peak_allocated_bytes=100 - rank, peak_reserved_bytes=120, torch_version="test")
+                        groot.write(path / f"rank{rank}.jsonl", record)
+            report = summarize(root)
+            self.assertEqual(report["accuracy"], "not_run")
+            for result in report["results"].values():
+                self.assertEqual(result["runs"][0]["samples"], 800)
+                self.assertEqual(result["statistics"]["samples_per_s"]["median"], 800 / 9)
+                self.assertEqual(result["statistics"]["peak_allocated_bytes"]["maximum"], 100)
+            for role in groot.ROLES:
+                target = root / "run3" / role / "rank7.jsonl"
+                data = groot.read(target)
+                data["samples"][-1]["frame"] += 1
+                target.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "global position 959"):
+                summarize(root)
+
+    def test_ddp_performance_launches(self):
+        """Start a fresh process group for each implementation and round, rejecting reused roots."""
+        from benchmarks.training.groot_ddp_perf import run_all
+
+        with tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as launch:
+            root = Path(folder) / "results"
+            run_all(root)
+            self.assertEqual([c.args[0][-3] for c in launch.call_args_list],
+                             ["lerobot", "worldtrainer", "worldtrainer", "lerobot", "lerobot", "worldtrainer"])
+            with self.assertRaises(FileExistsError):
+                run_all(root)
+
     def test_ddp_live_comparison(self):
         """A partial line is retried and a later mismatch stops both jobs."""
         from benchmarks.training.groot_ddp import MatchedWindows

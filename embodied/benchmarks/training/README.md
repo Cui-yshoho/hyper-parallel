@@ -1,6 +1,6 @@
 # 具身训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 的最新策略对照见 [Batch 16 双端 DDP 实验](#groot-ddp)。早期[单卡 1,000 步实验](#groot-baseline)的全局 Batch 为 1，双方均为 0/100。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。
 
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
@@ -12,6 +12,32 @@
 | [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，原生 training_loss 和 Accelerate 更新 | FastWAM scripts/train.py |
 
 默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其他原生实现待实测。
+
+<a id="groot-ddp-performance"></a>
+
+## GR00T N1.7 端到端性能基线
+
+2026-12-26 在 `f5bb0e1d` 加本次计时入口上，使用 LeRobot `b07adcc5` 和同一组 8 张 Ascend 910 实测。WorldTrainer 的中位吞吐比 LeRobot 高 0.08%，远小于轮间波动。两端在这组配置下的吞吐和峰值分配显存接近。
+
+| 实现 | 第 1 轮（样本/秒） | 第 2 轮 | 第 3 轮 | 吞吐中位数（样本/秒） | 平均步时中位数（ms） | 峰值分配显存（GiB/卡） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LeRobot DDP | 13.594 | 12.804 | 13.003 | 13.003 | 1230.5 | 38.590 |
+| WorldTrainer DDP | 13.013 | 12.474 | 13.252 | 13.013 | 1229.5 | 38.587 |
+
+第 2 轮 LeRobot 的外层调度进程提前退出，8 个训练进程均完成 120 个微批。复核全部 6 次运行的 48 份逐卡记录后保留本轮。含预热的 5,760 个样本和 2,880 条梯度范数均与独立 DDP 实验的相应记录一致。本次未计量多进程预取和异步 H2D 的收益。
+
+在 `embodied/` 下按[入门说明](../../QUICKSTART.md)准备 GR00T N1.7、LIBERO Spatial 和 LeRobot 环境。单机预留 8 张昇腾卡，选择一个新输出目录。性能入口独立执行，无需重跑 1,500 步训练或 LIBERO 仿真。
+
+```bash
+ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+  python -m benchmarks.training.groot_ddp_perf run --root outputs/groot-perf-ddp
+```
+
+命令在同一组卡上串行启动 LeRobot 与 WorldTrainer，两端各独立运行 3 轮，第 2 轮交换先后顺序。每轮从同一基础权重开始，每卡微批 1，累积 2 次，全局 Batch 16，固定学习率 0.0001。沿用配对实验的留出划分、训练顺序、逐窗口随机种子、CPU 归一化和有效动作权重。使用同步读取，关闭额外的异步 H2D。LeRobot 的两个微批计为一次优化器更新。
+
+每轮预热 10 次更新，同步设备、重置峰值并对齐各卡后计时 50 次更新。包含在线取数、预处理、前反向、通信、梯度裁剪、优化器更新和训练循环自身的统计开销。初始化、逐张量精度诊断、导出和仿真不计时。全局吞吐为 800 个窗口除以最慢卡的完整计时秒数。平均步时为该耗时除以 50。面板展示三轮中位数和范围，显存取所有轮次与卡的峰值分配量最大值。
+
+`run{1,2,3}/<实现>/rank*.jsonl` 保存每张卡的实际样本、梯度范数、时间和显存。汇总时独立读取数据集元信息，校验所有卡的训练窗口与动作坐标数，并核对基础权重摘要、训练步数、留出划分和 Torch 版本。结果写入 `performance.json`。在[面板](EmbodiedBench.html)选择“导入性能结果”可离线查看。导入数据没有附带独立精度证明，因此仅显示性能结果。若六个作业均已完成但尚未生成汇总，可单独执行 `python -m benchmarks.training.groot_ddp_perf summarize --root outputs/groot-perf-ddp`。
 
 ## GR00T N1.7 训练正确性基线
 

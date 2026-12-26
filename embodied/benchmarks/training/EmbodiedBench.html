@@ -6,30 +6,212 @@
 #charts{margin:18px 0 6px}#charts th,#charts td{padding:14px 22px;width:23%}#charts td:first-child{width:31%;font-size:16px}
 #charts td small{display:inline-block;margin-left:12px;font-weight:400}#charts td:not(:first-child){color:#758097}
 @media(max-width:850px){.evidence{grid-template-columns:1fr}#charts td small{display:block;margin:0}#charts th,#charts td{padding:10px;font-size:13px}dl{gap:15px;flex-wrap:wrap}.model button{flex:1;white-space:nowrap}}
+[hidden]{display:none!important}
+#controls{margin-top:20px;gap:10px}
+#summary,#scope{font-size:13px;color:var(--muted);margin:14px 0 0}
+#summary{font-weight:500}
+#charts{margin-top:10px}
+#charts td:not(:first-child){color:var(--ink)}
+#charts th,#charts td{width:auto;padding:15px 17px}
+#charts td:first-child{width:24%}
+#charts td:nth-child(2){width:25%}
+.meter{display:flex;align-items:center;gap:15px;justify-content:flex-end}
+.meter span{flex:1;background:#eceef7;height:8px;border-radius:4px;min-width:52px}
+.meter i{display:block;background:#259483;height:100%;border-radius:4px}
+.meter .worldtrainer{background:var(--violet)}
+.meter b{min-width:56px}
+#rounds{margin-top:8px}
+#detail summary{font-size:14px}
+#detail{padding:12px 16px}
+#errors:empty{display:none}
+@media(max-width:850px){#charts th,#charts td{padding:12px 10px}#charts td:first-child{font-size:14px}.modes button{padding:6px 9px;font-size:13px}.meter{gap:8px}.conditions{font-size:12px}#controls{margin-top:14px}#import{padding:6px 10px;font-size:13px}}
+h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
+@media(max-width:630px){
+  #charts table,#charts tbody,#charts tr,#charts td{display:block;width:100%!important}
+  #charts thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  #charts tr:not(:last-child){border-bottom:1px solid var(--rule)}
+  #charts tr{padding:9px 14px}
+  #charts td:first-child{font-size:16px;text-align:left}
+  #charts td small{display:inline-block;margin-left:10px}
+  #charts td{border:0;padding:4px 0}
+  #charts td:not(:first-child){display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #charts td:not(:first-child)::before{content:attr(data-label);color:var(--muted);text-align:left}
+  #charts td .meter{flex:1;gap:8px}
+  #charts tr.empty td:nth-child(n+3){display:none}
+  #charts tr.empty td:nth-child(2)::before{content:'暂无可比实测数据'}
+  #rounds th,#rounds td{font-size:12px;padding:8px}
+  #rounds th:first-child,#rounds td:first-child{position:sticky;left:0;background:#f4f6fb}
+}
 </style></head><body><header><div class="wrap"><nav><b>Embodied<span>Bench</span> / Training</b><div class="flex"><a href="#results">结果对比</a><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">GitHub ↗</a></div></nav></div></header>
 <main><div class="hero"><div><div class="kicker">EMBODIED AI　/　TRAINING SYSTEMS</div><h1>Training <span>Benchmark</span></h1><p>同一模型，比较官方实现、开源框架与 WorldTrainer 的训练性能和精度。</p></div><svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
-<section id="results"><div class="flex"><div class="model" id="models"></div><span class="conditions">默认性能测试　预热 10 步 · 计时 50 步 · 重复 3 轮</span></div>
-<div class="card scroll" id="charts"></div><small>— 表示暂无可比实测数据。</small><p id="scope"></p>
-</section><footer class="flex"><span>2026-12-25　·　standalone　/　907c0e2a + 本轮修改</span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer></main><script>
-const names=['GR00T N1.7','π0.5','OpenWAM-α','Fast-WAM'], ids=['groot_n17','pi05','openwam_alpha','fastwam'];
-const impls=[[['Isaac-GR00T','官方实现'],['LeRobot','开源框架'],['WorldTrainer','本项目']],[['openpi','官方实现'],['LeRobot','开源框架'],['WorldTrainer','本项目']],[['OpenWAM','官方实现'],['WorldTrainer','本项目']],[['FastWAM','官方实现'],['WorldTrainer','本项目']]];
-const grootResults = {
-  LeRobot: ['1.688', '30.954'],
-  WorldTrainer: ['1.648', '30.949']
-};
-const q=x=>document.querySelector(x);
-q('#models').innerHTML=names.map((n,i)=>'<button data-id="'+i+'">'+n+'</button>').join('');
-function render(i){
-q('#models').querySelectorAll('button').forEach((b,j)=>{b.classList.toggle('active',i===j);b.setAttribute('aria-pressed',i===j)});
-q('#charts').innerHTML='<table aria-label="'+names[i]+' 性能与精度"><thead><tr><th>训练实现</th><th>吞吐量 ↑ (samples/s)</th><th>峰值显存 ↓ (GiB)</th><th>精度对照</th></tr></thead><tbody>'+impls[i].map(([n,role])=>{
-  const result = i===0 && grootResults[n];
-  const [rate, memory] = result || ['—','—'];
-  const accuracy = result ? '<span class="tag">100 步抽检一致</span>' : '—';
-  return '<tr><td>'+n+'<small>'+role+'</small></td><td>'+rate+'</td><td>'+memory+'</td><td>'+accuracy+'</td></tr>';
-}).join('')+'</tbody></table>';
-q('#scope').textContent=i===0 ? 'Ascend 910 单卡 · LIBERO Spatial · 全局 batch 1。吞吐取三轮中位数，峰值分配显存取最大值。100 步零容差诊断独立运行，仅验证训练更新。另行配对训练 1,000 步后，LIBERO Spatial 两端均为 0/100，尚未验证策略有效性。' : '';
+<section id="results">
+  <div class="flex">
+    <div class="model" id="models" aria-label="模型"></div>
+    <span class="conditions">预热 10 步 · 计时 50 步 · 独立重复 3 轮</span>
+  </div>
+  <div id="controls" class="flex">
+    <div class="modes" aria-label="测试配置">
+      <button data-mode="ddp">8 卡 DDP · Batch 16</button>
+      <button data-mode="single">单卡 · Batch 1</button>
+      <button data-mode="local" hidden>本地 8 卡结果</button>
+    </div>
+    <button id="import" title="选择 groot_ddp_perf 汇总的 performance.json">导入性能结果</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <p id="errors" role="alert"></p>
+  <div id="summary" aria-live="polite"></div>
+  <div class="card scroll" id="charts"></div>
+  <div id="notes"><small>— 表示暂无可比实测数据。吞吐量、平均步时取三轮中位数，单卡峰值分配显存取所有轮次和设备中的最大值。</small></div>
+  <details class="card" id="detail"><summary>逐轮实测数据</summary><div class="scroll" id="rounds"></div></details>
+  <div id="accuracy" class="callout"></div>
+  <p id="scope"></p>
+</section>
+<footer class="flex"><span id="source"></span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer>
+</main>
+<script>
+const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM'];
+const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM'];
+const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
+const q = selector => document.querySelector(selector);
+// Each entry holds [seconds for 50 updates, peak allocated bytes] for one independent launch.
+const runs = {
+  single: {
+    lerobot: [[30.738893711939454,33236569600],[29.617899691686034,33236569600],[28.94656056072563,33236569600]],
+    worldtrainer: [[30.3319606250152,33231768576],[28.693370482884347,33231768576],[30.553677511401474,33231768576]]
+  },
+  ddp: {
+  "lerobot": [
+    [
+      58.85066585615277,
+      41436112896
+    ],
+    [
+      62.48083466012031,
+      41436112896
+    ],
+    [
+      61.52438152395189,
+      41436112896
+    ]
+  ],
+  "worldtrainer": [
+    [
+      61.47572672460228,
+      41432913920
+    ],
+    [
+      64.1352831972763,
+      41432913920
+    ],
+    [
+      60.3666630089283,
+      41432913920
+    ]
+  ]
 }
-q('#models').onclick=e=>{if(e.target.tagName==='BUTTON')render(+e.target.dataset.id)};
-render(0)
+};
+const source = {
+  single: '2026-12-25 · 单卡原生训练 · 907c0e2a + 当轮改动',
+  ddp: '2026-12-26 · 8 卡 DDP · f5bb0e1d + 计时入口',
+  local: '本地导入 · 仅在当前页面保留'
+};
+let model = 0, mode = runs.ddp ? 'ddp' : 'single';
 
+function metrics(row) {
+  const [seconds, bytes] = row;
+  const batch = mode === 'single' ? 1 : 16;
+  return {rate: 50 * batch / seconds, ms: seconds * 1000 / 50, gib: bytes / 2 ** 30};
+}
+
+function stats(rows) {
+  const all = rows.map(metrics).sort((a,b) => a.rate - b.rate);
+  return {...all[1], low: all[0].rate, high: all[2].rate, gib: Math.max(...all.map(r => r.gib))};
+}
+
+function render() {
+  const groot = model === 0;
+  const single = mode === 'single';
+  q('#models').querySelectorAll('button').forEach((b,i) => {
+    b.classList.toggle('active', i === model);
+    b.setAttribute('aria-pressed', i === model);
+  });
+  q('#controls').hidden = !groot;
+  q('[data-mode="local"]').hidden = !runs.local;
+  document.querySelectorAll('[data-mode]').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  });
+  const impls = [['official',official[model],'官方实现'], ...implementations.slice(model < 2 ? 0 : 1)];
+  const data = groot ? runs[mode] : {};
+  const values = Object.fromEntries(Object.entries(data).map(([key,rows]) => [key,stats(rows)]));
+  const maxRate = Math.max(...Object.values(values).map(v => v.rate));
+  q('#summary').textContent = groot
+    ? 'Ascend 910  /  LIBERO Spatial  /  ' + (single ? '单卡原生训练' : '每卡微批 1 · 梯度累积 2 次 · 全局 Batch 16')
+    : names[model] + ' 尚无相同配置下的性能实测。';
+  q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
+    impls.map(([key,name,role]) => {
+      const v = values[key];
+      const label = '<tr class="'+(v ? 'measured' : 'empty')+'"><td>'+name+'<small>'+role+'</small></td>';
+      if (!v) return label + '<td>—</td>'.repeat(4) + '</tr>';
+      return label + '<td><div class="meter"><span><i class="'+key+'" style="width:'+100*v.rate/maxRate+'%"></i></span><b>'+v.rate.toFixed(3)+'</b></div></td>' +
+        '<td>'+v.low.toFixed(3)+' – '+v.high.toFixed(3)+'</td><td>'+v.ms.toFixed(1)+'</td><td>'+v.gib.toFixed(3)+'</td></tr>';
+    }).join('') + '</tbody></table>';
+  const headers = Array.from(q('#charts').querySelectorAll('th'), cell => cell.textContent);
+  q('#charts').querySelectorAll('tbody td').forEach(cell => {cell.dataset.label = headers[cell.cellIndex];});
+  q('#detail').hidden = !groot;
+  q('#accuracy').hidden = !groot || mode === 'local';
+  q('#rounds').innerHTML = groot ? '<table><thead><tr><th>实现 / 轮次</th><th>计时窗口（秒）</th><th>全局吞吐（样本/秒）</th><th>平均步时（ms）</th><th>峰值显存（GiB/卡）</th></tr></thead><tbody>' +
+    [0,1,2].map(i => implementations.map(([key,name]) => {
+      const row = data[key][i], m = metrics(row);
+      return '<tr><td>'+name+' / '+(i+1)+'</td><td>'+row[0].toFixed(3)+'</td><td>'+m.rate.toFixed(3)+'</td><td>'+m.ms.toFixed(1)+'</td><td>'+m.gib.toFixed(3)+'</td></tr>';
+    }).join('')).join('') + '</tbody></table>' : '';
+  q('#accuracy').innerHTML = single
+    ? '<b>历史精度对照</b>　100 步更新抽检一致。另行训练 1,000 步后，两端均成功 0/100。'
+    : '<b>独立精度基线</b>　1,500 步损失和梯度范数逐步一致，1,030 个参数张量一致。LIBERO Spatial 双方各成功 <b>18/100</b>，逐回合判定全部相同。';
+  q('#scope').textContent = !groot ? '' : single
+    ? '各自沿用原生采样和调度。单卡与 8 卡训练配方不同，不能直接计算扩展效率。'
+    : '两端使用固定学习率 0.0001、相同窗口顺序和有效动作权重。计时包含在线取数至优化器更新，按最慢卡的完整窗口计算。模型初始化、导出与仿真不计时。';
+  q('#source').textContent = groot ? source[mode] : 'EmbodiedBench / Training';
+}
+
+function importedRuns(report) {
+  const p = report.plan;
+  if (p.model !== 'groot_n17' || p.stage !== 'sft' || p.dataset !== 'libero_spatial' || p.seed !== 42 ||
+      p.hardware.device !== 'npu' || p.hardware.devices !== 8 || p.parallel.strategy !== 'ddp' ||
+      p.parallel.data_parallel_size !== 8 || p.batch.global !== 16 || p.batch.accumulation !== 2 ||
+      p.batch.micro !== 1 || p.measurement.warmup !== 10 || p.measurement.updates !== 50 ||
+      p.measurement.repeats !== 3 || p.measurement.mode !== 'end_to_end_online') throw Error();
+  return Object.fromEntries(implementations.map(([role]) => {
+    const rows = report.results[role].runs;
+    if (!Array.isArray(rows) || rows.length !== 3) throw Error();
+    return [role, rows.map(r => {
+      if (r.samples !== 800 || !Number.isFinite(r.elapsed_s) || r.elapsed_s <= 0 ||
+          !Number.isSafeInteger(r.peak_allocated_bytes) || r.peak_allocated_bytes <= 0) throw Error();
+      return [r.elapsed_s, r.peak_allocated_bytes];
+    })];
+  }));
+}
+
+q('#models').innerHTML = names.map((n,i) => '<button data-id="'+i+'">'+n+'</button>').join('');
+q('#models').onclick = e => {
+  if (e.target.tagName === 'BUTTON') {model = +e.target.dataset.id; q('#errors').textContent = ''; render();}
+};
+q('.modes').onclick = e => {
+  if (e.target.dataset.mode) {mode = e.target.dataset.mode; q('#errors').textContent = ''; render();}
+};
+q('#import').onclick = () => q('#file').click();
+q('#file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    runs.local = importedRuns(JSON.parse(await file.text()));
+    mode = 'local';
+    q('#errors').textContent = '';
+    render();
+  } catch {
+    q('#errors').textContent = '请导入 groot_ddp_perf 生成的完整 8 卡 performance.json。';
+  }
+  e.target.value = '';
+};
+render();
 </script></body></html>
