@@ -1,6 +1,6 @@
 # 具身训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 的 [100 步数值对照与 1,000 步配对训练](#groot-baseline)已完成。两端 LIBERO Spatial 均为 0/100，策略有效性尚未验证。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 的最新策略对照见 [Batch 16 双端 DDP 实验](#groot-ddp)。早期[单卡 1,000 步实验](#groot-baseline)的全局 Batch 为 1，双方均为 0/100。
 
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
@@ -268,6 +268,48 @@ PY
 ```
 
 单独运行 `python -m embodied.evaluation.libero` 可用 `--n-action-steps 16` 覆盖 GR00T 执行步数。省略时沿用导出配置。该通用入口在启动时设置随机种子，逐回合配对请使用上面的 `simulate`。
+
+<a id="groot-ddp"></a>
+
+### 2026-12-26 GR00T 双端 DDP 配对复测
+
+**LeRobot 和 WorldTrainer 在 LIBERO Spatial 上各成功 18/100，100 对回合的成功判定、步数和奖励逐一相同。** 相同的 18 对成功、82 对失败。WorldTrainer 与 LeRobot 的成功率差从下节的 −8 个百分点变为 0 个百分点。
+
+本轮固定下节的 GR00T N1.7 权重、LeRobot `b07adcc5`、LIBERO Spatial 训练窗口、优化器和仿真设置，将 WorldTrainer 的并行策略从 Torch FSDP2 切换到 Torch DDP。两个训练作业各用 8 张昇腾卡，每卡微批 1，累积 2 次，全局 Batch 16。固定学习率 0.0001，各做 1,500 次优化器更新。LeRobot 保留原生训练循环，关闭调度器，按有效动作坐标数调整微批权重。双方均在 CPU 归一化，按窗口位置设置预处理和前向随机种子。
+
+WorldTrainer 使用 DDP 的 `no_sync()` 包住首个微批的前向与反向，在最后一个微批同步梯度，然后对完整梯度做一次范数裁剪。每张卡保留完整模型和优化器状态。原有 FSDP2 路径仍为默认值，分片规约和裁剪顺序与 DDP 有别。
+
+另做 8 卡 4 步对照，保持 WorldTrainer DDP 及其他训练条件不变，只将同步时机改成每个微批都同步。首步抽查梯度最大绝对差为 9.09×10⁻¹³，第 3 步全局加权 Loss 开始出现 1.24×10⁻⁵ 的绝对差。同步时机足以改变数值轨迹。该短测没有单独量化 FSDP2 分片规约、裁剪和其他因素对成功率的贡献。
+
+两端独立读取的 24,000 个窗口和 5,660,746 个有效动作坐标匹配。1,500 步的输入摘要、噪声、扩散时间步、Loss、梯度范数以及抽查的梯度、参数和 Adam 两阶矩均一致。前后各 375 步的加权平均 Loss 分别为 0.792698 和 0.175774。独立导出、重载后，1,030 个命名参数张量的摘要全部相同。留出 10 条完整轨迹，每条取 4 帧，每帧采样 2 次，80 条结果逐条相同。留出 Loss 为 0.155090，首动作 MAE 为 0.141140，首动作夹爪准确率为 97.5%。
+
+| 每个任务成功次数（各 10 回合） | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 合计 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LeRobot DDP，两轮相同 | 2 | 2 | 2 | 0 | 1 | 3 | 1 | 3 | 3 | 1 | 18 |
+| WorldTrainer DDP | 2 | 2 | 2 | 0 | 1 | 3 | 1 | 3 | 3 | 1 | 18 |
+| WorldTrainer FSDP2，上一轮 | 4 | 3 | 1 | 0 | 0 | 0 | 1 | 0 | 1 | 0 | 10 |
+
+100 对初始观测和指令逐对匹配，且每端有 100 个不同的初始观测摘要。沿用预设的 ±5 个百分点等价界限。由于未出现单边成功，按任务内配对重采样得到的区间退化为零。另将两类单边成功率各自的 95% Clopper–Pearson 区间作差，按独立回合假设得到保守的 90% 区间 [−3.62, +3.62] 个百分点。结论限于本轮固定训练种子和评测集，未覆盖多种子重训、其他任务集或 FSDP2。18% 反映这份训练配方的实际成功率，不能代表官方发布策略的成绩。
+
+完整实验以独立脚本采集逐步梯度和优化器抽样，仿真按任务并行。下方仓库入口使用同一训练器和配方，两端各做 8 卡 4 步复跑，逐卡复现了完整实验前 4 步的样本、输入、随机采样、Loss 和梯度范数。另用完整实验的两份终点权重核对 80 条留出结果，并复现任务 7 的前两对回合。
+
+在 `embodied/` 下复跑，按[准备说明](../../QUICKSTART.md)设置 `ASSET_ROOT`，使用已安装 LeRobot、Accelerate、hf-libero 和 MuJoCo 的环境。以下命令在同一组卡上依次执行两个独立作业，需使用新输出目录。
+
+```bash
+set -e
+for role in lerobot worldtrainer; do
+  ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
+    python -m torch.distributed.run --standalone --nproc-per-node=8 \
+    -m benchmarks.training.groot_ddp "$role" --root outputs/groot-ddp --steps 1500
+done
+python -m benchmarks.training.groot_ddp verify --root outputs/groot-ddp
+ASCEND_RT_VISIBLE_DEVICES=0 python -m benchmarks.training.groot_ddp evaluate \
+  --root outputs/groot-ddp --output outputs/groot-ddp-eval
+```
+
+也可分配互不重叠的两组卡同时训练，共用同一个 `--root`。各进程逐步核对对端已写完的记录，发现差异会记录 `mismatch.txt` 并中止。顺序运行时，第二个作业逐步读取第一个作业的记录。`verify` 检查八个 rank 的完整记录和终点摘要，`evaluate` 再从两份导出独立重载并校验参数。普通训练入口的 `--backend torch --strategy ddp` 只切换并行方式，复现本次采样和权重设置需使用上面的专用入口。
+
+评测默认串行执行两端的 10 个任务，每项 10 回合，每 16 步重新预测，种子 42–51，每回合最多 280 步。可追加 `--tasks 7 --episodes 2` 做小规模联调。结果在 `comparison.json`。仅一方成功或留出结果不一致时命令返回失败。若 `both_observed_success=false`，即使回合判定相同也不能说明两边都能完成任务。
 
 ### 2026-12-26 LeRobot 与 WorldTrainer 同配方训练及策略对照
 

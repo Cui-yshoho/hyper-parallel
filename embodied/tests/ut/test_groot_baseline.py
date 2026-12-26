@@ -16,6 +16,8 @@
 """CPU contract tests for paired GR00T evaluation; no model weights or simulator required."""
 
 import copy
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -124,6 +126,63 @@ class TestGrootBaseline(unittest.TestCase):
                 groot.validation_summary(pair, [[10, 2]], 2)
         with self.assertRaises(ValueError):
             groot.validation_summary([validation(), validation()[:1]], [[10, 2]], 2)
+
+    def test_ddp_evidence(self):
+        """Require complete, independent updates, unmodified held-out data and equal endpoints."""
+        from benchmarks.training.groot_ddp import verify
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for role in groot.ROLES:
+                path = root / role
+                (path / "export").mkdir(parents=True)
+                (path / "export/model.safetensors").write_bytes(b"fixture")
+                groot.write(path / "plan.json", dict(steps=1, held=[[100 + i, 10 + i // 4] for i in range(40)],
+                                                    initial={"param": "initial"}))
+                groot.write(path / "endpoint.json", {"param": "trained"})
+                groot.write(path / "done.json", {"steps": 1})
+                for rank in range(8):
+                    samples = [dict(index=rank + j * 8, episode=0, inputs="input", count=7, loss=1.,
+                                    draws={"noise": ["a"], "time": ["b"]}) for j in range(2)]
+                    (path / f"rank{rank}.jsonl").write_text(json.dumps(dict(step=1, grad_norm=1., micro=samples)) + "\n")
+            self.assertEqual(verify(root)[1], {"param": "trained"})
+            last = root / "worldtrainer/rank7.jsonl"
+            original = last.read_text()
+            for corrupted in ("", original * 2, original.replace("input", "other")):
+                last.write_text(corrupted)
+                with self.assertRaises(ValueError):
+                    verify(root)
+            last.write_text(original)
+            (root / "worldtrainer/endpoint.json").write_text('{"param": "different"}')
+            with self.assertRaises(ValueError):
+                verify(root)
+
+    def test_ddp_live_comparison(self):
+        """A partial line is retried and a later mismatch stops both jobs."""
+        from benchmarks.training.groot_ddp import MatchedWindows
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ref = root / "lerobot"
+            ref.mkdir()
+            trace = MatchedWindows(root / "worldtrainer", 3, 0, io.StringIO())
+            trace.samples = [1, 2]
+            trace.micro = 2
+            peer = ref / "rank0.jsonl"
+            peer.write_text('{"step": 1, "micro": [1, 2], "grad_norm": 0.5}')
+            trace.record(0.5)
+            self.assertEqual(list(trace.pending), [1])
+            with peer.open("a") as stream:
+                stream.write('\n{"step": 2, "micro": [3, 4], "grad_norm": 0.6}\n')
+            trace.samples.extend([3, 4])
+            trace.micro = 4
+            with self.assertRaisesRegex(ValueError, "rank 0, step 2"):
+                trace.record(0.7)
+            other = MatchedWindows(ref, 3, 1, io.StringIO())
+            other.samples = [1, 2]
+            other.micro = 2
+            with self.assertRaisesRegex(ValueError, "rank 0, step 2"):
+                other.record(0.5)
 
     def test_pairing(self):
         runs = [rollout([True, False]), rollout([False, True])]

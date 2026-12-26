@@ -19,7 +19,7 @@ import json
 import os
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
@@ -153,9 +153,16 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
 
 def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
     """Run the external framework using its own installed dependencies."""
+    argv = arguments(plan, output)
+    with native_runtime(plan) as lerobot_train:
+        return _execute(lerobot_train, argv, plan, name, output, diagnostic)
+
+
+@contextmanager
+def native_runtime(plan):
+    """Scope the NPU device and local processor overrides to the reference worker."""
     from lerobot.scripts import lerobot_train
 
-    argv = arguments(plan, output)
     with ExitStack() as stack:
         if plan["model"] == "groot_n17" and plan["hardware"]["device"] == "npu":
             # The external LeRobot config rejects NPU before Accelerate checks the actual device.
@@ -175,7 +182,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
             processor = Path(os.environ["ASSET_ROOT"]) / "hf_weights/Cosmos-Reason2-2B-processor"
             if processor.is_dir():
                 stack.enter_context(patch.object(processor_groot, "GROOT_N1_7_BACKBONE_MODEL", str(processor)))
-        return _execute(lerobot_train, argv, plan, name, output, diagnostic)
+        yield lerobot_train
 
 
 def _execute(lerobot_train, argv, plan, name, output, diagnostic):

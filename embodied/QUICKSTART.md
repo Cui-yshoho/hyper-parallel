@@ -1,6 +1,6 @@
 # WorldTrainer 入门
 
-在本目录内执行以下命令。每个作业使用新的输出目录，避免误覆盖实验。单进程直接训练，多进程使用根模块 FSDP2。Torch 后端无需安装 HyperParallel 或 RSI 服务。
+在本目录内执行以下命令。每个作业使用新的输出目录，避免误覆盖实验。单进程直接训练，多进程默认使用根模块 FSDP2。Torch 后端还支持 DDP，无需安装 HyperParallel 或 RSI 服务。
 
 ## 1. 先试一次更新和续训
 
@@ -73,6 +73,8 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 
 使用 `--backend torch` 选择原生 FSDP2。把模型名换成 `openwam_alpha` 可启动视频与动作联合训练。导出后使用 `python -m embodied.evaluation.reload openwam_alpha outputs/openwam/export` 检查原生模型。GR00T 重载仍需访问原始模型及处理器路径。重载只检查资产和参数，不代表策略质量。
 
+要与 LeRobot 的多卡训练采用相同的梯度同步方式，可在训练和续训命令中都使用 `--backend torch --strategy ddp`。每张卡需要容纳完整模型、梯度和优化器状态。DDP 在累积的最后一个微批同步梯度，再对完整梯度裁剪一次。Hyper 后端仅支持 FSDP2。复现 GR00T 配对实验请使用[专用入口](benchmarks/training/README.md#groot-ddp)，该入口还对齐数据顺序、随机采样和损失权重。
+
 | 参数 | 含义 |
 | --- | --- |
 | `--steps` | 目标优化器步数，含已恢复步数 |
@@ -82,7 +84,7 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 | `--save-every N` | 每 N 步保存每个 rank 的模型、AdamW 和随机状态。0 关闭保存 |
 | `--export` | 最后一步完成后单独导出推理资产 |
 
-同后端、相同卡数和训练配置下续训。检查点含完整冻结参数，多卡会保存副本，运行前预留足够主机内存及磁盘。双卡 OpenWAM 一次检查点约 58 GiB。所有 rank 必须能访问同一输出目录。只有包含 `manifest.json` 的步骤目录可以恢复。迁移后端时从原始权重重新启动。
+续训时保持后端、并行策略、卡数和训练配置一致。检查点含完整冻结参数，多卡会保存副本，运行前预留足够主机内存及磁盘。双卡 OpenWAM 一次检查点约 58 GiB。所有 rank 必须能访问同一输出目录。只有包含 `manifest.json` 的步骤目录可以恢复。迁移后端时从原始权重重新启动。
 
 ## 4. 看结果与定位失败
 
