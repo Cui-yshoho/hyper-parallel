@@ -27,7 +27,7 @@ import torch
 import yaml
 
 from benchmarks.training.accuracy import compare_native, native_progress
-from benchmarks.training.adapters import world
+from benchmarks.training.adapters import lerobot, world
 from benchmarks.training.native_trace import Trace, upstream
 from benchmarks.training.suite import CONFIGS, _rows
 
@@ -77,6 +77,31 @@ class TestNative(unittest.TestCase):
         self.plan = yaml.safe_load((CONFIGS / "native/pi05.yaml").read_text())
         self.plan["hardware"]["device"] = "cpu"
         self.plan["measurement"].update(warmup=0, updates=2, repeats=1)
+
+    def test_pi05_runtime(self):
+        class NativeAccelerator:
+            def prepare(self, *args, device_placement=None):
+                return device_placement
+
+        def build(cfg, policy):
+            self.assertFalse(head.weight.requires_grad)
+            return torch.optim.AdamW(head.parameters(), foreach=True), cfg.scheduler
+
+        native = SimpleNamespace(make_optimizer_and_scheduler=build)
+        head = torch.nn.Linear(2, 1)
+        expert = SimpleNamespace(gemma_expert=SimpleNamespace(lm_head=head))
+        policy = SimpleNamespace(model=SimpleNamespace(paligemma_with_expert=expert))
+        cls = SimpleNamespace(use_native_pretrained_loader=False)
+        acc = NativeAccelerator()
+        with lerobot._pi05_runtime(native, cls, NativeAccelerator):
+            self.assertTrue(cls.use_native_pretrained_loader)
+            optimizer, _ = native.make_optimizer_and_scheduler(SimpleNamespace(scheduler=None), policy)
+            self.assertFalse(optimizer.param_groups[0]["foreach"])
+            self.assertEqual(acc.prepare(policy, optimizer, [], None), [None, None, False, None])
+            self.assertIsNone(acc.prepare(policy))
+        self.assertFalse(cls.use_native_pretrained_loader)
+        self.assertIs(native.make_optimizer_and_scheduler, build)
+        self.assertIsNone(acc.prepare(policy, optimizer, [], None))
 
     def test_independent_readers(self):
         native = self.root / "reference"

@@ -44,6 +44,7 @@ def arguments(plan: dict, output: Path) -> list[str]:
                                                        "policy_preprocessor.json", "policy_postprocessor.json")]
         policy = [f"--policy.path={weights}", "--policy.train_expert_only=true", "--policy.dtype=float32",
                   "--policy.compile_model=false", "--policy.gradient_checkpointing=false",
+                  "--policy.optimizer_fused=false",
                   '--rename_map={"observation.images.wrist_image":"observation.images.image2"}']
     for file in (*required, dataset / "meta/info.json"):
         if not file.is_file():
@@ -89,6 +90,8 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
         result["effective_config"] = dict(model=plan["model"], backend="lerobot", strategy="single",
                                           devices=1, micro=cfg.batch_size, accumulation=1,
                                           global_batch=cfg.batch_size, steps=cfg.steps, seed=cfg.seed)
+        if pi:
+            cfg.scheduler = None  # Match the fixed learning rate of the WorldTrainer expert recipe.
         (output / "native_config.json").write_text(json.dumps(cfg.to_dict(), default=str), encoding="utf-8")
         return accelerator
 
@@ -159,12 +162,38 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
 
 
 @contextmanager
+def _pi05_runtime(native, policy_cls, accelerator):
+    """Use the same converted weights, host normalization and expert optimizer in both phases."""
+    build = native.make_optimizer_and_scheduler
+    prepare = accelerator.prepare
+
+    def fixed_expert(cfg, policy):
+        policy.model.paligemma_with_expert.gemma_expert.lm_head.requires_grad_(False)
+        optimizer, scheduler = build(cfg, policy)
+        for group in optimizer.param_groups:
+            group["foreach"] = False
+        return optimizer, scheduler
+
+    def host_batches(acc, *args, **kwargs):
+        if len(args) >= 3 and isinstance(args[1], torch.optim.Optimizer):
+            # The last π0.5 processor moves normalized inputs to the training device.
+            kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
+        return prepare(acc, *args, **kwargs)
+
+    # LEROBOT_PI05_PATH is already converted. A second OpenPI remap can drop weights.
+    with patch.object(policy_cls, "use_native_pretrained_loader", True), \
+            patch.object(native, "make_optimizer_and_scheduler", fixed_expert), \
+            patch.object(accelerator, "prepare", host_batches):
+        yield
+
+
+@contextmanager
 def native_runtime(plan):
     """Scope the NPU device and local processor overrides to the reference worker."""
     from lerobot.scripts import lerobot_train
 
     with ExitStack() as stack:
-        if plan["model"] == "groot_n17" and plan["hardware"]["device"] == "npu":
+        if plan["hardware"]["device"] == "npu":
             # The external LeRobot config rejects NPU before Accelerate checks the actual device.
             from lerobot.configs import policies
 
@@ -176,6 +205,11 @@ def native_runtime(plan):
                 return available(device)
 
             stack.enter_context(patch.object(policies, "is_torch_device_available", available_device))
+        if plan["model"] == "pi05":
+            from accelerate import Accelerator
+            from lerobot.policies.pi05.modeling_pi05 import PI05Policy
+
+            stack.enter_context(_pi05_runtime(lerobot_train, PI05Policy, Accelerator))
         if plan["model"] == "groot_n17":
             from lerobot.policies.groot import processor_groot
 
