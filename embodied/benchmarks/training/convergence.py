@@ -26,6 +26,7 @@ import numpy as np
 import torch
 from torch.utils.data import Subset
 
+from embodied.checkpoint import export
 from embodied.config import check_assets, load_config
 from embodied.distributed.backend import init_backend
 from embodied.models.registry import get_model
@@ -74,6 +75,15 @@ def evaluate(trainer: WorldTrainer, samples: list, draws: int) -> dict:
     return dict(step=trainer.step, loss=loss, observations=rows)
 
 
+def controller_target(action: torch.Tensor) -> torch.Tensor:
+    """Convert the Spatial dataset's binary open flag into the LIBERO controller command."""
+    if action.shape != (7,) or action[-1].item() not in (0, 1):
+        raise ValueError("Expected a seven-coordinate action with a binary gripper open flag")
+    target = action.float().cpu().clone()
+    target[-1] = 1 - 2 * target[-1]
+    return target
+
+
 def check_supervision(item: dict, inputs: dict, count: int, stats: dict) -> None:
     """Reconstruct the complete LIBERO mask independently from raw padding flags."""
     padding = item["action_is_pad"].bool()
@@ -99,19 +109,22 @@ def check_supervision(item: dict, inputs: dict, count: int, stats: dict) -> None
 
 def run(args: argparse.Namespace) -> None:
     """Run a fixed-work comparison without changing the packaged training recipe."""
-    cfg = load_config("groot_n17", [f"training.steps={args.steps}", "training.accumulation=2",
+    cfg = load_config("groot_n17", [f"training.steps={args.steps}", f"training.accumulation={args.accumulation}",
                                     f"training.shuffle={str(args.mode == 'shuffle').lower()}",
                                     f"distributed.backend={args.backend}"])
     check_assets(cfg)
     with init_backend(cfg["distributed"]) as b:
-        if b.size != 2:
-            raise ValueError("Use two ranks for global batch 4")
+        batch = b.size * args.accumulation * cfg["training"]["micro_batch"]
+        if args.mode in ("fixed", "fixed_noise") and batch != 4:
+            raise ValueError("Fixed-window experiments require global batch 4")
         random.seed(42)
         np.random.seed(42)
         torch.manual_seed(42)
         recipe = get_model(cfg["model"])(cfg, b.device)
         dataset = recipe.dataset
         train, held = partition(dataset.meta.episodes, len(dataset))
+        if len(held) % b.size:
+            raise ValueError("Spatial validation windows must split evenly across ranks")
         if args.mode in ("fixed", "fixed_noise", "small"):
             train = train[:32 if args.mode == "small" else 4]
         recipe.dataset = Subset(dataset, train)
@@ -146,14 +159,20 @@ def run(args: argparse.Namespace) -> None:
                 np.random.seed(42 + b.rank)
                 torch.manual_seed(42 + b.rank)
             row = trainer.update()
-            if len(row.get("source_windows", [])) != 4 or any(
+            if len(row.get("source_windows", [])) != batch or any(
                     source["episode"] in validation_episodes for source in row["source_windows"]):
                 raise ValueError("Missing training sources or overlap with held-out episodes")
             if not b.rank:
                 losses.append(row["loss"])
                 with (args.output / "training.jsonl").open("a") as stream:
                     print(json.dumps(row, allow_nan=False), file=stream)
-            if step % args.interval == 0 or step == args.steps:
+            if step in args.export_steps:
+                dest = args.output / f"step-{step}"
+                if not b.rank:
+                    dest.mkdir()
+                with isolated_rng(b.api):
+                    export(recipe, b, trainer.model, dest, step)
+            if step % args.interval == 0 or step == args.steps or step in args.export_steps:
                 metrics.append(evaluate(trainer, validation, args.draws))
                 if not b.rank:
                     print("validation", step, metrics[-1]["loss"], flush=True)
@@ -170,12 +189,16 @@ def main() -> None:
     parser.add_argument("--mode", choices=["fixed", "fixed_noise", "small", "sequential", "shuffle"],
                         default="shuffle")
     parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument("--accumulation", type=int, default=2)
+    parser.add_argument("--export-steps", type=int, nargs="+", default=[])
     parser.add_argument("--interval", type=int, default=100)
     parser.add_argument("--draws", type=int, default=2)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.steps < 2 or args.interval < 2 or args.draws < 1 or args.output.exists():
         parser.error("Require a new directory, positive draws, steps and interval >= 2")
+    if args.accumulation < 1 or any(not 1 <= step <= args.steps for step in args.export_steps):
+        parser.error("Require positive accumulation and export steps within the run")
     run(args)
 
 

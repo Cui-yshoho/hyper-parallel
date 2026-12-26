@@ -24,11 +24,22 @@ import torch
 from benchmarks.training.continuity import deterministic_mode
 from benchmarks.training.native_trace import Trace
 from embodied.config import load_config
-from benchmarks.training.convergence import check_supervision, isolated_rng, partition
+from benchmarks.training.convergence import check_supervision, controller_target, isolated_rng, partition
 
 
 class TestConvergence(unittest.TestCase):
     """Guard against training leakage and evaluation-induced changes in updates."""
+
+    def test_controller_target(self) -> None:
+        """Keep arm coordinates intact and compare binary gripper labels in simulator space."""
+        for flag, command in ((0, 1), (1, -1)):
+            action = torch.tensor([0.2, 0.1, -0.4, 0.0, 0.3, -0.2, flag])
+            target = controller_target(action)
+            self.assertTrue(torch.equal(target[:6], action[:6]))
+            self.assertEqual(target[-1].item(), command)
+            self.assertEqual(action[-1].item(), flag)
+        with self.assertRaises(ValueError):
+            controller_target(torch.full((7,), 0.5))
 
     def test_recipe_order(self) -> None:
         """Use shuffled training by default while retaining sequential checkpoint compatibility."""

@@ -33,7 +33,7 @@ def training(role):
 
 def validation():
     return [dict(index=10, episode=2, draw=i, inputs="a", count=7, seed=i, target="b",
-                 action_mae=0.5, loss=1.0) for i in range(2)]
+                 action_mae=0.5, arm_mae=0.25, gripper_correct=i == 0, loss=1.0) for i in range(2)]
 
 
 def rollout(successes):
@@ -59,6 +59,23 @@ class TestGrootBaseline(unittest.TestCase):
             path, local_files_only=True, cli_overrides=["--device=cpu"])
         load.assert_called_once_with(path, config=config, local_files_only=True, strict=True)
         self.assertIs(policy, load.return_value.eval.return_value)
+
+    def test_execution_horizon(self):
+        from embodied.evaluation.reload import reload_model
+
+        model, policies, factory = Mock(), Mock(), Mock()
+        spec = model.GrootPolicy.from_pretrained.return_value.chunk_inference_spec.return_value
+        spec.execution_steps = 16
+        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies, factory]):
+            reload_model("groot_n17", Path("export"), n_action_steps=16)
+        policies.PreTrainedConfig.from_pretrained.assert_called_once_with(
+            Path("export"), local_files_only=True, cli_overrides=["--device=cpu", "--n_action_steps=16"])
+        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies]), self.assertRaises(ValueError):
+            reload_model("groot_n17", Path("export"), n_action_steps=20)
+        with self.assertRaises(ValueError):
+            reload_model("groot_n17", Path("export"), n_action_steps=0)
+        with self.assertRaises(ValueError):
+            reload_model("pi05", Path("export"), n_action_steps=16)
 
     def test_whole_episodes(self):
         episodes = [dict(episode_index=i, dataset_from_index=5 * i, dataset_to_index=5 * i + 5,
@@ -96,7 +113,10 @@ class TestGrootBaseline(unittest.TestCase):
             self.assertNotEqual(before, groot.export_digest(root))
 
     def test_validation(self):
-        for field, value in (("inputs", "other"), ("seed", 17), ("target", "new"),
+        result = groot.validation_summary([validation(), validation()], [[10, 2]], 2)
+        self.assertEqual(result["lerobot"]["gripper_accuracy"], 0.5)
+        self.assertEqual(result["lerobot"]["first_arm_mae"], 0.25)
+        for field, value in (("arm_mae", float("nan")), ("gripper_correct", 1), ("inputs", "other"), ("seed", 17), ("target", "new"),
                              ("draw", 1), ("count", 0), ("loss", float("inf"))):
             pair = [validation(), validation()]
             pair[0][0][field] = value

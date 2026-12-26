@@ -88,16 +88,18 @@ def validation_summary(results, held, draws):
         if [(r["index"], r["episode"], r["draw"]) for r in rows] != expected or not rows:
             raise ValueError(f"{role}: incomplete validation")
         if any(r["count"] <= 0 or not math.isfinite(r["loss"]) or not math.isfinite(r["action_mae"])
-               for r in rows):
+               or not math.isfinite(r["arm_mae"]) or type(r["gripper_correct"]) is not bool for r in rows):
             raise ValueError("Invalid held-out observations")
         summary[role] = {"loss": sum(r["loss"] * r["count"] for r in rows) / sum(r["count"] for r in rows),
-                         "first_action_mae": fmean(r["action_mae"] for r in rows)}
+                         "first_action_mae": fmean(r["action_mae"] for r in rows),
+                         "first_arm_mae": fmean(r["arm_mae"] for r in rows),
+                         "gripper_accuracy": fmean(r["gripper_correct"] for r in rows)}
     for a, b in zip(*results):
         for field in ("inputs", "count", "seed", "target"):
             if a[field] != b[field]:
                 raise ValueError(f"Validation {field} differs at window {a['index']}")
     summary["worldtrainer_minus_lerobot"] = {
-        key: summary["worldtrainer"][key] - summary["lerobot"][key] for key in ("loss", "first_action_mae")
+        key: summary["worldtrainer"][key] - summary["lerobot"][key] for key in summary["lerobot"]
     }
     return summary
 

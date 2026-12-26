@@ -160,7 +160,7 @@ def validate(policy, path, device, held, protocol):
     from lerobot.datasets.factory import make_dataset
     from lerobot.policies.factory import make_pre_post_processors
     from lerobot.processor import policy_output_to_transition, transition_to_policy_action
-    from .convergence import check_supervision
+    from .convergence import check_supervision, controller_target
 
     root = Path(os.environ["ASSET_ROOT"]) / "data/LIBERO_LeRobot_v3/libero_spatial"
     dataset = make_dataset(TrainPipelineConfig(
@@ -172,6 +172,8 @@ def validate(policy, path, device, held, protocol):
         policy_cfg=policy.config, pretrained_path=str(path),
         preprocessor_overrides={"device_processor": {"device": "cpu"},
                                 "groot_n1_7_vlm_encode_v1": {"device": "cpu"}})
+    if policy.config.action_decode_transform != "libero":
+        raise ValueError("Expected LIBERO gripper decoding for controller-space MAE")
     # Exercise padding explicitly even when all four scored anchors are far from a boundary.
     reserved = {episode for _, episode in held}
     for meta in dataset.meta.episodes:
@@ -190,7 +192,7 @@ def validate(policy, path, device, held, protocol):
         cameras = [k for k in item if k.startswith("observation.images.")]
         if len(cameras) < 2 or "observation.state" not in item or not item.get("task"):
             raise ValueError("Missing LIBERO cameras, state or task")
-        target = item["action"][0].float().cpu().clone()
+        target = controller_target(item["action"][0])
         for draw in range(protocol["draws"]):
             seed = 100000 + index * protocol["draws"] + draw
             policy.reset()
@@ -213,7 +215,9 @@ def validate(policy, path, device, held, protocol):
             if predicted.shape != target.shape or target.shape != (7,):
                 raise ValueError("Expected a seven-coordinate LIBERO action")
             rows.append(dict(index=index, episode=episode, draw=draw, seed=seed, inputs=evidence, count=count,
-                             target=signature(target), action_mae=float((predicted - target).abs().mean()),
+                             target=signature(target), arm_mae=float((predicted[:6] - target[:6]).abs().mean()),
+                             gripper_correct=bool(predicted[-1] == target[-1]),
+                             action_mae=float((predicted - target).abs().mean()),
                              loss=float(loss)))
     return rows
 

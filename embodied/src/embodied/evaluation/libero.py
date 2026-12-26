@@ -176,6 +176,7 @@ def main() -> None:
     parser.add_argument("--task-ids", type=int, nargs="+")
     parser.add_argument("--episodes", type=int, default=1, help="Episodes per task")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--n-action-steps", type=int, help="GR00T actions to execute before replanning")
     parser.add_argument("--max-steps", type=int, help="Override the suite's per-episode step budget")
     parser.add_argument("--settle-steps", type=int, default=10, help="Override the policy recipe's simulator warmup steps")
     args = parser.parse_args()
@@ -185,11 +186,13 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     set_seed(args.seed)
-    model = reload_model(args.model, args.policy_dir).to(args.device)
+    model = reload_model(args.model, args.policy_dir, n_action_steps=args.n_action_steps).to(args.device)
     with closing(LeRobotLiberoPolicy(model, args.policy_dir, input_device=torch.device(args.device))) as policy:
         result = evaluate_libero(policy, suite=args.suite, task_ids=args.task_ids, episodes=args.episodes,
                                  seed=args.seed, max_steps=args.max_steps, settle_steps=args.settle_steps)
     result.update(model=args.model, policy_dir=str(args.policy_dir.resolve()))
+    if args.model == "groot_n17":
+        result["n_action_steps"] = model.chunk_inference_spec().execution_steps
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)

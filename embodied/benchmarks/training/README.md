@@ -65,12 +65,14 @@ python -m benchmarks.training.groot --training-run outputs/groot-train \
 
 两组吞吐范围重叠。计时包含在线取数至优化器更新，保留各自原生采样和调度，排除精度诊断、模型导出与仿真。测试期间同机其他卡也在运行诊断。
 
+**首动作口径修正**　Spatial 数据的夹爪标签 1 表示打开、0 表示闭合。评估时将标签转换为控制器的 −1 和 +1，再与后处理后的动作比较。下表已从原始权重重算，旧版 MAE 作废。该修正仅影响离线统计，训练、留出 Loss 和仿真动作均未改变。
+
 **10 步联调**　使用上方首次联调命令。两个实现逐步核对了轨迹、帧和有效动作数。重载时将配置中的设备覆盖为 CPU，严格加载原始导出后移到 NPU，并校验各自的训练终点参数。10 条留出轨迹各取 4 个窗口，每窗口采样 2 次。
 
 | 实现 | 留出 Loss | 首动作 MAE | Spatial 任务 0 |
 | --- | ---: | ---: | ---: |
-| LeRobot | 1.282301 | 0.515990 | 0/1 |
-| WorldTrainer | 1.284620 | 0.516123 | 0/1 |
+| LeRobot | 1.282301 | 0.483847 | 0/1 |
+| WorldTrainer | 1.284620 | 0.480408 | 0/1 |
 
 使用 hf-libero 0.1.5、MuJoCo 3.3.7 和 OSMesa。双方初始观测一致，均达到 280 步上限。单回合仅验证流程，尚无跨框架收敛和策略质量结论。
 
@@ -80,11 +82,11 @@ python -m benchmarks.training.groot --training-run outputs/groot-train \
 
 | 实现 | 训练 Loss 首段 → 末段 | 留出 Loss | 首动作 MAE | Spatial 成功回合 |
 | --- | ---: | ---: | ---: | ---: |
-| 初始权重 | — | 1.286742 | 0.524181 | 未评测 |
-| LeRobot | 1.247474 → 1.245540 | 1.308609 | 0.491934 | 0/100 |
-| WorldTrainer | 1.252446 → 1.244674 | 1.301236 | 0.493584 | 0/100 |
+| 初始权重 | — | 1.286742 | 0.495610 | 未评测 |
+| LeRobot | 1.247474 → 1.245540 | 1.308609 | 0.509791 | 0/100 |
+| WorldTrainer | 1.252446 → 1.244674 | 1.301236 | 0.504298 | 0/100 |
 
-仿真按任务分到 10 张卡，每任务每端 10 回合，种子 42–51。核对 100 对初始观测、指令和步数上限，各端 100 个初始观测摘要互不重复，所有回合均达到 280 步上限。成功率差为 0 个百分点，两端均未成功。首动作 MAE 降低，但留出 Loss 上升，当前结果不支持收敛或策略可用的结论，`quality_verified=false`。本轮全局 batch 1，共 1,000 个训练窗口，与下文双卡全局 batch 4 的 4,000 个窗口不可直接比较。
+仿真按任务分到 10 张卡，每任务每端 10 回合，种子 42–51。核对 100 对初始观测、指令和步数上限，各端 100 个初始观测摘要互不重复，所有回合均达到 280 步上限。成功率差为 0 个百分点，两端均未成功。首动作 MAE 和留出 Loss 均上升，当前结果不支持收敛或策略可用的结论，`quality_verified=false`。本轮全局 batch 1，共 1,000 个训练窗口，与下文双卡全局 batch 4 的 4,000 个窗口不可直接比较。
 
 ## 运行更新对照
 
@@ -203,7 +205,7 @@ python -m benchmarks.training.suite --track backends --phase continuity --models
 
 ## GR00T 留出验证
 
-在 `embodied/` 下运行。需要两张昇腾卡、GR00T 权重、Cosmos 处理器和完整 LIBERO Spatial 数据。各模式从相同初始权重开始，固定种子 42、微批 1、累积 2 次、全局 batch 4，默认使用 Hyper FSDP2。另可传入 `--backend torch`。顺序对照与随机对照均使用相同的训练窗口集合。
+在 `embodied/` 下运行。以下示例使用两张昇腾卡、GR00T 权重、Cosmos 处理器和完整 LIBERO Spatial 数据。各模式从相同初始权重开始，固定种子 42、微批 1、累积 2 次、全局 batch 4，默认使用 Hyper FSDP2。另可传入 `--backend torch`。用 `--accumulation` 控制每次更新的微批数，用 `--export-steps 250 1000` 在指定步数保存可独立重载的策略。固定窗口实验要求全局 batch 4，留出窗口数须能被进程数整除。顺序对照与随机对照均使用相同的训练窗口集合。
 
 ```bash
 export ASCEND_RT_VISIBLE_DEVICES=0,1
@@ -219,6 +221,53 @@ done
 - 按任务各留出最后一条完整轨迹。验证使用每条轨迹的起点和四分之一、二分之一、四分之三位置。逐步检查训练数据未读到留出轨迹。训练与验证共用原始数据集发布的归一化统计。这是开发集诊断，不能代替独立的隐藏测试集。
 - 预处理验证窗口时关闭训练裁剪和状态丢弃，独立检查动作归一化、掩码、填充和机器人编号。每次验证重用同一组输入和随机种子，按有效动作坐标数加权汇总流匹配损失，结束后恢复训练随机状态。两组实验应核对 `spec.json` 中的留出窗口和初始验证损失一致。
 - `training.jsonl` 包含每步的实际轨迹和帧号，`loss.json` 保存训练首尾段均值和各次验证的逐样本结果。核对最后一次验证的步数与计划相同。多步训练观察验证集趋势，成功率需另做 LIBERO 闭环评测。
+
+### 2026-12-26 策略有效性复测
+
+在 LIBERO Spatial 上复用原基线的 10 个任务、种子 42–51、10 步静置和 280 步上限。每回合首个动作前重设策略随机种子，核对任务指令、双相机图像、机器人状态与步数上限。两份正向对照分别为 [LeRobot π0.5](https://huggingface.co/lerobot/pi05_libero_finetuned_v044) 和 [NVIDIA GR00T Spatial](https://huggingface.co/nvidia/gr00t17-lerobot-libero_spatial-640)。在每任务仅测种子 42 的 10 回合中，两者各成功 10 次，说明当前仿真与 GR00T 控制链路可以完成任务。
+
+自训 GR00T 使用 WorldTrainer、Torch、微批 1、学习率 0.0001、打乱采样和同一初始权重。下表的闭环两列只比较种子 42，每个任务 1 回合。执行步数指在获取新观测重新预测前播放的动作数。训练动作窗口保持 40 步。
+
+| 全局 Batch | 卡数 × 累积 | 更新步数 | 训练窗口 | 留出 Loss | 首动作 MAE | 夹爪正确率 | 执行 40 步 | 执行 16 步 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 × 1 | 4,000 | 4,000 | 1.277554 | 0.493225 | 55.00% | 0/10 | 0/10 |
+| 4 | 1 × 4 | 1,000 | 4,000 | 0.871337 | 0.382587 | 71.25% | 0/10 | 0/10 |
+| 16 | 8 × 2 | 250 | 4,000 | 0.371897 | 0.195338 | 96.25% | 0/10 | 0/10 |
+| 16 | 8 × 2 | 1,000 | 16,000 | 0.157580 | 0.133368 | 97.50% | 未测 | 2/10 |
+| 16 | 8 × 2 | 1,500 | 24,000 | 0.139669 | 0.124112 | 100.00% | 0/10 | 2/10 |
+
+前三组和此前双卡 Hyper 的打乱组在前 4,000 个窗口中逐组核对了轨迹与帧，均有 940,247 个有效动作坐标。此前 Hyper 留出 Loss 为 0.833070。跨卡数对比还改变了各卡随机流及梯度汇总方式，不能据此将收益全部归于 Batch。单卡 Batch 1 和 4 的比较也包含固定窗口预算下更新次数的差异。
+
+**100 回合结果**　Batch 16 第 1,500 步权重按 16 步执行，成功 11/100。按任务编号 0–9 的成功数依次为 1、2、0、2、1、0、1、3、1、0，各任务 10 回合。100 个初始观测摘要互不重复，均与此前两端 Batch 1 的 0/100 结果逐一匹配。上表该配置的 2/10 已包含在 11/100 内。训练配方、训练量和执行步数共同变化。该策略已完成部分任务，仍不足以作为稳定策略。留出首动作夹爪正确率仅评测固定的 40 个窗口、每窗口 2 次，无法判断整段抓取与放置是否稳定。
+
+以下命令复跑训练并按原基线的逐回合种子规则评测。输出目录须为新目录。使用单卡仿真时耗时较长，可按任务分片并为每个分片指定独立输出。
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+python -m torch.distributed.run --standalone --nproc-per-node=8 \
+  -m benchmarks.training.convergence --backend torch --mode shuffle \
+  --steps 1500 --accumulation 2 --interval 100 --draws 2 \
+  --export-steps 250 1000 1500 --output outputs/groot-b16
+ASCEND_RT_VISIBLE_DEVICES=0 python - <<'PY'
+from pathlib import Path
+import torch
+from accelerate.utils import set_seed
+from benchmarks.training.groot import write
+from benchmarks.training.groot_worker import simulate
+from embodied.evaluation.reload import reload_model
+
+set_seed(42)
+path = Path("outputs/groot-b16/step-1500/export").resolve()
+device = torch.device("npu:0")
+model = reload_model("groot_n17", path, n_action_steps=16).to(device)
+result = simulate(model, path, device, dict(tasks=list(range(10)), episodes=10), 42)
+result["n_action_steps"] = model.chunk_inference_spec().execution_steps
+write(path.parent / "libero-h16.json", result)
+PY
+```
+
+单独运行 `python -m embodied.evaluation.libero` 可用 `--n-action-steps 16` 覆盖 GR00T 执行步数。省略时沿用导出配置。该通用入口在启动时设置随机种子，逐回合配对请使用上面的 `simulate`。
 
 ### 单卡原生训练对照
 

@@ -24,8 +24,11 @@ from pathlib import Path
 import torch
 
 
-def reload_model(model: str, path: Path, *, wan_path: Path | None = None) -> torch.nn.Module:
+def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
+                 n_action_steps: int | None = None) -> torch.nn.Module:
     """Load a complete native export, including GR00T processor configuration."""
+    if n_action_steps is not None and (model != "groot_n17" or n_action_steps < 1):
+        raise ValueError("n_action_steps requires GR00T and a positive execution horizon")
     if model == "smoke":
         policy = import_module("embodied.models.smoke").Policy(8, 4)
         policy.load_state_dict(torch.load(path / "policy.pt", map_location="cpu", weights_only=True))
@@ -35,10 +38,15 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None) -> tor
         else:
             cls = import_module("lerobot.policies.groot.modeling_groot").GrootPolicy
             # LeRobot cannot parse an exported NPU device. The caller places the reloaded policy.
+            overrides = ["--device=cpu"]
+            if n_action_steps is not None:
+                overrides.append(f"--n_action_steps={n_action_steps}")
             config = import_module("lerobot.configs.policies").PreTrainedConfig.from_pretrained(
-                path, local_files_only=True, cli_overrides=["--device=cpu"],
+                path, local_files_only=True, cli_overrides=overrides,
             )
             policy = cls.from_pretrained(path, config=config, local_files_only=True, strict=True)
+            if n_action_steps is not None and policy.chunk_inference_spec().execution_steps != n_action_steps:
+                raise ValueError("Requested execution horizon is unsupported by this checkpoint")
         factory = import_module("lerobot.policies.factory")
         factory.make_pre_post_processors(policy_cfg=policy.config, pretrained_path=str(path))
     elif model == "fastwam":
