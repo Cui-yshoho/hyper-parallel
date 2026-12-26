@@ -2,6 +2,8 @@
 
 [训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。
 
+下表列出单卡测试入口。[Cosmos3-Nano 八卡 DROID 对照](../../src/embodied/models/cosmos3_nano/AGENTS.md)单独运行。
+
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
 | 模型 | 共用输入排查（--track reference） | 默认原生精度与性能对照 |
@@ -50,7 +52,7 @@ python -m benchmarks.training.suite --models cosmos3_edge --track backends --pha
   --steps 4 --split 2 --accumulation 2 --scratch /path/to/scratch --output outputs/edge-replay
 ```
 
-### Cosmos3-Nano 的 DROID 输入验证
+## Cosmos3-Nano 八卡 DROID 训练对照
 
 [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano/tree/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1) 使用 NVIDIA Cosmos Framework 的 DROID 配方，单独记录，不计入 Edge 基线。安装 [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 和 LeRobot 依赖。将 `DROID_ROOT` 指向 [Cosmos3-DROID](https://huggingface.co/datasets/nvidia/Cosmos3-DROID/tree/5c11a20accb11497270a5247a7f1e66ad04c956c) 中含 `success/` 的 `droid_plus_lerobot_640x360_20260412/` 目录。
 
@@ -58,7 +60,25 @@ python -m benchmarks.training.suite --models cosmos3_edge --track backends --pha
 python -m benchmarks.training.droid_windows "$DROID_ROOT" --windows 4
 ```
 
-本次使用第一组完整文件中的 27 条成功轨迹，关闭图像增强，按相同轨迹和帧索引读入。检查了轨迹 22 的第 0 帧、轨迹 4 的第 63 帧、轨迹 1 的第 305 帧和轨迹 8 的第 346 帧。三个相机合成的 33 帧画面、初始关节与夹爪状态、后续 32 步绝对动作均逐元素相等。这里只验证输入，不发布 Nano 的训练精度和性能。
+本次使用第一组完整文件中的 27 条成功轨迹，关闭图像增强，按相同轨迹和帧索引读入。检查了轨迹 22 的第 0 帧、轨迹 4 的第 63 帧、轨迹 1 的第 305 帧和轨迹 8 的第 346 帧。三个相机合成的 33 帧画面、初始关节与夹爪状态、后续 32 步绝对动作均逐元素相等。该输入验证与下述训练对照分开执行。
+
+2026-12-26 使用 `d62e8f18` 加本轮适配，在 8 张 Ascend 910 上执行[独立的 Nano 测试入口](cosmos3_nano.py)。[环境、DCP 转换和运行说明](../../src/embodied/models/cosmos3_nano/AGENTS.md)列出了依赖和本地资产。先按 DROID 配方转换并加载 NVIDIA 预训练基座，动作投影和模态嵌入按上游规则重新初始化。两边共用 NVIDIA 的数据管线、模型、FSDP2 分片、损失、裁剪和 AdamW 配置。参考侧直接调用 NVIDIA executor 进行更新，候选侧由 WorldTrainer 驱动。该口径用于比较更新流程，不能推断多机 GPU 吞吐或独立数据管线的性能。
+
+```bash
+python -m benchmarks.training.cosmos3_nano --output outputs/nano-bench
+python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/nano.html outputs/nano-bench
+```
+
+固定种子 42，将轨迹按卡分配，轨迹内部顺序读取，每卡 1 个窗口，全局 batch 8。精度对照的两步各有 8 组不同的视频和动作窗口。两端每步每卡的输入、损失、梯度范数及 410 个可训练参数分片的梯度、更新后参数与 Adam 两阶矩抽检记录均相同。第 1、2 步总损失为 38.129814 和 36.924778，裁剪前梯度范数为 124.545486 和 90.687180。首次试跑中关闭可迭代采样导致多卡重复取数，该轮已排除，后续精度检查和面板导入均要求跨卡样本不重复。
+
+两端各从同一 DCP 独立启动 3 轮。每轮预热 10 步，在线计时 50 步，共 400 个样本。取最慢卡的计时窗口计算全局吞吐，显存取所有轮次和卡的最大值。数据读取、视频编码和训练更新计入窗口，模型启动和精度检查在窗口之外。
+
+| 实现 | 第 1 轮（样本/秒） | 第 2 轮 | 第 3 轮 | 吞吐中位数（样本/秒） | 平均步时中位数（ms） | 峰值分配显存（GiB/卡） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NVIDIA executor 更新步骤 | 2.451 | 2.499 | 2.565 | 2.499 | 3201.9 | 30.200 |
+| WorldTrainer | 2.472 | 2.536 | 2.511 | 2.511 | 3185.9 | 30.232 |
+
+两端吞吐中位数相差约 0.5%，小于各自的轮间波动。短程精度检查覆盖共享执行器下的更新路径，尚未验证长期收敛、闭环成功率或 Hyper FSDP2。
 
 <a id="groot-ddp-performance"></a>
 

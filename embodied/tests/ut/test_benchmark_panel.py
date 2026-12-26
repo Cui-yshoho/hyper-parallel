@@ -80,3 +80,17 @@ class TestPanel(unittest.TestCase):
         path.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, "Summary"):
             measure(self.root)
+
+    def test_nano_requires_all_ranks(self):
+        """Reject an incomplete eight-device record even if the summary says it matched."""
+        plan = dict(model="cosmos3_nano", dataset="cosmos3_droid", stage="sft", seed=42,
+                    implementations=["cosmos_step", "worldtrainer"], hardware=dict(device="npu", devices=8),
+                    parallel=dict(strategy="fsdp2", data_parallel_size=8),
+                    batch={"global": 8, "micro": 1, "accumulation": 1},
+                    measurement=dict(mode="end_to_end_online", warmup=10, updates=50, repeats=3))
+        (self.root / "plan.json").write_text(json.dumps(plan))
+        gate = dict(scope="shared_executor", status="sampled_match", distinct_ranks=True, steps=2, atol=0, rtol=0,
+                    environment=dict(deterministic=True))
+        self.accuracy.write_text(json.dumps(gate))
+        with self.assertRaises(FileNotFoundError):
+            measure(self.root)

@@ -74,8 +74,8 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
 <footer class="flex"><span id="source"></span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer>
 </main>
 <script>
-const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge'];
-const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM', 'NVIDIA Cosmos Framework'];
+const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano'];
+const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
 const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
 // Each entry holds [seconds for 50 updates, peak allocated bytes] for one independent launch.
@@ -401,16 +401,52 @@ const measured = {
         ]
       }
     }
+  },
+  "cosmos3_nano": {
+    "reference": {
+      "source": "2026-12-26 · d62e8f18 + Nano 适配",
+      "steps": 2,
+      "runs": {
+        "reference": [
+          [
+            163.22247442696244,
+            32426670080
+          ],
+          [
+            160.09493609983474,
+            32426670080
+          ],
+          [
+            155.96567009482533,
+            32426670080
+          ]
+        ],
+        "worldtrainer": [
+          [
+            161.81321335956454,
+            32461756416
+          ],
+          [
+            157.72574546840042,
+            32461756416
+          ],
+          [
+            159.2956846775487,
+            32461756416
+          ]
+        ]
+      }
+    }
   }
 };
-const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge'];
-const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM'];
+const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano'];
+const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework'];
 let track = 'native';
 let model = 0, mode = runs.ddp ? 'ddp' : 'single';
 
 function metrics(row) {
   const [seconds, bytes] = row;
-  const batch = model !== 0 || mode === 'single' ? 1 : 16;
+  const batch = ids[model] === 'cosmos3_nano' ? 8 : model !== 0 || mode === 'single' ? 1 : 16;
   return {rate: 50 * batch / seconds, ms: seconds * 1000 / 50, gib: bytes / 2 ** 30};
 }
 
@@ -421,6 +457,7 @@ function stats(rows) {
 
 function render() {
   const groot = model === 0;
+  const nano = ids[model] === 'cosmos3_nano';
   const single = mode === 'single';
   q('#models').querySelectorAll('button').forEach((b,i) => {
     b.classList.toggle('active', i === model);
@@ -435,8 +472,8 @@ function render() {
   const tracks = measured[ids[model]] || {};
   const active = tracks[track];
   const shared = track === 'reference';
-  const label = shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
-  q('#tracks').hidden = groot || !Object.keys(tracks).length;
+  const label = nano ? '共享执行器 · 训练步骤' : shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
+  q('#tracks').hidden = groot || nano || !Object.keys(tracks).length;
   q('#tracks').querySelectorAll('button').forEach(b => {
     b.disabled = !tracks[b.dataset.track];
     b.classList.toggle('active', b.dataset.track === track);
@@ -452,6 +489,7 @@ function render() {
   const maxRate = Math.max(...Object.values(values).map(v => v.rate));
   q('#summary').textContent = groot
     ? 'Ascend 910  /  LIBERO Spatial  /  ' + (single ? '单卡原生训练' : '每卡微批 1 · 梯度累积 2 次 · 全局 Batch 16')
+    : nano && active ? 'Ascend 910  /  Cosmos3-DROID  /  8 卡 FSDP2 · 全局 Batch 8  /  ' + label
     : active ? 'Ascend 910  /  ' + (model === 2 || model === 4 ? 'OpenWAM-LIBERO' : 'LIBERO Spatial') +
       '  /  单卡 · Batch 1  /  ' + label : names[model] + ' 尚无相同配置下的性能实测。';
   q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
@@ -474,7 +512,9 @@ function render() {
   if (!groot) {
     q('#accuracy').textContent = active ? label + '　' + active.steps +
       ' 步零容差抽检通过，覆盖损失、梯度、参数更新和优化器状态。尚未验证长期收敛或策略成功率。' : '';
-    q('#scope').textContent = !active ? '' : shared
+    q('#scope').textContent = !active ? '' : nano
+      ? '两端共用 NVIDIA 的数据加载、模型、优化器和分片。参考侧直接执行上游训练步骤，另一侧使用 WorldTrainer。'
+      : shared
       ? '两侧共用数据处理和模型构造。参考侧执行上游训练步骤，结果仅用于比较更新路径。'
       : '两侧独立加载数据并训练。' + (model === 1 ? 'π0.5 使用 LeRobot 转换权重与固定学习率。'
         : '上游训练脚本使用单卡 Ascend 适配与 Accelerate，未使用 DeepSpeed。');

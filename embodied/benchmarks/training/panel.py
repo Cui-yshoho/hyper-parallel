@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""Build the single-device comparison panel from validated suite outputs."""
+"""Build the training comparison panel from validated suite outputs."""
 
 import argparse
 import json
@@ -35,8 +35,57 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _nano(root: Path) -> tuple:
+    """Recompute the eight-rank DROID result from all raw step and timing records."""
+    plan = _read(root / "plan.json")
+    names = ["cosmos_step", "worldtrainer"]
+    if (plan["model"] != "cosmos3_nano" or plan["dataset"] != "cosmos3_droid" or plan["stage"] != "sft"
+            or plan["seed"] != 42 or plan["implementations"] != names
+            or plan["batch"] != {"global": 8, "accumulation": 1, "micro": 1}
+            or plan["hardware"] != dict(device="npu", devices=8)
+            or plan["parallel"] != dict(data_parallel_size=8, strategy="fsdp2")
+            or plan["measurement"] != dict(mode="end_to_end_online", warmup=10, updates=50, repeats=3)):
+        raise ValueError("Expected the complete eight-rank DROID panel plan")
+    gate = _read(root / "accuracy/accuracy.json")
+    if (gate["scope"] != "shared_executor" or gate["status"] != "sampled_match" or gate["steps"] != 2
+            or gate["atol"] != 0 or gate["rtol"] != 0 or not gate["environment"]["deterministic"]
+            or gate.get("distinct_ranks") is not True):
+        raise ValueError("Incomplete DROID accuracy check")
+    signatures = {1: set(), 2: set()}
+    for rank in range(8):
+        for step in (1, 2):
+            paths = [root / "accuracy" / name / f"rank-{rank}-step-{step}.json" for name in names]
+            evidence = _read(paths[0])
+            if (not all(evidence.get(field) for field in ("probes", "inputs", "metrics"))
+                    or evidence != _read(paths[1])):
+                raise ValueError(f"DROID divergence on rank {rank} step {step}")
+            batch = evidence["inputs"]
+            signatures[step].add(json.dumps([batch["video"], batch["action"]], sort_keys=True))
+    if any(len(keys) != 8 for keys in signatures.values()):
+        raise ValueError("Repeated DROID windows across ranks")
+    stage = root / "performance"
+    comparison = _read(stage / "comparison.json")
+    runs, work = {}, []
+    for key, name in zip(("reference", "worldtrainer"), names):
+        raw = [[_read(stage / str(i) / name / f"rank-{rank}.json") for rank in range(8)] for i in range(3)]
+        for repeat in raw:
+            for row in repeat:
+                optimizer = row["optimizer"]
+                if (row["environment"] != gate["environment"] or optimizer["start"] != 10
+                        or optimizer["end"] != 60 or optimizer["changed"] <= 0 or len(row["work"]) != 50):
+                    raise ValueError("Unverified DROID update window")
+            work.append([row["work"] for row in repeat])
+        summary = summarize_repeats(plan, raw)
+        if summary != comparison[name] or any(window != work[0] for window in work):
+            raise ValueError("DROID measurements or supervision differ")
+        runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
+    return "cosmos3_nano", "reference", dict(steps=2, runs=runs)
+
+
 def measure(root: Path) -> tuple:
     """Validate the short-run gate, configuration, repetitions and identical native workload."""
+    if (root / "plan.json").is_file():
+        return _nano(root)
     stage = root / "performance"
     plan = _read(stage / "plan.json")
     model = plan["model"]

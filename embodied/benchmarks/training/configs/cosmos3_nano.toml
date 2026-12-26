@@ -1,0 +1,33 @@
+[job]
+task = "vfm"
+experiment = "action_policy_droid_nano"
+project = "cosmos3_action"
+group = "action_sft"
+name = "action_policy_droid_nano"
+wandb_mode = "disabled"
+[model]
+precision = "bfloat16"
+[model.parallelism]
+data_parallel_shard_degree = 8
+data_parallel_replicate_degree = 1
+[model.activation_checkpointing]
+mode = "full"
+save_ops_regex = ["fmha"]
+[model.tokenizer]
+vae_path = "${oc.env:WAN_VAE_PATH}"
+[optimizer]
+lr = 2.0e-04
+[scheduler]
+cycle_lengths = [100000]
+[dataloader_train]
+max_samples_per_batch = 1
+[trainer]
+max_iter = 60
+logging_iter = 50
+grad_accum_iter = 1
+[trainer.callbacks.compile_tokenizer]
+enabled = false
+warmup_resolutions = ["480"]
+[checkpoint]
+load_path = "${oc.env:BASE_CHECKPOINT_PATH}"
+save_iter = 1000

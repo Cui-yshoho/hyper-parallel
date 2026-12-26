@@ -360,7 +360,7 @@ flowchart TD
 | WM | [Cosmos-Predict2.5](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md) | 待接入 | 复跑 Bridge 的 13 帧样例。首帧和 12 步已知动作作为条件，只计算视频去噪损失 |
 | WAM | [OpenWAM-α](https://github.com/OpenWAM-Official/OpenWAM) | [双相机配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml)已做 CPU 缩小模型对照 | 用完整权重多卡训练，逐项核对源帧、视频与动作损失及参数更新 |
 | WAM | [Fast-WAM](https://github.com/yuantianyuan01/FastWAM) | [缩小模型更新](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml)和官方 VAE 编码已分别验证 | 已用真实视频和完整权重验证在线 VAE、联合训练与动作预测 |
-| WAM | [Cosmos3-Nano](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md) | 待接入 | 复跑 DROID 策略训练，转换 DCP 权重，核对三路相机、初始状态和 32 步动作 |
+| WAM | [Cosmos3-Nano](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md) | 待接入 | 已完成 [DROID 八卡更新对照](../src/embodied/models/cosmos3_nano/AGENTS.md)、DCP 转换和三路相机、初始状态及 32 步动作核验。分片由 NVIDIA 管理，Hyper 后端尚未验证 |
 
 GR00T、OpenWAM-α、π0.5 和 Fast-WAM 已接入训练配方。Cosmos 系列先接 Bridge，再接 DROID。π0.5 与 Fast-WAM 同时作为迁移评测的留出模型，流程冻结前不使用两者的优化记录调整 Agent。
 
