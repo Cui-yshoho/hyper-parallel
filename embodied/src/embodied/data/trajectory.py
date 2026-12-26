@@ -171,22 +171,27 @@ class TrajectoryWindow:
         for slot, name in enumerate(self.camera_layout):
             if name is None:
                 continue
-            valid = ~sample[f"{name}_is_pad"]
-            if not valid[0]:
-                raise ValueError(f"Trajectory camera {name!r} has no frame at the anchor")
-            # Repeat the last sampled frame. A reader can pad with the last episode frame,
-            # which may fall between the requested video timestamps.
-            cameras.append((
-                slot, sample[name], valid, int(valid.sum()) - 1,
-            ))
+            pad = sample[f"{name}_is_pad"]
+            frames = sample[name]
+            if (pad.dtype != torch.bool or pad.shape != (len(self.frame_offsets[name]),)
+                    or len(frames) != len(pad)):
+                raise ValueError(f"Invalid camera window or padding shape for {name!r}")
+            if pad[0] or (pad[:-1] & ~pad[1:]).any():
+                raise ValueError(f"Camera {name!r} requires a valid anchor and trailing padding only")
+            if cameras and not torch.equal(pad, cameras[0][2]):
+                raise ValueError(f"Camera padding differs at {name!r} in a synchronized window")
+            cameras.append((slot, frames, pad))
+        # The final episode frame may fall between requested timestamps. Repeat the last sampled frame.
+        valid = ~cameras[0][2]
+        last = int(valid.sum()) - 1
         video = []
-        for index in range(len(cameras[0][2])):
+        for index in range(len(valid)):
             images = [None] * len(self.camera_layout)
-            for slot, frames, _, last in cameras:
+            for slot, frames, _ in cameras:
                 image = Image.fromarray(frames[min(index, last)].permute(1, 2, 0).numpy())
                 images[slot] = image
             video.append(self.camera_canvas.compose_images(images))
-        return video, cameras[0][2]
+        return video, valid
 
     def _transform(
         self, sample: dict[str, Any], *, action_stats: tuple[np.ndarray, np.ndarray],

@@ -29,24 +29,77 @@ from benchmarks.training.groot_split import partition
 
 
 def training(role):
-    return dict(role=role, digest=role, policy=role + "/export", held=[[10, 2]], assets={"config": "v1"},
-                rows=[dict(step=i, episode=1, frame=i, loss=1 / i, count=7) for i in range(1, 4)])
+    return dict(role=role, digest=role, policy=role + "/export", held=[[j, 2] for j in range(3, 7)], assets={"config": "v1"},
+                rows=[dict(step=i, episode=1, frame=f, loss=1 / i, count=7 * (3 - f))
+                      for i, f in enumerate([0, 2, 1], 1)])
 
 
-def validation():
-    return [dict(index=10, episode=2, draw=i, inputs="a", count=7, seed=i, target="b",
+def validation(index=10):
+    return [dict(index=index, episode=2, draw=i, inputs="a", count=7, seed=100000 + index * 2 + i, target="b",
                  action_mae=0.5, arm_mae=0.25, gripper_correct=i == 0, loss=1.0) for i in range(2)]
 
 
 def rollout(successes):
     records = [dict(episode_ix=i, seed=42 + i, initial=str(i), success=s, steps=4)
                for i, s in enumerate(successes)]
-    return dict(settings=dict(suite="libero_spatial", episodes_per_task=2, seed=42, settle_steps=10),
-                per_task=[dict(task_id=0, task_group="libero_spatial", max_steps=10,
+    return dict(n_action_steps=40, settings=dict(suite="libero_spatial", episodes_per_task=2, seed=42, settle_steps=10),
+                per_task=[dict(task_id=0, task_group="libero_spatial", max_steps=280,
                                metrics=dict(per_episode=records))])
 
 
 class TestGrootBaseline(unittest.TestCase):
+    def setUp(self):
+        self.meta = Mock(total_frames=7, episodes=[
+            dict(episode_index=1, dataset_from_index=0, dataset_to_index=3, tasks=["a"]),
+            dict(episode_index=2, dataset_from_index=3, dataset_to_index=7, tasks=["a"]),
+        ])
+        metadata = patch.object(groot, "spatial_metadata", return_value=self.meta)
+        metadata.start()
+        self.addCleanup(metadata.stop)
+
+    def test_shared_sampling_error(self):
+        for field, value in (("frame", 0), ("episode", 7), ("count", 14)):
+            runs = [training(role) for role in groot.ROLES]
+            for r in runs:
+                r["rows"][1][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "step 2"):
+                groot.training_summary(runs, 3)
+        _, expected = groot.expected_windows(self.meta, 6, 42)
+        self.assertEqual(sorted(expected[:3]), sorted(expected[3:]))
+        self.assertEqual(expected[:3], [(0, 1, 0, 21), (2, 1, 2, 7), (1, 1, 1, 14)])
+
+    def test_shared_validation_error(self):
+        for key, value in (("arm_mae", -1), ("action_mae", -1), ("seed", 100020), ("count", 8)):
+            rows = validation()
+            rows[1][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                groot.validation_summary([rows, copy.deepcopy(rows)], [[10, 2]], 2)
+
+    def test_protocol_is_independent_of_results(self):
+        pair = [rollout([True, False]), rollout([True, False])]
+        pair[0]["n_action_steps"] = 16
+        with self.assertRaises(ValueError):
+            groot.paired_libero(pair, [0], 2, 42)
+        pair[1]["n_action_steps"] = 16
+        with self.assertRaises(ValueError):
+            groot.paired_libero(pair, [0], 2, 42)
+        self.assertEqual(groot.paired_libero(pair, [0], 2, 42, 16)["n_action_steps"], 16)
+        for mode in ("budget", "initial", "missing"):
+            bad = copy.deepcopy(pair)
+            for side in bad:
+                task = side["per_task"][0]
+                rows = task["metrics"]["per_episode"]
+                if mode == "budget":
+                    task["max_steps"] = 1
+                    for row in rows:
+                        row["steps"] = 1
+                elif mode == "initial":
+                    rows[1]["initial"] = rows[0]["initial"]
+                else:
+                    del side["n_action_steps"]
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                groot.paired_libero(bad, [0], 2, 42, 16)
+
     def test_portable_reload(self):
         """Load an accelerator export on CPU without relaxing strict state checks."""
         from embodied.evaluation.reload import reload_model
@@ -131,6 +184,18 @@ class TestGrootBaseline(unittest.TestCase):
         """Require complete, independent updates, unmodified held-out data and equal endpoints."""
         from benchmarks.training.groot_ddp import verify
 
+        import torch
+
+        spans = [dict(episode_index=i, dataset_from_index=10 * i, dataset_to_index=10 * i + 10,
+                      tasks=[str(i)]) for i in range(10)]
+        spans.extend(dict(episode_index=10 + i, dataset_from_index=100 + 4 * i,
+                          dataset_to_index=104 + 4 * i, tasks=[str(i)]) for i in range(10))
+        source = patch("benchmarks.training.groot_ddp.spatial_metadata",
+                       return_value=Mock(episodes=spans, total_frames=140))
+        source.start()
+        self.addCleanup(source.stop)
+        indices = torch.randperm(100, generator=torch.Generator().manual_seed(42)).tolist()
+
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for role in groot.ROLES:
@@ -142,10 +207,21 @@ class TestGrootBaseline(unittest.TestCase):
                 groot.write(path / "endpoint.json", {"param": "trained"})
                 groot.write(path / "done.json", {"steps": 1})
                 for rank in range(8):
-                    samples = [dict(index=rank + j * 8, episode=0, inputs="input", count=7, loss=1.,
-                                    draws={"noise": ["a"], "time": ["b"]}) for j in range(2)]
+                    samples = [dict(index=i, episode=i // 10, frame=i % 10, inputs="input",
+                                    count=7 * (10 - i % 10), loss=1.,
+                                    draws={"noise": ["a"], "time": ["b"]}) for i in indices[rank:16:8]]
                     (path / f"rank{rank}.jsonl").write_text(json.dumps(dict(step=1, grad_norm=1., micro=samples)) + "\n")
             self.assertEqual(verify(root)[1], {"param": "trained"})
+            for role in groot.ROLES:
+                file = root / role / "rank0.jsonl"
+                original = file.read_text()
+                row = json.loads(original)
+                row["micro"].reverse()
+                file.write_text(json.dumps(row) + "\n")
+            with self.assertRaisesRegex(ValueError, "Unexpected DDP window"):
+                verify(root)
+            for role in groot.ROLES:
+                (root / role / "rank0.jsonl").write_text(original)
             last = root / "worldtrainer/rank7.jsonl"
             original = last.read_text()
             for corrupted in ("", original * 2, original.replace("input", "other")):
@@ -191,7 +267,7 @@ class TestGrootBaseline(unittest.TestCase):
         self.assertEqual(result["delta_pp"], 0)
         self.assertEqual(result["only_lerobot"], 1)
         self.assertEqual(result["only_worldtrainer"], 1)
-        for key, value in (("seed", 0), ("initial", "bad"), ("success", 1), ("episode_ix", 0), ("steps", 11)):
+        for key, value in (("seed", 0), ("initial", "bad"), ("success", 1), ("episode_ix", 0), ("steps", 281)):
             pair = copy.deepcopy(runs)
             pair[1]["per_task"][0]["metrics"]["per_episode"][0][key] = value
             with self.assertRaises(ValueError):
@@ -240,7 +316,7 @@ class TestGrootBaseline(unittest.TestCase):
                                 observations=[{"step": i} for i in range(1, 101)]))
                     return
                 phase, role, _, dest = command[-4:]
-                result = dict(train=training(role), validation=validation(),
+                result = dict(train=training(role), validation=sum((validation(j) for j in range(3, 7)), []),
                               libero=rollout([role == "worldtrainer", False]))[phase]
                 groot.write(Path(dest) / "result.json", result)
 

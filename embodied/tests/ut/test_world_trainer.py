@@ -25,7 +25,9 @@ from pathlib import Path
 import torch
 import yaml
 
+from embodied import checkpoint
 from embodied.config import load_config
+from embodied.data.trajectory import TrajectoryWindow
 from embodied.distributed.torch import pack_gradients
 from embodied.evaluation.errors import action_errors, video_errors
 from embodied.evaluation.reload import reload_model
@@ -46,6 +48,41 @@ class TestWorldTrainer(unittest.TestCase):
         cfg = load_config("smoke", [f"output_dir={path}", *options])
         run(cfg, resume)
         return path
+
+    def test_camera_padding(self):
+        window = TrajectoryWindow(action_steps=2, video_stride=1, camera_layout=["main", "wrist", None],
+                                  height=6, width=6, output_dim=1, action_indices=[0], stats_file="stats",
+                                  action_stats_key="a", state_stats_key="s", unchanged_dimensions=[])
+        frames = torch.tensor([10, 20, 30], dtype=torch.uint8).view(3, 1, 1, 1).expand(-1, 3, 2, 2)
+        tail = torch.tensor([False, False, True])
+        hole = torch.tensor([False, True, False])
+        sample = dict(main=frames, wrist=frames, main_is_pad=tail, wrist_is_pad=tail)
+        video, valid = window._compose_video(sample)
+        self.assertEqual(valid.tolist(), [True, True, False])
+        self.assertEqual([image.getpixel((0, 5))[0] for image in video], [10, 20, 20])
+        for a, b in ((~tail, tail), (tail, torch.zeros_like(tail)), (hole, hole), (tail, tail[:2]),
+                     (tail, tail.int())):
+            with self.subTest(a=a, b=b), self.assertRaises(ValueError):
+                window._compose_video(dict(sample, main_is_pad=a, wrist_is_pad=b))
+
+    def test_exclusions_in_resume(self):
+        from types import SimpleNamespace
+
+        cfg = load_config("openwam_alpha", [f"data.path={self.root}", f"pretrained={self.root}"])
+        backend = SimpleNamespace(size=1)
+        path = self.root / "meta/excluded_episodes.json"
+        path.parent.mkdir()
+        original = checkpoint.signature(cfg, backend)
+        path.write_text('{"episode_indices":[1]}')
+        saved = checkpoint.signature(cfg, backend)
+        self.assertNotEqual(saved, original)
+        (self.root / "manifest.json").write_text(json.dumps(dict(signature=saved)))
+        path.write_text('{"episode_indices":[2]}')
+        with self.assertRaisesRegex(ValueError, "same assets"):
+            checkpoint.restore(self.root, cfg, backend, None, None)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "same assets"):
+            checkpoint.restore(self.root, cfg, backend, None, None)
 
     def test_replay(self):
         """A shuffled run crossing epoch boundaries replays exactly."""
@@ -95,6 +132,7 @@ class TestWorldTrainer(unittest.TestCase):
         path = self.root / "ddp"
         replay = self.root / "replay"
         command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node=2",
+                   "--local-addr=127.0.0.1",
                    "-m", "embodied.train", "smoke", "--strategy", "ddp"]
         subprocess.run([*command, "--output-dir", str(path)], check=True, timeout=120)
         subprocess.run([*command, "--output-dir", str(replay), "--resume", str(path / "step-2")],
@@ -104,6 +142,10 @@ class TestWorldTrainer(unittest.TestCase):
         rows = list(map(json.loads, (path / "metrics.jsonl").read_text().splitlines()))
         self.assertEqual(rows[0]["window_ids"], [0, 2, 1, 3])
         self.assertEqual(rows[0]["valid_action_elements"], 10)
+        details = rows[0]["data_by_rank"]
+        self.assertEqual([d["rank"] for d in details], [0, 1])
+        for field in ("dataset_read_host_ms", "batch_prepare_host_ms"):
+            self.assertEqual(max(d[field] for d in details), rows[0][field])
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(cfg["training"]["seed"])
             recipe = Recipe(cfg, torch.device("cpu"))

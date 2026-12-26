@@ -29,7 +29,7 @@ import torch
 
 from .adapters import lerobot
 from .evidence import observe_draws
-from .groot import ROLES, paired_libero, read, validation_summary, write
+from .groot import ROLES, expected_windows, paired_libero, read, spatial_metadata, validation_summary, write
 from .groot_split import partition
 from .native_trace import _seed
 
@@ -264,6 +264,9 @@ def verify(root):
         raise ValueError("Expected 40 distinct windows from ten held-out demonstrations")
     if any(read(p / "done.json")["steps"] != plan["steps"] for p in paths):
         raise ValueError("Incomplete training")
+    planned_held, windows = expected_windows(spatial_metadata(), plan["steps"] * 16, 42)
+    if planned_held != plan["held"]:
+        raise ValueError("DDP holdout differs from the Spatial plan")
     seen = reserved.copy()
     for rank in range(8):
         name = f"rank{rank}.jsonl"
@@ -272,7 +275,10 @@ def verify(root):
                 a, b = json.loads(left.readline()), json.loads(right.readline())
                 if a != b or a["step"] != step or len(a["micro"]) != 2 or not math.isfinite(a["grad_norm"]):
                     raise ValueError(f"Update differs at rank {rank}, step {step}")
-                for row in a["micro"]:
+                for micro, row in enumerate(a["micro"]):
+                    position = (step - 1) * 16 + micro * 8 + rank
+                    if (row["index"], row["episode"], row["frame"], row["count"]) != windows[position]:
+                        raise ValueError(f"Unexpected DDP window at position {position}")
                     if (row["index"] in seen or row["episode"] in held or row["count"] <= 0
                             or not row["inputs"] or not math.isfinite(row["loss"])
                             or not all(row["draws"].get(key) for key in ("noise", "time"))):
@@ -308,7 +314,7 @@ def evaluate(root, output, tasks, episodes):
         write(output / f"{role}.json", dict(validation=validations[-1], libero=results[-1]))
         del policy
     valid = validation_summary(validations, plan["held"], 2)
-    paired = paired_libero(results, tasks, episodes, 42)
+    paired = paired_libero(results, tasks, episodes, 42, n_action_steps=16)
     overall = paired["overall"]
     overall["outcomes_identical"] = not (overall["only_lerobot"] or overall["only_worldtrainer"])
     overall["both_observed_success"] = min(overall["lerobot_successes"], overall["worldtrainer_successes"]) > 0

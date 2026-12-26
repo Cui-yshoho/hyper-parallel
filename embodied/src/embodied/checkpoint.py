@@ -43,13 +43,16 @@ def descriptor_hashes(cfg: dict) -> dict:
                                              "model.safetensors.index.json",
                                              "libero_uncond_2cam224_dataset_stats.json")),
                         (cfg["data"].get("path"), ("meta/info.json", "meta/stats.json", "meta/pi05_stats.json",
-                                                  "meta/conversion.json",
+                                                  "meta/conversion.json", "meta/excluded_episodes.json",
                                                   "meta/libero_normalization_stats.npy"))]:
         if root:
             for name in files:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cfg["model"] == "openwam_alpha":
+        # Distinguish a verified empty selection file set from pre-fix manifests.
+        descriptors.setdefault("meta/excluded_episodes.json", None)
     return descriptors
 
 
@@ -85,6 +88,8 @@ def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
     """Rebind local Adam moments to the live mesh without serializing process groups."""
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     expected = signature(cfg, backend)
+    if cfg["model"] == "openwam_alpha" and "descriptor_sha256" not in manifest["signature"]:
+        raise ValueError("Cannot verify the OpenWAM episode selection in a legacy checkpoint")
     if "descriptor_sha256" not in manifest["signature"]:
         # Legacy manifests only recorded paths. Make this weaker guarantee visible.
         warnings.warn("Legacy checkpoint has no descriptor hashes. Only paths can be checked.", stacklevel=2)

@@ -19,12 +19,15 @@ import argparse
 import hashlib
 import json
 import math
+import os
+from bisect import bisect_right
 import subprocess
 import sys
 from pathlib import Path
 from statistics import fmean
 
 ROLES = ("lerobot", "worldtrainer")
+SPATIAL_STEPS = 280
 
 
 def read(path):
@@ -51,11 +54,71 @@ def export_digest(path):
     return digest.hexdigest()
 
 
-def training_summary(runs, steps):
+def spatial_metadata():
+    """Read the source descriptors independently of either training iterator."""
+    from lerobot.datasets.dataset_metadata import LeRobotDatasetMetadata
+
+    root = Path(os.environ["ASSET_ROOT"]) / "data/LIBERO_LeRobot_v3/libero_spatial"
+    return LeRobotDatasetMetadata("nvidia/LIBERO_LeRobot_v3", root=root)
+
+
+def expected_windows(meta, steps, seed):
+    """Replay the benchmark contract from episode spans, without using the workers' schedule."""
+    import torch
+
+    spans = []
+    last = {}
+    seen = set()
+    cursor = 0
+    for row in meta.episodes:
+        episode = int(row["episode_index"])
+        start, end = int(row["dataset_from_index"]), int(row["dataset_to_index"])
+        if episode in seen or start != cursor or end <= start or len(row["tasks"]) != 1:
+            raise ValueError("Invalid Spatial episode metadata")
+        task = row["tasks"][0]
+        last[task] = episode
+        seen.add(episode)
+        spans.append((episode, task, start, end))
+        cursor = end
+    if cursor != meta.total_frames:
+        raise ValueError("Spatial frame count disagrees with episode metadata")
+
+    held, training, ends = [], [], []
+    size = 0
+    for episode, task, start, end in spans:
+        length = end - start
+        if episode == last[task]:
+            if length < 4:
+                raise ValueError("Short holdout episode")
+            held.extend([start + i * length // 4, episode] for i in range(4))
+        else:
+            training.append((episode, length, start))
+            size += length
+            ends.append(size)
+    if not training or not held:
+        raise ValueError("Empty Spatial split")
+    expected = []
+    for epoch in range((steps + size - 1) // size):
+        generator = torch.Generator().manual_seed(seed + epoch)
+        order = torch.randperm(size, generator=generator)
+        for pos in order[:steps - len(expected)].tolist():
+            slot = bisect_right(ends, pos)
+            episode, length, start = training[slot]
+            remaining = ends[slot] - pos
+            frame = length - remaining
+            expected.append((start + frame, episode, frame, 7 * min(40, remaining)))
+        del order
+    return held, expected
+
+
+def training_summary(runs, steps, seed=42):
     """Compare actual training windows, not just the requested sample order."""
     left, right = runs
     if left["held"] != right["held"] or not left["held"]:
         raise ValueError("Different or missing validation windows")
+    planned_held, planned = expected_windows(spatial_metadata(), steps, seed)
+    if left["held"] != planned_held:
+        raise ValueError("Validation split differs from the Spatial plan")
     held = {episode for _, episode in left["held"]}
     if not left["assets"] or left["assets"] != right["assets"]:
         raise ValueError("Different training assets")
@@ -67,16 +130,14 @@ def training_summary(runs, steps):
         if run["role"] != role or len(rows) != steps:
             raise ValueError(f"{role}: missing updates or wrong role")
         for step, row in enumerate(rows, 1):
+            if (row["episode"], row["frame"], row["count"]) != planned[step - 1][1:]:
+                raise ValueError(f"{role}: unexpected training window or supervision at step {step}")
             if (row["step"] != step or row["episode"] in held or row["count"] <= 0
                     or not math.isfinite(row["loss"])):
                 raise ValueError(f"{role}: invalid training evidence at step {step}")
         n = max(1, steps // 4)
         summary[role] = dict(first_mean=fmean(r["loss"] for r in rows[:n]),
                              last_mean=fmean(r["loss"] for r in rows[-n:]))
-    for a, b in zip(left["rows"], right["rows"]):
-        for key in ("episode", "frame", "count"):
-            if a[key] != b[key]:
-                raise ValueError(f"Different {key} at training step {a['step']}")
     return summary
 
 
@@ -87,8 +148,12 @@ def validation_summary(results, held, draws):
     for role, rows in zip(ROLES, results):
         if [(r["index"], r["episode"], r["draw"]) for r in rows] != expected or not rows:
             raise ValueError(f"{role}: incomplete validation")
-        if any(r["count"] <= 0 or not math.isfinite(r["loss"]) or not math.isfinite(r["action_mae"])
-               or not math.isfinite(r["arm_mae"]) or type(r["gripper_correct"]) is not bool for r in rows):
+        if any(type(r["count"]) is not int or not 0 < r["count"] <= 280 or r["count"] % 7
+               or r["seed"] != 100000 + r["index"] * draws + r["draw"]
+               or not r["inputs"] or not r["target"]
+               or any(type(r[k]) not in (float, int) or not math.isfinite(r[k]) or r[k] < 0
+                      for k in ("loss", "action_mae", "arm_mae"))
+               or type(r["gripper_correct"]) is not bool for r in rows):
             raise ValueError("Invalid held-out observations")
         summary[role] = {"loss": sum(r["loss"] * r["count"] for r in rows) / sum(r["count"] for r in rows),
                          "first_action_mae": fmean(r["action_mae"] for r in rows),
@@ -104,12 +169,15 @@ def validation_summary(results, held, draws):
     return summary
 
 
-def paired_libero(results, tasks, episodes, seed):
+def paired_libero(results, tasks, episodes, seed, n_action_steps=40):
     """Compute paired outcomes only for matching tasks, budgets and initial observations."""
     summary = []
     expected = {(task, i) for task in tasks for i in range(episodes)}
     sides = []
     for result in results:
+        horizon = result.get("n_action_steps")
+        if type(horizon) is not int or horizon != n_action_steps or not 1 <= horizon <= 40:
+            raise ValueError("Unexpected GR00T execution horizon")
         settings = result["settings"]
         if settings != dict(suite="libero_spatial", episodes_per_task=episodes, seed=seed, settle_steps=10):
             raise ValueError("Unexpected LIBERO settings")
@@ -119,12 +187,18 @@ def paired_libero(results, tasks, episodes, seed):
         for task in result["per_task"]:
             if task["task_group"] != "libero_spatial":
                 raise ValueError("Wrong LIBERO suite")
+            if task["max_steps"] != SPATIAL_STEPS:
+                raise ValueError("Unexpected LIBERO Spatial step budget")
+            starts = set()
             for row in task["metrics"]["per_episode"]:
                 i = row["episode_ix"]
                 key = task["task_id"], i
                 if (key in records or row["seed"] != seed + i or type(row["success"]) is not bool
                         or not 1 <= row["steps"] <= task["max_steps"] or not row["initial"]):
                     raise ValueError(f"Invalid LIBERO evidence: {key}")
+                if row["initial"] in starts:
+                    raise ValueError(f"Repeated initial observation within task: {key}")
+                starts.add(row["initial"])
                 records[key] = (task["task_group"], task["max_steps"], row["initial"], row["success"])
         if records.keys() != expected:
             raise ValueError("Incomplete LIBERO episode coverage")
@@ -141,7 +215,8 @@ def paired_libero(results, tasks, episodes, seed):
                             worldtrainer_pct=100 * candidate / len(pairs),
                             delta_pp=100 * (candidate - ref) / len(pairs),
                             only_lerobot=pairs.count((True, False)), only_worldtrainer=pairs.count((False, True))))
-    return dict(per_task=summary[:-1], overall=summary[-1])
+    return dict(per_task=summary[:-1], overall=summary[-1], n_action_steps=n_action_steps,
+                max_steps=SPATIAL_STEPS)
 
 
 def worker(python, phase, role, root, output):
@@ -183,12 +258,15 @@ def main():
     parser.add_argument("--timeout", type=int, default=14400, help="Seconds per diagnostic worker")
     parser.add_argument("--task-ids", nargs="+", type=int, default=list(range(10)))
     parser.add_argument("--episodes", type=int, default=10)
+    parser.add_argument("--n-action-steps", type=int, default=40,
+                        help="GR00T actions per observation on both sides (1 to 40)")
     parser.add_argument("--draws", type=int, default=2)
     args = parser.parse_args()
-    if (min(args.steps, args.check_steps) < 2 or min(args.draws, args.episodes, args.timeout) < 1
+    if (not 1 <= args.n_action_steps <= 40 or min(args.steps, args.check_steps) < 2
+            or min(args.draws, args.episodes, args.timeout) < 1
             or len(set(args.task_ids)) != len(args.task_ids) or not set(args.task_ids) <= set(range(10))
             or ((args.train_only or args.check_backends) and args.training_run)):
-        parser.error("Use >=2 training/check steps, positive counts and unique Spatial tasks 0..9")
+        parser.error("Use 1..40 actions, >=2 training/check steps, positive counts and unique Spatial tasks 0..9")
     out = args.output.resolve()
     out.mkdir(parents=True)
     root = args.training_run.resolve() if args.training_run else out
@@ -213,7 +291,7 @@ def main():
             worker(python, "train", role, root, root)
     runs = [read(root / role / "result.json") for role in ROLES]
     summary = dict(training_run=str(root), plan=plan, numerical_check=check["status"], backend_replay=backend,
-                   training=training_summary(runs, plan["steps"]), quality_verified=False,
+                   training=training_summary(runs, plan["steps"], plan["seed"]), quality_verified=False,
                    exports={run["role"]: run["digest"] for run in runs})
     if not args.training_run:
         write(root / "training.json", summary)
@@ -225,7 +303,8 @@ def main():
         return
     evaluation = out / "evaluation"
     evaluation.mkdir()
-    write(evaluation / "protocol.json", dict(tasks=args.task_ids, episodes=args.episodes, draws=args.draws))
+    write(evaluation / "protocol.json", dict(tasks=args.task_ids, episodes=args.episodes, draws=args.draws,
+                                               n_action_steps=args.n_action_steps, max_steps=SPATIAL_STEPS))
     for phase in ("validation", "libero"):
         folder = evaluation / phase
         folder.mkdir()
@@ -234,7 +313,8 @@ def main():
             summary[phase] = validation_summary(results, runs[0]["held"], args.draws)
             write(evaluation / "validation.json", summary[phase])
         else:
-            summary[phase] = paired_libero(results, args.task_ids, args.episodes, plan["seed"])
+            summary[phase] = paired_libero(results, args.task_ids, args.episodes, plan["seed"],
+                                           args.n_action_steps)
     write(out / "comparison.json", summary)
     print(json.dumps(summary, indent=2))
 

@@ -51,7 +51,9 @@ def schedule(dataset, spec):
     epoch = 0
     while len(order) < spec["steps"]:
         generator = torch.Generator().manual_seed(spec["seed"] + epoch)
-        order.extend(train[i] for i in torch.randperm(len(train), generator=generator).tolist())
+        indices = torch.randperm(len(train), generator=generator)
+        order.extend(train[i] for i in indices[:spec["steps"] - len(order)].tolist())
+        del indices
         epoch += 1
     return order[:spec["steps"]], held
 
@@ -244,6 +246,7 @@ def simulate(policy, path, device, protocol, seed):
     with closing(ObservedPolicy(policy, path, input_device=device)) as runner:
         result = evaluate_libero(runner, suite="libero_spatial", task_ids=protocol["tasks"],
                                  episodes=protocol["episodes"], seed=seed)
+    result["n_action_steps"] = policy.chunk_inference_spec().execution_steps
     records = [row for task in result["per_task"] for row in task["metrics"]["per_episode"]]
     for row, initial in zip(records, starts, strict=True):
         row["initial"] = initial
@@ -275,7 +278,8 @@ def main():
             raise ValueError("Training assets changed")
         protocol = read(output.parents[1] / "protocol.json")
         device = torch.device(spec["device"] + ":0")
-        policy = reload_model("groot_n17", path).to(device)
+        horizon = protocol["n_action_steps"] if phase == "libero" else None
+        policy = reload_model("groot_n17", path, n_action_steps=horizon).to(device)
         if not run["endpoint"] or parameters(policy) != run["endpoint"]:
             raise ValueError("Reloaded parameters differ from the training endpoint")
         if phase == "validation":

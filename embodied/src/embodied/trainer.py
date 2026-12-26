@@ -119,6 +119,11 @@ class WorldTrainer:
         # Host timings include blocking work but do not force extra device synchronizations.
         details = b.gather((self.windows.sources, self.windows.read_seconds, self.windows.prepare_seconds))
         sources = sum((detail[0] for detail in details), [])
+        if b.size > 1:
+            row["data_by_rank"] = [
+                dict(rank=rank, dataset_read_host_ms=read * 1000, batch_prepare_host_ms=prepare * 1000)
+                for rank, (_, read, prepare) in enumerate(details)
+            ]
         row["dataset_read_host_ms"] = max(detail[1] for detail in details) * 1000
         row["batch_prepare_host_ms"] = max(detail[2] for detail in details) * 1000
         if sources:
