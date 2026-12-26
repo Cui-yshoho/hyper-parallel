@@ -1,0 +1,236 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+
+"""Train LIBERO Spatial policies with episode-disjoint, fixed-noise validation and native exports."""
+
+import argparse
+import json
+import math
+import os
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import Subset
+
+from embodied import checkpoint
+from embodied.config import check_assets, load_config
+from embodied.distributed.backend import init_backend
+from embodied.models.registry import get_model
+from embodied.train import provenance
+from embodied.trainer import WorldTrainer
+
+from .convergence import isolated_rng
+from .curves import trend
+
+MODELS = ("pi05", "fastwam", "openwam_alpha", "cosmos3_edge")
+
+
+def spatial_split(spans, tasks, length):
+    """Hold out the last complete demonstration per Spatial instruction."""
+    selected, seen = {}, set()
+    cursor = 0
+    for row in sorted(spans, key=lambda x: x["dataset_from_index"]):
+        start, end = row["dataset_from_index"], row["dataset_to_index"]
+        episode = row["episode_index"]
+        if episode in seen or start != cursor or end <= start:
+            raise ValueError("Expected contiguous unfiltered LeRobot episodes")
+        seen.add(episode)
+        cursor = end
+        if row["task"] in tasks:
+            selected.setdefault(row["task"], []).append((episode, start, end))
+    if not selected or cursor != length or set(selected) != set(tasks):
+        raise ValueError("Incomplete Spatial task set or mismatched dataset length")
+    train, held = [], []
+    for task, episodes in selected.items():
+        if len(episodes) < 2:
+            raise ValueError(f"Missing training demonstrations for {task}")
+        for _, start, end in episodes[:-1]:
+            train.extend(range(start, end))
+        episode, start, end = episodes[-1]
+        if end - start < 4:
+            raise ValueError("Held-out demonstration too short")
+        held.extend(dict(index=start + i * (end - start) // 4, episode=episode, task=task) for i in range(4))
+    return sorted(train), sorted(held, key=lambda x: x["index"])
+
+
+def _split(root, length):
+    import pyarrow.parquet as pq
+
+    spatial = Path(os.environ["ASSET_ROOT"]) / "data/LIBERO_LeRobot_v3/libero_spatial"
+    tasks = set(pq.read_table(spatial / "meta/tasks.parquet").column(1).to_pylist())
+    if len(tasks) != 10:
+        raise ValueError("Expected ten LIBERO Spatial instructions")
+    names = pq.read_table(root / "meta/tasks.parquet")
+    mapping = dict(zip(names["task_index"].to_pylist(), names.column(1).to_pylist()))
+    pairs = pq.read_table(root / "data", columns=["episode_index", "task_index"]).group_by(
+        ["episode_index", "task_index"]).aggregate([]).to_pylist()
+    by_episode = {row["episode_index"]: mapping[row["task_index"]] for row in pairs}
+    if len(by_episode) != len(pairs):
+        raise ValueError("Expected one task per episode")
+    spans = pq.read_table(root / "meta/episodes", columns=[
+        "episode_index", "dataset_from_index", "dataset_to_index"]).to_pylist()
+    for row in spans:
+        row["task"] = by_episode[row["episode_index"]]
+    return spatial_split(spans, tasks, length)
+
+
+def _write(path, data):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, allow_nan=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+@torch.no_grad()
+def validate(trainer, windows, draws):
+    """Reuse the same observations, diffusion times and noise without changing the training RNG."""
+    b = trainer.backend
+    records = []
+    modes = [(module, module.training) for module in trainer.model.modules()]
+    with isolated_rng(b.api):
+        trainer.model.eval()
+        try:
+            for row, inputs, count in windows:
+                for draw in range(draws):
+                    seed = 100000 + row["index"] * draws + draw
+                    _seed(seed)
+                    loss, pieces = trainer.model(inputs)
+                    values = {k: float(v) for k, v in dict(pieces, loss=loss).items()}
+                    if count <= 0 or not all(math.isfinite(v) for v in values.values()):
+                        raise ValueError("Invalid held-out metric")
+                    records.append(dict(**row, seed=seed, count=count, values=values))
+        finally:
+            for module, mode in modes:
+                module.training = mode
+    rows = sum(b.gather(records), [])
+    if not rows:
+        raise ValueError("Empty validation panel")
+    total = sum(item["count"] for item in rows)
+    means = {k: sum(item["values"][k] * item["count"] for item in rows) / total for k in rows[0]["values"]}
+    return dict(step=trainer.step, observations=rows, **means)
+
+
+def train(args):
+    """Run each checkpoint on the same training split and evaluation panel."""
+    cfg = load_config(args.model, [f"training.steps={args.steps}", "training.shuffle=true",
+                                   f"training.accumulation={args.accumulation}", f"distributed.backend={args.backend}"])
+    cfg["output_dir"] = str(args.output)
+    check_assets(cfg)
+    with init_backend(cfg["distributed"]) as b:
+        if args.model != "pi05":
+            torch.use_deterministic_algorithms(True)
+        _seed(42)
+        if not b.rank:
+            args.output.mkdir(parents=True, exist_ok=False)
+        b.gather(True)
+        recipe = get_model(args.model)(cfg, b.device)
+        source = recipe.dataset
+        split = _split(Path(cfg["data"]["path"]), len(source)) if not b.rank else None
+        indices, held = b.gather(split)[0]
+        if len(held) % b.size:
+            raise ValueError("Validation must partition evenly across ranks")
+        excluded = {row["episode"] for row in held}
+        recipe.dataset = Subset(source, indices)
+        trainer = WorldTrainer(cfg, recipe, b)
+        batch = b.size * args.accumulation * cfg["training"]["micro_batch"]
+        if not b.rank:
+            _write(args.output / "spec.json", dict(config=cfg, provenance=provenance(cfg), global_batch=batch,
+                                                  held_out=held, train_windows=len(indices), draws=args.draws,
+                                                  deterministic=torch.are_deterministic_algorithms_enabled()))
+        windows = []
+        with torch.no_grad(), isolated_rng(b.api):
+            for row in held[b.rank::b.size]:
+                _seed(200000 + row["index"])
+                item = source[row["index"]]
+                if int(item["episode_index"]) != row["episode"] or item["task"] != row["task"]:
+                    raise ValueError("Validation source mismatch")
+                inputs, count = recipe.batch([item])
+                windows.append((row, inputs, count))
+        _seed(42 + b.rank)
+        if args.resume:
+            trainer.step = checkpoint.restore(args.resume, cfg, b, trainer.model, trainer.optimizer)
+        history, losses = [], []
+        start_step = trainer.step
+        try:
+            if args.steps <= start_step:
+                raise ValueError("Training target must exceed the restored step")
+            for step in range(start_step, args.steps + 1):
+                if step == start_step or step % args.interval == 0 or step in args.export_steps or step == args.steps:
+                    metrics = validate(trainer, windows, args.draws)
+                    history.append(metrics)
+                    if not b.rank:
+                        print("validation", step, metrics["loss"], metrics.get("loss_action"), flush=True)
+                        _write(args.output / "validation.json", history)
+                if step in args.export_steps or step == args.steps:
+                    dest = args.output / f"step-{step}"
+                    if not b.rank:
+                        dest.mkdir()
+                    with isolated_rng(b.api):
+                        checkpoint.export(recipe, b, trainer.model, dest, step)
+                if step == args.steps:
+                    break
+                if args.save_every and step != start_step and step % args.save_every == 0:
+                    checkpoint.save(args.output / f"resume-{step}", cfg, b, trainer.model, trainer.optimizer, step)
+                row = trainer.update()
+                if len(row.get("source_windows", [])) != batch or any(
+                        item["episode"] in excluded for item in row["source_windows"]):
+                    raise ValueError("Missing source evidence or training/validation overlap")
+                if not b.rank:
+                    losses.append(row["loss"])
+                    with (args.output / "training.jsonl").open("a", encoding="utf-8") as stream:
+                        print(json.dumps(row, allow_nan=False), file=stream)
+                    if row["step"] % 25 == 0:
+                        print("train", row["step"], row["loss"], row["step_time_ms"], flush=True)
+            if not b.rank:
+                _write(args.output / "result.json", dict(start_step=start_step, steps=trainer.step,
+                                                         checks=trainer.checks,
+                                                         training=trend(losses) if len(losses) > 1 else None,
+                                                         validation=[
+                                                             {k: v for k, v in r.items() if k != "observations"}
+                                                             for r in history]))
+        finally:
+            trainer.windows.close()
+
+
+def main():
+    """Run in a new directory under torchrun."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", choices=MODELS)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--backend", choices=["torch", "hyper"], default="torch")
+    parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument("--interval", type=int, default=100)
+    parser.add_argument("--draws", type=int, default=1)
+    parser.add_argument("--accumulation", type=int, default=1)
+    parser.add_argument("--export-steps", type=int, nargs="+", default=[])
+    parser.add_argument("--save-every", type=int, default=0)
+    parser.add_argument("--resume", type=Path)
+    args = parser.parse_args()
+    if args.steps < 2 or min(args.interval, args.draws, args.accumulation) < 1 or args.save_every < 0:
+        parser.error("Invalid training or validation interval")
+    if any(not 0 <= n <= args.steps for n in args.export_steps):
+        parser.error("Export step outside run")
+    train(args)
+
+
+if __name__ == "__main__":
+    main()

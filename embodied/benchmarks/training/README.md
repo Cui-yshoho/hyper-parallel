@@ -52,6 +52,25 @@ python -m benchmarks.training.suite --models cosmos3_edge --track backends --pha
   --steps 4 --split 2 --accumulation 2 --scratch /path/to/scratch --output outputs/edge-replay
 ```
 
+## 四个模型的 LIBERO Spatial 长程训练
+
+从 `embodied/` 目录启动，沿用各模型的权重、处理器和数据依赖。四个模型都需要 `ASSET_ROOT/data/LIBERO_LeRobot_v3/libero_spatial/meta/tasks.parquet` 确定十条任务指令。OpenWAM-α 和 Cosmos3-Edge 从 OpenWAM-LIBERO 中按指令选取 Spatial 子集。不同版本的数据集可能包含不同演示，不能把同名任务当作逐帧配对。
+
+以下示例固定全局 Batch 4、种子 42 和 1,000 次更新。π0.5 和 Cosmos3-Edge 使用两卡、累积两次。Fast-WAM 和 OpenWAM-α 使用四卡、累积一次。每次运行指定新的输出目录。
+
+```bash
+torchrun --standalone --nproc-per-node=2 -m benchmarks.training.policy_convergence pi05 \
+  --accumulation 2 --steps 1000 --interval 100 --export-steps 0 500 --save-every 500 --output outputs/pi05-long
+torchrun --standalone --nproc-per-node=4 -m benchmarks.training.policy_convergence fastwam \
+  --accumulation 1 --steps 1000 --interval 100 --export-steps 0 500 --save-every 500 --output outputs/fastwam-long
+```
+
+每个任务留出最后一条完整演示，每条取四个固定位置。对每个位置固定预处理和扩散采样种子，验证结束后恢复训练随机状态。每步检查实际训练窗口的轨迹编号，遇到留出轨迹或缺失记录即停止。留出范围仅覆盖本次训练，无法排除初始权重曾接触这些演示。
+
+- `spec.json` 记录配置、代码来源和留出位置。`training.jsonl` 记录每步训练指标和来源。`validation.json` 保留每个验证点的逐样本指标和按有效监督量加权的均值。
+- `step-*/export` 是仿真用的原生导出，末步自动导出。中间断点可用 `--resume outputs/pi05-long/resume-500` 在新目录续训，`--steps` 仍为总目标步数。`result.json` 的训练趋势仅统计本次进程执行的更新，少于两步时不计算趋势。
+- 留出损失用于观察泛化趋势。策略成功率需另外运行 LIBERO 闭环仿真，以环境的 `is_success` 为准。
+
 ## Cosmos3-Nano 八卡 DROID 训练对照
 
 [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano/tree/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1) 使用 NVIDIA Cosmos Framework 的 DROID 配方，单独记录，不计入 Edge 基线。安装 [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 和 LeRobot 依赖。将 `DROID_ROOT` 指向 [Cosmos3-DROID](https://huggingface.co/datasets/nvidia/Cosmos3-DROID/tree/5c11a20accb11497270a5247a7f1e66ad04c956c) 中含 `success/` 的 `droid_plus_lerobot_640x360_20260412/` 目录。
