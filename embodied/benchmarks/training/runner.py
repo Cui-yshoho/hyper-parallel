@@ -32,6 +32,7 @@ No training-quality verdict or cross-framework speedup is inferred.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
@@ -118,7 +119,7 @@ def _launch(command, directory, timeout, progress=None):
 
 
 def launch_worker(python: str, name: str, root: Path, directory: Path, count: int,
-                  timeout: int, diagnostic: bool = False, *, progress=None, trajectory=False) -> str:
+                  timeout: int, diagnostic: bool = False, *, progress=None, trajectory=False, spatial=False) -> str:
     """Run the selected backend once in a clean process or torchrun group."""
     command = [python]
     if name == "fastwam" and json.loads((root / "plan.json").read_text())["hardware"]["device"] == "cuda":
@@ -135,20 +136,22 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
     command.extend(["-m", "benchmarks.training.worker", str(root / "plan.json"), name, str(directory)])
     if diagnostic:
         command.append("--trajectory" if trajectory else "--diagnostic")
+    elif spatial:
+        command.append("--spatial")
     line = shlex.join(command)
     (directory / "command.txt").write_text(line, encoding="utf-8")
     _launch(command, directory, timeout, progress)
     return line
 
 
-def _run(plan, source, name, root, python, timeout):
+def _run(plan, source, name, root, python, timeout, *, spatial=False):
     commands, repeats = [], []
     evidence = None
     count = plan["hardware"]["devices"]
     for index in range(plan["measurement"]["repeats"]):
         directory = root / name / str(index)
         directory.mkdir(parents=True)
-        commands.append(launch_worker(python, name, root, directory, count, timeout))
+        commands.append(launch_worker(python, name, root, directory, count, timeout, spatial=spatial))
         records = []
         for rank in range(count):
             data = json.loads((directory / f"rank-{rank}.json").read_text(encoding="utf-8"))
@@ -185,12 +188,22 @@ def _check_work(plan, root, results):
             or plan["hardware"]["device"] != "npu" or len(names) != 2
             or any(results[name]["status"] != "measured" for name in names)):
         return
-    work = []
+    work, schedules = [], []
     for name in names:
         archive_path = root / name / "archive/records.json"
-        records = json.loads(archive_path.read_text(encoding="utf-8"))["repeats"]
+        archive_data = json.loads(archive_path.read_text(encoding="utf-8"))
+        records = archive_data["repeats"]
         work.extend(repeat[0]["work"] for repeat in records)
-    if not work or any(window != work[0] for window in work):
+        field = "spatial_schedule_sha256"
+        schedules.extend((archive_data.get("effective_config", {}).get(field),
+                          results[name].get("effective_config", {}).get(field)))
+        for index in range(len(records)):
+            path = root / name / str(index) / "schedule.json"
+            schedules.append(hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None)
+    if len(set(schedules)) != 1:
+        for name in names:
+            results[name] = dict(status="inconclusive", reason="Spatial schedules differ or evidence is missing")
+    elif not work or any(window != work[0] for window in work):
         for name in names:
             results[name] = dict(status="inconclusive", reason="Measured supervision differs across runs")
 
@@ -202,10 +215,15 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reference-python", "--lerobot-python", default=sys.executable)
     parser.add_argument("--timeout", type=int, default=3600, help="Seconds per repeat")
+    parser.add_argument("--spatial", action="store_true", help="Time the seeded Spatial trajectory without probes")
     args = parser.parse_args()
     source = args.plan.read_text(encoding="utf-8")
     plan = yaml.safe_load(source)
     validate_plan(plan)
+    if args.spatial and (plan["implementations"] != [REFERENCES.get(plan["model"], "").removesuffix("_step"), "torch"]
+                         or plan["model"] not in ("pi05", "fastwam", "openwam_alpha", "cosmos3_edge")
+                         or plan["hardware"]["device"] != "npu" or plan["batch"]["global"] != 1):
+        parser.error("--spatial requires a native LIBERO single-NPU plan with batch 1")
     if args.timeout <= 0 or any(k in os.environ for k in ("RANK", "WORLD_SIZE", "LOCAL_RANK")):
         parser.error("Launch once outside torchrun with a positive timeout")
     root = args.output.resolve()
@@ -220,7 +238,7 @@ def main() -> None:
             continue
         python = args.reference_python if name in ("lerobot", "fastwam", "openwam") else sys.executable
         try:
-            results[name] = _run(plan, source, name, root, python, args.timeout)
+            results[name] = _run(plan, source, name, root, python, args.timeout, spatial=args.spatial)
         except subprocess.TimeoutExpired as exc:
             results[name] = dict(status="timeout", reason=str(exc))
         except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:

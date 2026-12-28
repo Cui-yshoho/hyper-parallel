@@ -114,7 +114,7 @@ class _Loader:
             yield batch
 
 
-def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, list]:
+def observe(bootstrap, accelerator_cls, plan: dict, trace=None, *, spatial_output=None) -> tuple[dict, list]:
     """Wrap prepared loader and optimizer without replacing the official training loop."""
     window = plan["measurement"]
     run = SimpleNamespace(steps=0, warmup=window["warmup"], start=None, pending=False,
@@ -124,6 +124,10 @@ def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, l
     prepare, backward = accelerator_cls.prepare, accelerator_cls.backward
 
     def instrument(acc, *args, **kwargs):
+        if spatial_output is not None and len(args) >= 3 and isinstance(args[2], torch.utils.data.DataLoader):
+            from ..trajectory import spatial_order
+
+            args[2].batch_sampler.sampler = spatial_order(plan, spatial_output, args[2].dataset)
         prepared = prepare(acc, *args, **kwargs)
         if len(args) < 3 or run.hooked:
             return prepared
@@ -200,7 +204,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False, trajectory=Fal
                 _, losses = observe(bootstrap, Accelerator, plan, trace)
                 record = trace.record()
         else:
-            record, losses = observe(bootstrap, Accelerator, plan)
+            record, losses = observe(bootstrap, Accelerator, plan, spatial_output=output if trajectory else None)
     with (output / "metrics.jsonl").open("x", encoding="utf-8") as stream:
         for index, value in enumerate(losses, 1):
             print(json.dumps(dict(step=index, loss=value), allow_nan=False), file=stream)

@@ -157,12 +157,12 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
 def run(plan: dict, name: str, output: Path, *, diagnostic=False, trajectory=False) -> dict:
     """Run the external framework using its own installed dependencies."""
     argv = arguments(plan, output)
-    with native_runtime(plan) as lerobot_train:
+    with native_runtime(plan, spatial_output=output if trajectory and not diagnostic else None) as lerobot_train:
         return _execute(lerobot_train, argv, plan, name, output, diagnostic, trajectory)
 
 
 @contextmanager
-def _pi05_runtime(native, policy_cls, accelerator):
+def _pi05_runtime(native, policy_cls, accelerator, spatial=None):
     """Use the same converted weights, host normalization and expert optimizer in both phases."""
     build = native.make_optimizer_and_scheduler
     prepare = accelerator.prepare
@@ -184,7 +184,11 @@ def _pi05_runtime(native, policy_cls, accelerator):
         if len(args) >= 3 and isinstance(args[1], torch.optim.Optimizer):
             # The last π0.5 processor moves normalized inputs to the training device.
             loader = args[2]
-            if isinstance(loader, torch.utils.data.DataLoader) and not isinstance(loader.batch_sampler.sampler, list):
+            if spatial is not None:
+                from ..trajectory import spatial_order
+
+                loader.batch_sampler.sampler = spatial_order(*spatial, loader.dataset)
+            elif isinstance(loader, torch.utils.data.DataLoader) and not isinstance(loader.batch_sampler.sampler, list):
                 loader.batch_sampler.sampler = torch.utils.data.SequentialSampler(loader.dataset)
             kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
         return prepare(acc, *args, **kwargs)
@@ -197,7 +201,7 @@ def _pi05_runtime(native, policy_cls, accelerator):
 
 
 @contextmanager
-def native_runtime(plan):
+def native_runtime(plan, *, spatial_output=None):
     """Scope the NPU device and local processor overrides to the reference worker."""
     from lerobot.scripts import lerobot_train
 
@@ -218,7 +222,8 @@ def native_runtime(plan):
             from accelerate import Accelerator
             from lerobot.policies.pi05.modeling_pi05 import PI05Policy
 
-            stack.enter_context(_pi05_runtime(lerobot_train, PI05Policy, Accelerator))
+            spatial = (plan, spatial_output) if spatial_output is not None else None
+            stack.enter_context(_pi05_runtime(lerobot_train, PI05Policy, Accelerator, spatial))
         if plan["model"] == "groot_n17":
             from lerobot.policies.groot import processor_groot
 

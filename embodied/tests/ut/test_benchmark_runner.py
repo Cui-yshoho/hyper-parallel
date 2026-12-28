@@ -15,6 +15,7 @@
 
 """Integration checks with a real CPU trainer and a stand-in for the LeRobot runtime."""
 
+import hashlib
 import json
 import os
 import sys
@@ -59,6 +60,25 @@ class TestRunner(unittest.TestCase):
         path.write_text(json.dumps({"repeats": repeats}))
         _check_work(plan, self.root, results)
         self.assertEqual([results[k]["status"] for k in names], ["inconclusive"] * 2)
+
+    def test_spatial_schedule_must_match_archive_and_both_sides(self) -> None:
+        """Equal supervision counts alone cannot prove equal windows."""
+        names = ["openwam", "torch"]
+        plan = dict(model="cosmos3_edge", implementations=names, hardware=dict(device="npu"))
+        config = dict(spatial_schedule_sha256=hashlib.sha256(b"[]").hexdigest())
+        results = {name: dict(status="measured", effective_config=config) for name in names}
+        for name in names:
+            root = self.root / name
+            (root / "archive").mkdir(parents=True)
+            (root / "0").mkdir()
+            (root / "0/schedule.json").write_bytes(b"[]")
+            records = dict(effective_config=config, repeats=[[dict(work=[dict(frames=9)])]])
+            (root / "archive/records.json").write_text(json.dumps(records))
+        _check_work(plan, self.root, results)
+        self.assertEqual(results["torch"]["status"], "measured")
+        (self.root / "torch/0/schedule.json").write_bytes(b"[1]")
+        _check_work(plan, self.root, results)
+        self.assertEqual([results[name]["status"] for name in names], ["inconclusive"] * 2)
 
     def test_real_world_trainer(self) -> None:
         """Restart from the same seed and exclude warmup from throughput."""

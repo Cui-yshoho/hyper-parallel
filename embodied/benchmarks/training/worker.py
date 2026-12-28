@@ -15,6 +15,7 @@
 
 """Isolated worker for one fresh benchmark repeat."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -22,7 +23,6 @@ from pathlib import Path
 
 def inventory(model, diagnostic):
     """Bind repeats to local assets. Hash the contents only outside timed runs."""
-    import hashlib
     import os
 
     root = Path(os.environ["ASSET_ROOT"]).resolve()
@@ -87,15 +87,23 @@ def main() -> None:
         from .adapters.wan_native import run
     else:
         from .adapters.world import run
+    if flags not in ([], ["--trajectory"], ["--diagnostic"], ["--spatial"]):
+        raise ValueError("Unexpected worker arguments")
     trajectory = flags == ["--trajectory"]
     diagnostic = flags == ["--diagnostic"] or trajectory
     native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
     if native:
         assets = inventory(plan["model"], diagnostic)
-    if trajectory:
+    if trajectory or flags == ["--spatial"]:
         if not native or plan["hardware"]["devices"] != 1:
             raise ValueError("Trajectories require two native single-device runs")
-        result = run(plan, name, output, diagnostic=True, trajectory=True)
+        if not diagnostic and (plan["hardware"]["device"] != "npu" or plan["batch"]["global"] != 1
+                               or plan["model"] not in ("pi05", "openwam_alpha", "fastwam", "cosmos3_edge")):
+            raise ValueError("Expected a single-device Spatial timing plan")
+        result = run(plan, name, output, diagnostic=diagnostic, trajectory=True)
+        if not diagnostic:
+            schedule = (output / "schedule.json").read_bytes()
+            result["effective_config"]["spatial_schedule_sha256"] = hashlib.sha256(schedule).hexdigest()
     else:
         result = run(plan, name, output, diagnostic=True) if diagnostic else run(plan, name, output)
     if deterministic:

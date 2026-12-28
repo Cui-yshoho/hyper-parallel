@@ -39,7 +39,7 @@ def spatial_order(plan: dict, output: Path, dataset) -> list[int]:
         "episode_index", "dataset_from_index", "dataset_to_index"]).to_pylist()
     total = max(x["dataset_to_index"] for x in spans)
     train, held = _split(path, total)
-    steps = plan["measurement"]["updates"]
+    steps = plan["measurement"]["updates"] + plan["measurement"]["warmup"]
     if len(train) < steps:
         raise ValueError("Not enough distinct Spatial positions")
     generator = torch.Generator().manual_seed(plan["seed"])
