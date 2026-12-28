@@ -34,6 +34,7 @@ No training-quality verdict or cross-framework speedup is inferred.
 import argparse
 import hashlib
 import json
+import math
 import os
 import shlex
 import signal
@@ -145,15 +146,25 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
 
 
 def _run(plan, source, name, root, python, timeout, *, spatial=False):
-    commands, repeats = [], []
-    evidence = None
+    commands = []
     count = plan["hardware"]["devices"]
     for index in range(plan["measurement"]["repeats"]):
         directory = root / name / str(index)
         directory.mkdir(parents=True)
         commands.append(launch_worker(python, name, root, directory, count, timeout, spatial=spatial))
+    return _archive_runs(plan, source, name, root, commands)
+
+
+def _archive_runs(plan, source, name, root, commands):
+    """Validate and archive fresh process records, including separately launched repeats."""
+    if len(commands) != plan["measurement"]["repeats"]:
+        raise ValueError("Incomplete benchmark launches")
+    repeats = []
+    evidence = None
+    for index in range(len(commands)):
+        directory = root / name / str(index)
         records = []
-        for rank in range(count):
+        for rank in range(plan["hardware"]["devices"]):
             data = json.loads((directory / f"rank-{rank}.json").read_text(encoding="utf-8"))
             record = data.pop("record")
             proof = record["optimizer"]
@@ -181,6 +192,23 @@ def _run(plan, source, name, root, python, timeout, *, spatial=False):
                 effective_config=evidence["effective_config"], inventory=evidence.get("inventory"))
 
 
+def _check_spatial_losses(plan, root):
+    """Compare warmup and measured losses outside the timer, including all fresh repeats."""
+    expected = None
+    steps = plan["measurement"]["warmup"] + plan["measurement"]["updates"]
+    for name in plan["implementations"]:
+        for index in range(plan["measurement"]["repeats"]):
+            path = root / name / str(index) / "metrics.jsonl"
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            if len(rows) != steps:
+                raise ValueError(f"Incomplete Spatial losses for {name} repeat {index}")
+            for step, row in enumerate(rows, 1):
+                if (row["step"] != step or not math.isfinite(row["loss"])
+                        or (expected is not None and row["loss"] != expected[step - 1]["loss"])):
+                    raise ValueError(f"Spatial loss mismatch on {name} repeat {index} step {step}")
+            expected = rows
+
+
 def _check_work(plan, root, results):
     """Do not publish native pairs that timed different effective training work."""
     names = plan["implementations"]
@@ -206,6 +234,12 @@ def _check_work(plan, root, results):
     elif not work or any(window != work[0] for window in work):
         for name in names:
             results[name] = dict(status="inconclusive", reason="Measured supervision differs across runs")
+    elif schedules[0] is not None:
+        try:
+            _check_spatial_losses(plan, root)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            for name in names:
+                results[name] = dict(status="inconclusive", reason=str(exc))
 
 
 def main() -> None:

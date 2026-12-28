@@ -137,6 +137,20 @@ def _snapshot(root, out, named, pi, name):
     return state
 
 
+def _reference(root, pi):
+    model, named = load_upstream(pi)
+    checkout = Path(inspect.getfile(type(model))).parent
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+    model.to("npu:0")
+    groups = optimizer_groups(model, named, pi)
+    if groups != _read(root / "groups.json"):
+        raise ValueError("Parameter groups or AdamW configuration differ")
+    for group in groups:
+        group["params"] = [named[n] for n in group.pop("names")]
+    optimizer = torch.optim.AdamW(groups, foreach=False, fused=False)
+    return model, named, optimizer, commit
+
+
 def _compare(root):
     plan = _read(root / "plan.json")
     target, candidate = plan["implementations"]
@@ -150,16 +164,7 @@ def _compare(root):
     out.mkdir()
     torch.npu.set_device(0)
     _seed(plan["seed"])
-    model, named = load_upstream(pi)
-    checkout = Path(inspect.getfile(type(model))).parent
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
-    model.to("npu:0")
-    groups = optimizer_groups(model, named, pi)
-    if groups != _read(root / "groups.json"):
-        raise ValueError("Parameter groups or AdamW configuration differ")
-    for group in groups:
-        group["params"] = [named[n] for n in group.pop("names")]
-    optimizer = torch.optim.AdamW(groups, foreach=False, fused=False)
+    model, named, optimizer, commit = _reference(root, pi)
     params = [p for n, p in sorted(named.items()) if p.requires_grad]
     initial = _snapshot(root, out, named, pi, "initial.json")
     with (root / "candidate/trace-0.jsonl").open() as rows, (out / "trace.jsonl").open("x") as log:

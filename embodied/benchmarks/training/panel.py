@@ -23,6 +23,7 @@ from pathlib import Path
 import yaml
 
 from .metrics import summarize_repeats
+from .official_evidence import measure_official
 from .report import validate_execution
 from .runner import _check_work, support
 from .suite import CONFIGS
@@ -86,6 +87,8 @@ def _nano(root: Path) -> tuple:
 
 def measure(root: Path) -> tuple:
     """Validate the short-run gate, configuration, repetitions and identical native workload."""
+    if (root / "reference/0/result.json").is_file():
+        return measure_official(root)
     if (root / "plan.json").is_file():
         return _nano(root)
     stage = root / "performance"
@@ -123,14 +126,23 @@ def measure(root: Path) -> tuple:
         if entry["statistics"] != summary["statistics"]:
             raise ValueError(f"Summary mismatch for {model} {name}")
         runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
+    spatial = "spatial_schedule_sha256" in entry.get("effective_config", {})
+    if spatial != bool(check.get("trajectory")):
+        raise ValueError("Accuracy and timing must use the same Spatial sampling mode")
+    if spatial:
+        windows = _read(stage / name / "0/schedule.json")["windows"]
+        expected = [row["sources"] for row in check["observations"][:60]]
+        if len(windows) != 60 or [[w] for w in windows] != expected:
+            raise ValueError("Timed Spatial windows differ from the accuracy trajectory")
     return model, track, dict(steps=check["steps"], runs=runs)
 
 
 def main() -> None:
-    """Keep the GR00T tables and replace all other tables with the requested runs."""
+    """Rebuild validated tracks, optionally keeping other results from the template."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", type=Path, nargs="+", help="Model directories containing accuracy/ and performance/")
     parser.add_argument("--source", required=True, help="Date and revision displayed in the footer")
+    parser.add_argument("--merge", action="store_true", help="Keep other tracks from the template")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     tables = {}
@@ -141,6 +153,11 @@ def main() -> None:
         tables[model][track] = dict(source=args.source, **item)
     html = TEMPLATE.read_text(encoding="utf-8")
     match = re.search(r"^const measured = (.*?);$", html, re.MULTILINE | re.DOTALL)
+    if args.merge:
+        previous = json.loads(match.group(1))
+        for model, tracks in tables.items():
+            previous.setdefault(model, {}).update(tracks)
+        tables = previous
     data = json.dumps(tables, ensure_ascii=False, allow_nan=False, indent=2).replace("<", r"\u003c")
     args.output.write_text(html[:match.start(1)] + data + html[match.end(1):], encoding="utf-8")
 

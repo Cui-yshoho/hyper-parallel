@@ -1,14 +1,14 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。面板中 GR00T 的训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。查看[最新训练性能](#training-performance-1228)和每轮原始数据。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
 | 当前对照 | 已有证据 | 基线状态 |
 | --- | --- | --- |
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
-| π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 100 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
-| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 保留旧初始化的历史计时，暂不更新性能值 |
+| π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 1,000 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
+| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 已按修正后的初始化重测三轮 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
 世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。当前面板尚未收录独立的纯视频训练对照。
@@ -39,7 +39,7 @@
 | Cosmos3-Edge | OpenWAM 74457862 单系统配方 | 独立读数与训练，视频和动作联合目标 | 0.388195 | 1.401147 | 760 个张量全部一致 |
 | Cosmos3-Nano | NVIDIA Cosmos Framework b52271d8 | DROID 八卡，共用执行器，分别执行训练更新 | 26.365686 | 1.346688 | 每卡抽检 410 个参数分片，未比较全量参数 |
 
-LIBERO Spatial 使用单卡 batch 1，从每个任务留出一条完整示范，训练窗口按固定种子无放回抽取。独立训练两侧分别读原始数据，核对窗口、输入、掩码、有效监督量、噪声、时间步和学习率。每步对每个可训练参数轮换抽检最多 32 个位置的梯度、更新前后权重、增量和 Adam 两阶矩。初始化、第 100 步及训练终点对每个具名参数做完整 SHA-256 校验，冻结参数须保持不变。π0.5 对 LeRobot、Edge 对 OpenWAM 的独立训练还通过了第 1,000 步全量参数核对。Edge 原先按模型注册顺序裁剪梯度，改为 OpenWAM 的动作分支优先顺序后，首步梯度差异和第 10 步起的损失偏差均消失。
+LIBERO Spatial 使用单卡 batch 1，从每个任务留出一条完整示范，训练窗口按固定种子无放回抽取。独立训练两侧分别读原始数据，核对窗口、输入、掩码、有效监督量、噪声、时间步和学习率。每步对每个可训练参数轮换抽检最多 32 个位置的梯度、更新前后权重、增量和 Adam 两阶矩。初始化、第 100 步及训练终点对每个具名参数做完整 SHA-256 校验，冻结参数须保持不变。π0.5 对 LeRobot、Fast-WAM 对 FastWAM、OpenWAM-α 和 Edge 对 OpenWAM 均完成了 1,000 步独立训练，逐步损失差为 0，第 1,000 步全量参数一致。Edge 原先按模型注册顺序裁剪梯度，改为 OpenWAM 的动作分支优先顺序后，首步梯度差异和第 10 步起的损失偏差均消失。
 
 OpenPI 与 Isaac-GR00T 分别在独立环境加载原始权重。参考侧使用官方模型，按约定的冻结范围、AdamW 参数组、恒定学习率和梯度裁剪执行更新。两端共用已处理的 LIBERO 输入，覆盖模型计算和训练更新，未独立复现两套官方数据处理和完整训练脚本。OpenPI 复用已处理的图像、动作、噪声和时间步，关闭二次图像增强。Isaac-GR00T 独立采样噪声和时间步，关闭仅适用 CUDA 的 Conv3d 布局优化。官方模式分别通过 `--set model_args.loss_reduction=openpi` 和 `--set model_args.numerics=isaac` 选择。后者保留 Transformers 4.57 的 FP32 位置编码加法、插值坐标和动作噪声采样方式。两个模型的默认设置仍复现原 LeRobot 配方。
 
@@ -61,7 +61,64 @@ python -m benchmarks.training.official capture --model isaac --steps 100 --outpu
 "$ISAAC_PYTHON" -m benchmarks.training.official compare --output outputs/gr-official
 ```
 
-以上记录只验证对应配方的训练数值。未用本轮结果替换性能、长期收敛或闭环成功率。Edge 对应 OpenWAM 的联合训练配方。Nano 对应 NVIDIA 执行器的 DROID 配方，未覆盖独立纯视频训练。
+以上记录只验证对应配方的训练数值。性能另行计时，长期收敛和闭环成功率单独评估。Edge 对应 OpenWAM 的联合训练配方。Nano 对应 NVIDIA 执行器的 DROID 配方，未覆盖独立纯视频训练。
+
+<a id="training-performance-1228"></a>
+
+## 2026-12-28 训练性能
+
+基于 `d05485f3` 和本轮计时适配。环境为 Ascend 910、CANN 9.1.0、PyTorch 2.10.0、torch-npu 2.10.0.post7。参考端版本见上方精度表。每组通过 100 步零容差精度检查后，从原始权重分别启动 3 个独立进程，每轮预热 10 步、计时 50 步。单卡全局 batch 1，Nano 八卡全局 batch 8。计时不含初始化、导出、权重摘要和仿真。
+
+每格按**参考端 / WorldTrainer** 排列。吞吐和平均步时取三轮中位数，显存取各轮、各卡的最大分配峰值。吞吐变化按 WorldTrainer 中位数除以参考端中位数后减 1 计算。各行的训练目标或数据管线有差异，只比较同行两端。多组实验在同一台机器的不同卡上并发执行，共享主机和存储。轮间波动见[面板](EmbodiedBench.html)，小幅差异需在独占环境复测。
+
+| 模型与参考端 | 计时范围 | 吞吐（样本/秒） | 吞吐变化 | 步时（ms） | 显存（GiB/卡） |
+| --- | --- | ---: | ---: | ---: | ---: |
+| GR00T N1.7 · Isaac-GR00T | 模型输入回放 | 2.515 / 2.469 | -1.8% | 397.6 / 405.0 | 30.952 / 30.952 |
+| π0.5 · OpenPI | 模型输入回放 | 2.891 / 3.551 | +22.9% | 345.9 / 281.6 | 18.700 / 22.475 |
+| π0.5 · LeRobot | 独立在线 | 2.239 / 2.087 | -6.8% | 446.7 / 479.1 | 22.476 / 22.476 |
+| Fast-WAM · FastWAM | 独立在线 | 0.517 / 0.318 | -38.6% | 1935.1 / 3149.3 | 56.968 / 46.387 |
+| OpenWAM-α · OpenWAM | 独立在线 | 0.334 / 0.229 | -31.6% | 2992.0 / 4375.5 | 56.971 / 46.062 |
+| Cosmos3-Edge · OpenWAM | 独立在线 | 1.367 / 1.233 | -9.8% | 731.7 / 811.1 | 15.316 / 15.324 |
+| Cosmos3-Nano · NVIDIA Cosmos Framework | 共享执行器在线 | 2.426 / 2.436 | +0.4% | 3297.5 / 3284.0 | 30.200 / 30.232 |
+
+Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 和 10.91 GiB 峰值显存。汇总三轮各 50 步的 WorldTrainer 日志，`sum(data_wait_ms) / sum(step_time_ms)` 分别为 43.0% 和 35.9%。该计时包含取数和组批时的主机等待，也可能包含设备同步。参考端缺少相同分段统计，尚不能据此归因两端的吞吐差距。
+
+- **官方模型输入回放**。GR00T 和 π0.5 使用前 60 个已核对的 CPU 批次，包含主机到 NPU 传输、前反向、裁剪和 AdamW 更新，排除读盘、解码和预处理。每步检查损失，计时后对照末步梯度、参数和 Adam 两阶矩抽样摘要。OpenPI 的 32 维目标与 LeRobot 的 7 维目标分开记录。
+- **独立在线训练**。两端使用各自的数据管线，读取精度实验前 60 个 Spatial 窗口。核对每轮窗口、有效监督量和两端逐步损失。OpenWAM 每步重设随机种子，WorldTrainer 计时路径对齐后复测。Fast-WAM 两端计时均沿用连续随机数流，和逐步重设种子的精度实验分别核验。
+- **Nano DROID**。两端共用 NVIDIA Cosmos Framework 执行器，计入在线取数、视频编码、训练更新和通信。吞吐按 400 个样本除以最慢卡的完整窗口耗时计算。复核 8 卡各 100 步输入和更新记录、初始化频率及各轮监督量。该记录不覆盖纯视频预测。
+
+### 复跑与更新面板
+
+先完成上节的精度对照。官方模型计时在各自环境中执行，每个命令只跑一轮。以下示例沿用上节的输出目录，两次调用分别使用对应的官方 Python。WorldTrainer 使用当前环境。
+
+```bash
+set -e
+time_official_model() {
+  local capture="$1" upstream="$2" output="$3"
+  mkdir -p "$output"
+  ln -s "$(realpath "$capture")" "$output/accuracy"
+  for repeat in 0 1 2; do
+    "$upstream" -m benchmarks.training.official_perf --capture "$capture" --output "$output" \
+      --side reference --repeat "$repeat"
+    python -m benchmarks.training.official_perf --capture "$capture" --output "$output" \
+      --side worldtrainer --repeat "$repeat"
+  done
+}
+time_official_model outputs/gr-official "$ISAAC_PYTHON" outputs/gr-replay
+time_official_model outputs/pi-official "$OPENPI_PYTHON" outputs/pi-replay
+```
+
+独立训练以 Edge 为例。将计划替换为 π0.5、Fast-WAM 或 OpenWAM-α 时，对应的精度记录也要一起替换。Nano 在同一命令内完成精度检查和计时。面板从原始记录重算结果，`--merge` 保留模板中未指定的历史对照及其日期。
+
+```bash
+mkdir -p outputs/edge-bench
+ln -s "$(realpath outputs/edge-100)" outputs/edge-bench/accuracy
+python -m benchmarks.training.runner benchmarks/training/configs/native/cosmos3_edge.yaml \
+  --spatial --output outputs/edge-bench/performance
+python -m benchmarks.training.cosmos3_nano --accuracy-steps 100 --output outputs/droid-bench
+python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HEAD)" \
+  --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
+```
 
 ## π0.5、Fast-WAM、OpenWAM-α 和 Cosmos3-Edge 单卡对照
 
@@ -249,7 +306,7 @@ torchrun --standalone --nproc-per-node=4 -m benchmarks.training.nano_spatial \
 
 ## Cosmos3-Nano 八卡 DROID 训练对照
 
-以下为 12 月 26 日的历史数据。后续定位到 NPU 初始化遗漏，两端当时共用模型构造逻辑，短程一致性无法排除共同的初始化错误。此处保留原始结果，尚未用修正后的实现重测。
+以下为 12 月 26 日的历史数据。后续定位到 NPU 初始化遗漏，两端当时共用模型构造逻辑，短程一致性无法排除共同的初始化错误。此处保留原始结果，修正后的数据见[12 月 28 日性能表](#training-performance-1228)。
 
 [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano/tree/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1) 使用 NVIDIA Cosmos Framework 的 DROID 配方，单独记录，不计入 Edge 基线。安装 [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 和 LeRobot 依赖。将 `DROID_ROOT` 指向 [Cosmos3-DROID](https://huggingface.co/datasets/nvidia/Cosmos3-DROID/tree/5c11a20accb11497270a5247a7f1e66ad04c956c) 中含 `success/` 的 `droid_plus_lerobot_640x360_20260412/` 目录。
 

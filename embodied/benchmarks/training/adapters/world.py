@@ -83,6 +83,9 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
 
         def update():
             observed.clear()
+            # Match OpenWAM's single-rank per-step seed and the aligned LeRobot flow draws.
+            if trajectory and plan["model"] in ("openwam_alpha", "cosmos3_edge", "pi05"):
+                torch.manual_seed(seed + trainer.step)
             row = trainer.update()
             proof.boundary(trainer.step, trainer.optimizer)
             if trainer.step > window["warmup"]:

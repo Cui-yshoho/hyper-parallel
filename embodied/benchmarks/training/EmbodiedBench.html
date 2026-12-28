@@ -8,6 +8,10 @@
 @media(max-width:850px){.evidence{grid-template-columns:1fr}#charts td small{display:block;margin:0}#charts th,#charts td{padding:10px;font-size:13px}dl{gap:15px;flex-wrap:wrap}.model button{flex:1;white-space:nowrap}}
 [hidden]{display:none!important}
 #controls{margin-top:20px;gap:10px}
+#controls .modes,#tracks{display:flex;flex-wrap:wrap;gap:4px}
+#tracks{margin-top:18px}
+#delta{margin:8px 0;color:var(--ink);font-size:14px}
+#delta:empty{display:none}
 #summary,#scope{font-size:13px;color:var(--muted);margin:14px 0 0}
 #summary{font-weight:500}
 #charts{margin-top:10px}
@@ -17,7 +21,7 @@
 #charts td:nth-child(2){width:25%}
 .meter{display:flex;align-items:center;gap:15px;justify-content:flex-end}
 .meter span{flex:1;background:#eceef7;height:8px;border-radius:4px;min-width:52px}
-.modes button:disabled{color:#7b8798;cursor:default}
+.modes button{white-space:nowrap}
 .meter i{display:block;background:#259483;height:100%;border-radius:4px}
 .meter .worldtrainer{background:var(--violet)}
 .meter b{min-width:56px}
@@ -65,20 +69,23 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
   </div>
   <div id="controls" class="flex">
     <div class="modes" aria-label="测试配置">
-      <button data-mode="ddp">8 卡 DDP · Batch 16</button>
-      <button data-mode="single">单卡 · Batch 1</button>
+      <button data-mode="official">Isaac-GR00T · 单卡模型</button>
+      <button data-mode="ddp">LeRobot · 8 卡 DDP</button>
+      <button data-mode="single">LeRobot · 单卡</button>
       <button data-mode="local" hidden>本地 8 卡结果</button>
     </div>
     <button id="import" title="选择 groot_ddp_perf 汇总的 performance.json">导入性能结果</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
   <div class="modes" id="tracks" aria-label="单卡对照方式" hidden>
+    <button data-track="official">OpenPI · 单卡模型</button>
     <button data-track="native">独立训练管线</button>
     <button data-track="reference">共享输入对照</button>
   </div>
   <p id="errors" role="alert"></p>
   <div id="summary" aria-live="polite"></div>
   <div class="card scroll" id="charts"></div>
+  <div id="delta"></div>
   <div id="notes"><small>— 表示暂无可比实测数据。吞吐量、平均步时取三轮中位数，单卡峰值分配显存取所有轮次和设备中的最大值。</small></div>
   <details class="card" id="detail"><summary>逐轮实测数据</summary><div class="scroll" id="rounds"></div></details>
   <div id="accuracy" class="callout"></div>
@@ -89,7 +96,7 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
 </main>
 <script>
 const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano'];
-const official = ['Isaac-GR00T', 'openpi', 'OpenWAM', 'FastWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
+const official = ['Isaac-GR00T', 'OpenPI'];
 const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
 // Each entry holds [seconds for 50 updates, peak allocated bytes] for one independent launch.
@@ -134,38 +141,38 @@ const source = {
   ddp: '2026-12-26 · 8 卡 DDP · f5bb0e1d + 计时入口',
   local: '本地导入 · 仅在当前页面保留'
 };
-// Single-device evidence. Keys are model IDs, then comparison tracks.
+// Validated pairs. Keys are model IDs, then comparison tracks.
 const measured = {
   "pi05": {
     "native": {
-      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
-      "steps": 4,
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
       "runs": {
         "reference": [
           [
-            23.316280445083976,
+            22.333819310180843,
             24133722624
           ],
           [
-            23.451970622874796,
+            22.985899922437966,
             24133722624
           ],
           [
-            23.684290199540555,
+            22.238680766895413,
             24133722624
           ]
         ],
         "worldtrainer": [
           [
-            23.084693763405085,
+            24.226269386708736,
             24133722624
           ],
           [
-            23.16539374459535,
+            23.955163051374257,
             24133722624
           ],
           [
-            23.376054492779076,
+            23.78894187975675,
             24133722624
           ]
         ]
@@ -204,38 +211,73 @@ const measured = {
           ]
         ]
       }
+    },
+    "official": {
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
+      "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+      "runs": {
+        "reference": [
+          [
+            17.2967839948833,
+            20078895104
+          ],
+          [
+            18.110682675614953,
+            20078895104
+          ],
+          [
+            17.10017623845488,
+            20078895104
+          ]
+        ],
+        "worldtrainer": [
+          [
+            14.078601096756756,
+            24132143616
+          ],
+          [
+            14.218542121350765,
+            24132143616
+          ],
+          [
+            13.984981737099588,
+            24132143616
+          ]
+        ]
+      }
     }
   },
   "fastwam": {
     "native": {
-      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
-      "steps": 2,
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
       "runs": {
         "reference": [
           [
-            94.85057886783034,
+            94.81172414217144,
             61169105920
           ],
           [
-            93.20182379707694,
+            97.07640184648335,
             61169105920
           ],
           [
-            93.40239047259092,
+            96.75323247816414,
             61169105920
           ]
         ],
         "worldtrainer": [
           [
-            182.19230015017092,
+            155.0268159462139,
             49808179200
           ],
           [
-            159.33551519084722,
+            173.03160936385393,
             49808179200
           ],
           [
-            154.2097869683057,
+            157.46395713463426,
             49808179200
           ]
         ]
@@ -278,34 +320,34 @@ const measured = {
   },
   "openwam_alpha": {
     "native": {
-      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
-      "steps": 2,
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
       "runs": {
         "reference": [
           [
-            149.9895104188472,
+            149.59986930713058,
             61171610624
           ],
           [
-            152.88886074349284,
+            148.12563683651388,
             61171610624
           ],
           [
-            154.43626783881336,
+            150.72883081901819,
             61171610624
           ]
         ],
         "worldtrainer": [
           [
-            227.199852950871,
+            217.83322504721582,
             49458756608
           ],
           [
-            220.09209623374045,
+            218.77645175065845,
             49458756608
           ],
           [
-            217.6738163176924,
+            224.9769754083827,
             49458756608
           ]
         ]
@@ -348,34 +390,34 @@ const measured = {
   },
   "cosmos3_edge": {
     "native": {
-      "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
-      "steps": 2,
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
       "runs": {
         "reference": [
           [
-            37.90825517103076,
+            38.939130222424865,
             16445302784
           ],
           [
-            35.67315879184753,
+            34.53145723696798,
             16445302784
           ],
           [
-            35.795375500805676,
+            36.58544080238789,
             16445302784
           ]
         ],
         "worldtrainer": [
           [
-            42.136517592705786,
+            44.536558240652084,
             16453930496
           ],
           [
-            40.21284256037325,
+            39.36770766694099,
             16453930496
           ],
           [
-            42.59517296217382,
+            40.55581436119974,
             16453930496
           ]
         ]
@@ -418,35 +460,72 @@ const measured = {
   },
   "cosmos3_nano": {
     "reference": {
-      "source": "2026-12-26 · d62e8f18 + Nano 适配",
-      "steps": 2,
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
       "runs": {
         "reference": [
           [
-            163.22247442696244,
+            164.8741145459935,
             32426670080
           ],
           [
-            160.09493609983474,
+            167.31129100359976,
             32426670080
           ],
           [
-            155.96567009482533,
+            158.86658863257617,
             32426670080
           ]
         ],
         "worldtrainer": [
           [
-            161.81321335956454,
+            170.04896463267505,
             32461756416
           ],
           [
-            157.72574546840042,
+            164.20018943212926,
             32461756416
           ],
           [
-            159.2956846775487,
+            156.95538073964417,
             32461756416
+          ]
+        ]
+      }
+    }
+  },
+  "groot_n17": {
+    "official": {
+      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "steps": 100,
+      "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
+      "runs": {
+        "reference": [
+          [
+            18.861823190003633,
+            33234963456
+          ],
+          [
+            19.881509074941278,
+            33234963456
+          ],
+          [
+            20.64360263105482,
+            33234963456
+          ]
+        ],
+        "worldtrainer": [
+          [
+            21.935390090569854,
+            33234964480
+          ],
+          [
+            20.245211770758033,
+            33234964480
+          ],
+          [
+            20.24875064380467,
+            33234964480
           ]
         ]
       }
@@ -456,11 +535,11 @@ const measured = {
 const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano'];
 const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework'];
 let track = 'native';
-let model = 0, mode = runs.ddp ? 'ddp' : 'single';
+let model = 0, mode = measured.groot_n17?.official ? 'official' : runs.ddp ? 'ddp' : 'single';
 
 function metrics(row) {
   const [seconds, bytes] = row;
-  const batch = ids[model] === 'cosmos3_nano' ? 8 : model !== 0 || mode === 'single' ? 1 : 16;
+  const batch = ids[model] === 'cosmos3_nano' ? 8 : model !== 0 || mode === 'single' || mode === 'official' ? 1 : 16;
   return {rate: 50 * batch / seconds, ms: seconds * 1000 / 50, gib: bytes / 2 ** 30};
 }
 
@@ -1603,30 +1682,31 @@ function render() {
     b.setAttribute('aria-pressed', b.dataset.mode === mode);
   });
   const tracks = measured[ids[model]] || {};
-  const active = tracks[track];
+  const replay = groot ? mode === 'official' : track === 'official';
+  const legacy = groot && !replay;
+  const active = tracks[groot ? mode : track];
+  q('[data-mode="official"]').hidden = !measured.groot_n17?.official;
   const shared = track === 'reference';
-  const label = nano ? '共享执行器 · 训练步骤' : shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
+  const label = replay ? '模型输入回放' : nano ? '共享执行器 · 训练步骤' : shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
   q('#tracks').hidden = groot || nano || !Object.keys(tracks).length;
   q('#tracks').querySelectorAll('button').forEach(b => {
-    b.disabled = !tracks[b.dataset.track];
+    b.hidden = !tracks[b.dataset.track];
     b.classList.toggle('active', b.dataset.track === track);
     b.setAttribute('aria-pressed', b.dataset.track === track);
   });
-  const reference = ['reference', upstream[model], label];
-  const pair = groot ? implementations : [reference, implementations[1]];
-  const impls = groot ? [['official',official[model],'官方实现'], ...pair] : [...pair];
-  if (!groot && official[model] !== upstream[model]) impls.unshift(['official', official[model], '官方实现']);
-  const data = groot ? runs[mode] : active?.runs || {};
+  const reference = ['reference', replay ? official[model] : upstream[model], label];
+  const pair = legacy ? implementations : [reference, implementations[1]];
+  const data = legacy ? runs[mode] : active?.runs || {};
   const timed = Object.keys(data).length === 2;
   const values = Object.fromEntries(Object.entries(data).map(([key,rows]) => [key,stats(rows)]));
   const maxRate = Math.max(...Object.values(values).map(v => v.rate));
-  q('#summary').textContent = groot
+  q('#summary').textContent = legacy
     ? 'Ascend 910  /  LIBERO Spatial  /  ' + (single ? '单卡原生训练' : '每卡微批 1 · 梯度累积 2 次 · 全局 Batch 16')
     : nano && active ? 'Ascend 910  /  Cosmos3-DROID  /  8 卡 FSDP2 · 全局 Batch 8  /  ' + label
     : active ? 'Ascend 910  /  ' + (model === 2 || model === 4 ? 'OpenWAM-LIBERO' : 'LIBERO Spatial') +
       '  /  单卡 · Batch 1  /  ' + label : names[model] + ' 尚无相同配置下的性能实测。';
   q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
-    impls.map(([key,name,role]) => {
+    pair.map(([key,name,role]) => {
       const v = values[key];
       const label = '<tr class="'+(v ? 'measured' : 'empty')+'"><td>'+name+'<small>'+role+'</small></td>';
       if (!v) return label + '<td>—</td>'.repeat(4) + '</tr>';
@@ -1636,20 +1716,32 @@ function render() {
   const headers = Array.from(q('#charts').querySelectorAll('th'), cell => cell.textContent);
   q('#charts').querySelectorAll('tbody td').forEach(cell => {cell.dataset.label = headers[cell.cellIndex];});
   q('#detail').hidden = !timed;
+  const base = values[pair[0][0]], wt = values.worldtrainer;
+  const signed = (value, digits) => {
+    const rounded = Number(value.toFixed(digits));
+    return (rounded > 0 ? '+' : '') + rounded.toFixed(digits);
+  };
+  q('#delta').textContent = timed && !legacy
+    ? 'WorldTrainer 相对 ' + pair[0][1] + '　吞吐 ' + signed((wt.rate/base.rate-1)*100,1) +
+      '%　·　峰值显存差 ' + signed(wt.gib-base.gib,3) + ' GiB/卡' : '';
   q('#accuracy').hidden = groot ? mode === 'local' : !active;
   q('#rounds').innerHTML = timed ? '<table><thead><tr><th>实现 / 轮次</th><th>计时窗口（秒）</th><th>全局吞吐（样本/秒）</th><th>平均步时（ms）</th><th>峰值显存（GiB/卡）</th></tr></thead><tbody>' +
     [0,1,2].map(i => pair.map(([key,name]) => {
       const row = data[key][i], m = metrics(row);
       return '<tr><td>'+name+' / '+(i+1)+'</td><td>'+row[0].toFixed(3)+'</td><td>'+m.rate.toFixed(3)+'</td><td>'+m.ms.toFixed(1)+'</td><td>'+m.gib.toFixed(3)+'</td></tr>';
     }).join('')).join('') + '</tbody></table>' : '';
-  if (!groot) {
+  if (!legacy) {
     q('#accuracy').textContent = active ? label + '　' + active.steps +
       ' 步零容差抽检通过，覆盖损失、梯度、参数更新和优化器状态。短程精度对照不包含策略等价性验证。' : '';
-    q('#scope').textContent = !active ? '' : nano
-      ? 'DROID 动作微调 · 历史计时。两端共用 NVIDIA 执行器，旧版 NPU 初始化存在遗漏，修正后待双端复核。纯视频训练基线尚未建立。'
+    q('#scope').textContent = !active ? '' : replay
+      ? official[model] + ' ' + active.commit.slice(0,8) + ' · 两端使用相同的预处理结果，计入主机到 NPU 的传输、前反向和优化器更新。排除读盘、解码与预处理。' +
+        (groot ? '训练使用 Isaac 数值配方。下方闭环记录来自 LeRobot 对照。' : '按 32 维动作目标计算均值，与 LeRobot 的 7 维配方分开比较。')
+      : nano
+      ? 'DROID 动作微调 · 两端共用 NVIDIA Cosmos Framework 执行器。已复核 NPU 初始化与各卡训练窗口。按最慢卡计时，未覆盖纯视频训练。'
       : shared
-      ? '两侧共用数据处理和模型构造。参考侧执行上游训练步骤，结果仅用于比较更新路径。'
-      : '两侧独立加载数据并训练。' + (model === 1 ? 'π0.5 使用 LeRobot 转换权重与固定学习率。'
+      ? '历史记录 · 两侧共用数据处理和模型构造。参考侧执行上游训练步骤，结果仅用于比较更新路径。'
+      : '两侧独立加载数据并训练，包含在线取数。' + (model === 1 ? 'LeRobot 转换权重，按 7 维动作目标计算均值。'
+        : model === 4 ? '参考端为 OpenWAM 单系统配方，联合训练视频与动作。'
         : '上游训练脚本使用单卡 Ascend 适配与 Accelerate，未使用 DeepSpeed。');
     q('#source').textContent = active ? active.source : 'EmbodiedBench / Training';
     return;
@@ -1685,7 +1777,7 @@ q('#models').innerHTML = names.map((n,i) => '<button data-id="'+i+'">'+n+'</butt
 q('#models').onclick = e => {
   if (e.target.tagName !== 'BUTTON') return;
   model = +e.target.dataset.id;
-  track = measured[ids[model]]?.native ? 'native' : 'reference';
+  track = measured[ids[model]]?.official ? 'official' : measured[ids[model]]?.native ? 'native' : 'reference';
   q('#errors').textContent = '';
   render();
 };

@@ -65,6 +65,7 @@ class TestRunner(unittest.TestCase):
         """Equal supervision counts alone cannot prove equal windows."""
         names = ["openwam", "torch"]
         plan = dict(model="cosmos3_edge", implementations=names, hardware=dict(device="npu"))
+        plan["measurement"] = dict(warmup=1, updates=1, repeats=1)
         config = dict(spatial_schedule_sha256=hashlib.sha256(b"[]").hexdigest())
         results = {name: dict(status="measured", effective_config=config) for name in names}
         for name in names:
@@ -72,10 +73,16 @@ class TestRunner(unittest.TestCase):
             (root / "archive").mkdir(parents=True)
             (root / "0").mkdir()
             (root / "0/schedule.json").write_bytes(b"[]")
+            metrics = root / "0/metrics.jsonl"
+            metrics.write_text('{"step":1,"loss":1}\n{"step":2,"loss":2}\n')
             records = dict(effective_config=config, repeats=[[dict(work=[dict(frames=9)])]])
             (root / "archive/records.json").write_text(json.dumps(records))
         _check_work(plan, self.root, results)
         self.assertEqual(results["torch"]["status"], "measured")
+        metrics.write_text('{"step":1,"loss":1}\n{"step":2,"loss":3}\n')
+        _check_work(plan, self.root, results)
+        self.assertIn("step 2", results["torch"]["reason"])
+        results = {name: dict(status="measured", effective_config=config) for name in names}
         (self.root / "torch/0/schedule.json").write_bytes(b"[1]")
         _check_work(plan, self.root, results)
         self.assertEqual([results[name]["status"] for name in names], ["inconclusive"] * 2)

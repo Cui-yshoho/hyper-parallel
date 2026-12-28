@@ -59,7 +59,7 @@ def arguments(plan: dict, output: Path) -> list[str]:
             "--log_freq=0", "--num_workers=0"]
 
 
-def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> dict:
+def observe(native, argv: list[str], plan: dict, output: Path, trace=None, *, spatial=False) -> dict:
     """Time native fetch through optimizer completion without replacing the training loop."""
     create, cycle, update = native.make_accelerator, native.cycle, native.update_policy
     window = plan["measurement"]
@@ -113,6 +113,8 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
             yield batch
 
     def step(*args, **kwargs):
+        if spatial:
+            torch.manual_seed(plan["seed"] + len(rows))
         if proof:
             optimizer = args[3] if len(args) > 3 else kwargs["optimizer"]
             if not rows:
@@ -242,7 +244,7 @@ def _execute(lerobot_train, argv, plan, name, output, diagnostic, trajectory):
             result = observe(lerobot_train, argv, plan, output, trace)
             result["record"] = trace.record()
     else:
-        result = observe(lerobot_train, argv, plan, output)
+        result = observe(lerobot_train, argv, plan, output, spatial=trajectory)
     result["environment"][name] = version("lerobot")
     (output / "native_argv.json").write_text(json.dumps(argv), encoding="utf-8")
     return result
