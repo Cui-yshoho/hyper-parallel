@@ -33,8 +33,10 @@ class Recipe:
     def __init__(self, cfg: dict, device: torch.device):
         self.device = device
         checkpoint = Path(cfg["pretrained"]).resolve()
+        chunk_size = cfg["model_args"].get("chunk_size", 40)
         config = make_policy_config(
             "groot", pretrained_path=checkpoint, device="cpu", base_model_path=str(checkpoint),
+            chunk_size=chunk_size, n_action_steps=chunk_size,
             embodiment_tag=cfg["model_args"].get("embodiment_tag", "libero_sim"),
             use_flash_attention=False, optimizer_fused=False,
         )

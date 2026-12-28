@@ -67,6 +67,8 @@ class Recipe(OpenWAMRecipe):
 
     def _export_config(self, path):
         settings = model_settings(self.source)
+        if hasattr(self.model.architecture.action_backbone.input_proj, "action_positions"):
+            settings.edge_action_positions = True
         specs = generate_cosmos3_component_specs(self.source, has_vae=True)
         if not specs:
             raise ValueError("Missing Cosmos3-Edge tokenizer")

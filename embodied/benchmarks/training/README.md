@@ -1,8 +1,17 @@
-# 具身训练基准
+# 具身模型与世界模型训练基准
 
 [训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。
 
-下表列出单卡测试入口。[Cosmos3-Nano 八卡 DROID 对照](../../src/embodied/models/cosmos3_nano/AGENTS.md)单独运行。
+基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
+
+| 当前对照 | 已有证据 | 基线状态 |
+| --- | --- | --- |
+| GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
+| π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡短程精度和性能对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
+| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)检查训练更新和性能，使用旧版初始化 | 保留历史计时，初始化修正后需双端复核 |
+| Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
+
+世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。当前面板尚未收录独立的纯视频训练对照。
 
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 
@@ -71,7 +80,138 @@ torchrun --standalone --nproc-per-node=4 -m benchmarks.training.policy_convergen
 - `step-*/export` 是仿真用的原生导出，末步自动导出。中间断点可用 `--resume outputs/pi05-long/resume-500` 在新目录续训，`--steps` 仍为总目标步数。`result.json` 的训练趋势仅统计本次进程执行的更新，少于两步时不计算趋势。
 - 留出损失用于观察泛化趋势。策略成功率需另外运行 LIBERO 闭环仿真，以环境的 `is_success` 为准。
 
+### LIBERO 闭环评测和结果复核
+
+从 `embodied/` 运行。需要已安装的 LeRobot、LIBERO、MuJoCo 和可用的离屏渲染环境，以及各模型对应的推理依赖。下面以 π0.5 为例，替换模型名和路径即可运行其他配方。使用独立进程加载完整导出。每个任务创建一个环境，按顺序执行十个初始状态。可以将不同的 `--task-ids` 分给多个进程，共用同一输出目录，每个任务只能有一个写入者。
+
+```bash
+for step in 0 1000; do
+  python -m benchmarks.training.policy_libero pi05 --policy-dir "outputs/pi05-long/step-$step/export" \
+    --output "outputs/pi05-eval-$step" --skip-unused-rgb
+done
+cp benchmarks/training/EmbodiedBench.html outputs/bench.html
+python -m benchmarks.training.policy_report outputs/pi05-long \
+  --initial outputs/pi05-eval-0 --final outputs/pi05-eval-1000 \
+  --output outputs/pi05-policy.json --panel outputs/bench.html
+```
+
+- 每回合静置 10 步后最多执行 280 次控制，以环境的 `is_success` 为准。每个任务使用种子 42–51。每回合保存初始指令、双相机和机器人状态的联合摘要、成功判定、奖励、步数和耗时。评测中断时保留已结束回合的记录，重试整个任务前先移走该任务的不完整文件。
+- `--skip-unused-rgb` 只在下一个动作已经排队且策略不使用历史观测时跳过未消费的 RGB 渲染。物理更新、动作执行和成功判定仍逐步进行。关闭该开关可逐步渲染对照。
+- π0.5 使用导出的 LeRobot 处理器和动作队列，执行 10 步后重新规划。NVIDIA LIBERO v3 的夹爪目标为 1 张开、0 闭合。环境处理器没有反转这一维，因而在夹爪末端用 `sign(0.5 - open)` 转成 LIBERO 的 −1 张开、+1 闭合。π0.5 的起点与终点使用相同转换。Fast-WAM 用两路 224 × 224 图像、8 维状态和原生归一化，预测 32 步、执行 10 步。OpenWAM-α 和 Edge 复用训练的 320 × 384 相机布局和 EEF10 统计，原生同步去噪 10 次，预测并执行 32 步。按两列旋转矩阵恢复轴角，张开量取负后交给仿真。统一回合预算与部分上游默认值不同。
+- `policy_report` 复算训练首尾各 250 步均值和逐次留出损失，检查轨迹隔离、4,000 个不重复的训练位置、固定验证样本和随机种子、重规划间隔、每个任务的十个初始状态及终点导出路径。提供 `--initial` 时还检查逐回合配对，统计从失败转为成功和从成功转为失败的回合数。省略该参数仅报告终点。95% Wilson 区间按独立回合近似。不同配方的损失量纲、初始权重和模型可见信息不同。
+
+<a id="nano-action"></a>
+
+### Cosmos3-Nano 的 LIBERO Spatial 动作微调配方
+
+[当前配置](configs/nano_spatial.toml)选择 NVIDIA 的 [action_policy_libero_nano](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/cosmos_framework/configs/base/experiment/action/posttrain_config/action_policy_libero_nano.py)，数据改用 Spatial。训练分别记录视频和动作损失。[控制器](nano_libero.py)将模型输出的 16 步动作转换成仿真器的七维控制指令。成功率只衡量这条控制路径。上游的 [vision_sft_nano](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/examples/toml/sft_config/vision_sft_nano.toml) 属于独立的视觉生成训练任务。
+
+沿用[八卡 DROID 对照的环境和已转换基座](../../src/embodied/models/cosmos3_nano/AGENTS.md)，改用 NVIDIA 的 `action_policy_libero_nano` 和 Spatial 数据。设置 `LIBERO_ROOT` 指向本地 `libero_spatial` 目录，保留 `BASE_CHECKPOINT_PATH`、`WAN_VAE_PATH` 和 `COSMOS_CKPT`。从 Cosmos Framework 仓库根目录启动，确保独立项目及其 `benchmarks` 包可导入。训练使用四卡、每卡一个窗口。推理用单卡进程，整套终点权重必须包含动作头。
+
+```bash
+torchrun --standalone --nproc-per-node=4 -m benchmarks.training.nano_spatial --output outputs/nano-long
+torchrun --standalone --nproc-per-node=1 -m benchmarks.training.policy_libero cosmos3_nano \
+  --policy-dir outputs/nano-long/step-1000/export --output outputs/nano-eval --skip-unused-rgb
+python -m benchmarks.training.policy_report outputs/nano-long \
+  --final outputs/nano-eval --output outputs/nano-policy.json
+```
+
+**NPU 初始化与导出**　当前版本的 Cosmos Framework 在 `to_empty` 后只为 CUDA 自动执行网络初始化。训练和推理现在都显式调用网络的 `init_weights`，再严格加载检查点。基座不含的动作头保留新初始化，完整训练终点则加载已训练的动作头。DCP 不包含旋转位置编码的 `inv_freq` 和扩散时间的 `_timestep_frequencies`。新实验在各卡核对这两个 FP32 向量的摘要，写入训练说明和导出目录的 `frequencies.json`。评测重建向量并检查摘要，汇总时复核训练、导出和仿真的记录。
+
+**历史权重**　缺少频率记录的旧 NPU 导出可能无法重现训练行为。只有留有对应训练频率、且已在相同网络输入上独立复核过的旧实验，才适合用 `--nano-replay <记录.json>` 回放。该文件含原始 DCP 的 `.metadata` 文件摘要 `dcp_metadata_sha256` 及以完整缓冲区名称为键的 `buffers` 数组映射。回放仅用于推理，不能覆盖带 `frequencies.json` 的新导出。不要从另一份权重套用向量。缺少可验证记录时，应从基座使用完整初始化重新训练。
+
+训练读取 17 帧双相机图像和 16 步相对末端动作。全量数据按完整演示划分，45,026 个有效训练窗口、10 条留出演示。每个更新随机抽取四个不同的训练窗口。验证时复制输入，避免 NVIDIA 执行器消耗原批次，并隔离优化器的模态统计。采用 NVIDIA 的学习率配置和 500 步预热，缩小了上游训练批次和总步数。推理使用原生提示词、分位数统计及旋转转换，去噪 10 次，每 16 步重规划。当前默认将 NVIDIA 的夹爪张开量转成二值指令。推理按训练时的 JSON 结构将相机布局写入镜头字段，动作描述只保留指令。复跑 12 月 26 日的对照需加 `--nano-gripper continuous --nano-legacy-prompt`。这里的结果仅适用于 LIBERO，DROID 使用不同的动作空间。
+
+<a id="libero-spatial-results"></a>
+
+## LIBERO Spatial 长程训练实测（2026-12-26）
+
+五个模型均由 WorldTrainer 驱动，在昇腾 NPU 上用 Torch FSDP2、全局 Batch 4、种子 42 各更新 1,000 步。训练总损失比较首尾各 250 步的均值，留出损失比较第 0 步与第 1,000 步。π0.5 只报告策略损失。不同模型的损失定义和尺度有差异。
+
+| 模型 | 训练总损失 | 留出总损失 | 留出动作损失 | 起点成功 | 终点成功 | 变化（百分点） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| π0.5 | 0.2521 → 0.1102 | 0.8806 → 0.1080 | — | 1/100 | 93/100 | +92 |
+| Fast-WAM | 0.2519 → 0.2382 | 0.2341 → 0.2254 | 0.0590 → 0.0622 | 96/100 | 80/100 | -16 |
+| OpenWAM-α | 0.2842 → 0.2119 | 1.1977 → 0.2213 | 1.0144 → 0.0826 | 0/100 | 5/100 | +5 |
+| Cosmos3-Edge | 0.6490 → 0.4097 | 1.8823 → 0.4632 | 1.5787 → 0.2857 | 0/100 | 0/100 | 0 |
+| Cosmos3-Nano | 17.6312 → 4.5879 | 23.7222 → 3.3615 | 1.4800 → 0.1397 | 未测 | 0/100 | — |
+
+- 共 900 个闭环回合。每个检查点都跑完 10 个任务，每个任务 10 次，静置 10 步后最多执行 280 步。逐回合核对初始指令、双相机图像和机器人状态，均与 GR00T 的 100 个参考初态一致。Nano 未保存随机初始化的动作头，仅评测终点。
+- π0.5 新增 92 次成功，未丢失原有成功回合。起点和终点均使用本次导出的处理器和相同夹爪映射。Fast-WAM 从已在 LIBERO 上微调的权重出发，新增 2 次成功，另有 18 次转为失败。留出总损失略降，动作损失和闭环成功率均变差。
+- OpenWAM-α 的 5 次成功来自任务 1、5 和 8，分别成功 1、2、2 次。Edge 和 Nano 的留出动作损失明显下降，终点均未完成任务。0/100 在独立回合假设下的 95% Wilson 区间约为 0%–3.7%。单个训练种子无法衡量重复训练的波动。
+- 每个模型的 4,000 个训练位置均无重复，未使用本次留出的演示。π0.5 与 Fast-WAM、OpenWAM-α 与 Edge 各自组内的每一步使用相同的四个位置，跨卡顺序有差异。Nano 与 π0.5 的 40 个留出位置一致，训练窗口由 NVIDIA 采样器单独构造。
+- 这些数据用于评估各自配方在 1,000 步内的表现。没有在此轮独立重训官方框架，也未评估 DROID。此前 GR00T 的全局 Batch 16、1,500 步双端 DDP 对照中，LeRobot 和 WorldTrainer 各成功 18/100，单独列示。
+
+### 2026-12-28 LIBERO Spatial 单侧策略诊断
+
+下表配对的是 WorldTrainer 不同训练或控制设置下的相同仿真初态。没有同步更改和重训开源参考端，全部结果单列，不更新跨框架基线。
+
+共完成 19 组完整复测，每组采用 10 项任务、每项 10 个回合，沿用旧实验的指令、种子、初始画面和机器人状态。每回合最多 280 步，按环境的 `is_success` 统计。新增和转败仅在表中指定的两组间统计。完整分任务计数和其他试验见 [EmbodiedBench 面板](EmbodiedBench.html)的策略复测区。单个训练种子，部分配置经过小样本筛选。
+
+| 模型 | 配对设置 | 成功回合 | 新增 | 转败 |
+| --- | --- | ---: | ---: | ---: |
+| Fast-WAM | 固定 1e-4 → 峰值 1e-5、预热 50 步、余弦降至 5% | 80 → 96 | 17 | 1 |
+| GR00T N1.7 | 1,500 步 DDP → 追加 2,000 步，监督和执行均取 16 步 | 18 → 44 | 34 | 8 |
+| OpenWAM-α | 同一权重，每 32 步 → 每 10 步重新规划 | 5 → 14 | 12 | 3 |
+| Cosmos3-Edge | 累计 3,000 步，每 10 步重规划，原模型 → 增加动作位置编码 | 0 → 4 | 4 | 0 |
+| Cosmos3-Edge | 累计 3,000 步，每 32 步重规划，原模型 → 增加动作位置编码 | 0 → 8 | 8 | 0 |
+| Cosmos3-Nano | 从基座训练 1,000 步，旧实现 → 完整初始化并修正提示词和夹爪转换 | 0 → 0 | 0 | 0 |
+| Cosmos3-Nano | 新版原生初始化，1,000 步 → 累计 2,000 步 | 0 → 10 | 10 | 0 |
+| Cosmos3-Nano | 累计 3,000 步，逐步二值夹爪 → 按段控制夹爪 | 0 → 0 | 0 | 0 |
+| Cosmos3-Nano | 3,000 步 → 5,000 步，追加阶段以 25% 概率从纯噪声训练 | 0 → 0 | 0 | 0 |
+| Cosmos3-Nano | 同一 5,000 步权重和控制器，恢复训练时的两组频率 | 0 → 19 | 19 | 0 |
+
+- Fast-WAM 两组复用完全相同的 4,000 个训练窗口。新终点与训练前的 LIBERO 微调权重各成功 96 次，二者直接配对有 2 次新增、2 次转败。
+- GR00T 单独把执行步数缩到 8，结果为 14/100。追加训练保留 16 步执行，从旧 WorldTrainer 权重严格重载，跳过原 24,000 个窗口，全局 Batch 8，峰值 3e-5，预热 80 步，余弦降至 10%。同一 16 步监督下的留出损失从 0.16014 降到 0.09829。多个因素同时变化，且新配方只训练了 WorldTrainer，不能据此比较框架优劣。
+- Edge 两组使用相同的 8,000 个追加窗口和逐步学习率。先按每 10 步重规划测试。3,000 步时，位置编码将留出动作损失从 0.20369 降到 0.08204。夹爪开合切换中位数从每回合 153 次降至 5 次，首次闭合中位数从第 13 步移至第 41 步。任务 0 和 7 各成功 2 次，双侧精确 McNemar 检验 p = 0.125。2,000 步时，两组都是 2/100，成功回合不同。FP32 主权重和夹爪按段控制也未使原模型的 3,000 步终点完成任务。
+- Edge 按原有的 32 步重规划间隔复测同一对 3,000 步终点。加入位置编码后，夹爪开合切换中位数从 139 降至 21 次，任务 0、1、5、8 分别成功 4、1、1、2 次，配对检验 p = 0.0078125。仅将带位置编码的模型从 10 步改为 32 步时，新增成功 7 次、转败 3 次，p = 0.344，尚不足以判定哪种间隔更好。
+- Nano 修正了提示词中重复的相机说明，40 个留出窗口的结构化提示词匹配由 0/40 升至 40/40。3,000 步时按段控制令每回合夹爪开合切换中位数从 115 次降至 1 次，仍未完成任务。继续训练至 5,000 步后，留出动作损失从 0.06877 变为 0.07183，仍为 0/100。10 个留出起点分别轮换任务指令、轮换图像、改变采样种子，首段 16 步的平移指令平均绝对变化依次为 0.0095、0.0580、0.1965。采用的是 Spatial 数据，不能与上游 `libero_10` 直接比较。
+
+**Nano 复测修正**　上面的 Nano 零成功组在推理时使用了与训练不一致的频率。固定同一个观测、动作噪声、视频噪声和扩散时间后，首轮去噪的 16 × 10 个有效动作坐标平均绝对差为 0.19489。只修正旋转位置编码后为 0.00833，同时修正扩散时间编码后逐元素一致。旧权重按核验过的训练频率回放，首次闭合中位数从第 15 步移至第 44 步，开合切换中位数从 82 次降至 16 次。闭环新增成功 19 次，分布在 5 项任务，95% Wilson 区间为 12.5%–27.8%。此前关于采样和条件敏感性的结果受该问题影响，不能据此断定模型没有学会任务。正式回放命令在每项任务的前两回合复现了 5,047 步动作和状态。
+
+**Nano 从基座重训**　新实现复用旧版 1,000 步的 4,000 个训练窗口，固定验证迭代为 0，留出动作损失从 1.51501 降至 0.07854。独立四卡重载后，40 个窗口的结果逐条一致，训练、导出和评测的频率摘要一致。此时仍为 0/100。两次训练还存在动作头初始化、提示词和夹爪转换差异，不能用这组结果单独衡量编码修复的影响。
+
+继续沿用相同初始化和动作映射，累计 2,000 步时为 10/100，其中任务 0 成功 8 次、任务 5 成功 2 次。该结果只描述这次动作微调。
+
+### LIBERO Spatial 复测方法
+
+保留上表的历史结果。Nano 当时的验证代码固定了窗口和随机种子，但上游还会用训练步数和进程编号生成扩散时间。历史曲线混入了不同扩散时间的影响。新版验证同时固定 `validation_iteration`，退出验证时恢复实际训练步数。续训时复核原终点的留出结果。若初始化变化引起不一致，停止该次续训，保留原始记录。
+
+以下是同一套 Spatial 任务的诊断命令。`outputs/openwam-long` 与 `outputs/edge-long` 分别指 OpenWAM-α 和 Edge 的标准 1,000 步实验目录。每组分配独立输出目录。评测默认覆盖 10 个任务，每个任务 10 个回合。可用 `--task-ids` 分配不相交的任务，`--episodes 1` 只用于小样本诊断。`--trace` 记录各步末端位置、夹爪间距和七维动作，避免仅凭损失判断抓取质量。
+
+```bash
+# Fast-WAM 从相同的 LIBERO 权重重新训练，降低峰值学习率
+torchrun --standalone --nproc-per-node=4 -m benchmarks.training.policy_convergence fastwam \
+  --steps 1000 --peak-lr 1e-5 --warmup-steps 50 --min-lr-ratio 0.05 --output outputs/fast-decay
+
+# OpenWAM-α 只改变执行前缀，预测长度仍为 32
+python -m benchmarks.training.policy_libero openwam_alpha \
+  --policy-dir outputs/openwam-long/step-1000/export --horizon 10 \
+  --trace --skip-unused-rgb --output outputs/openwam-h10
+
+# Edge 从上轮 1,000 步终点继续到累计 3,000 步
+torchrun --standalone --nproc-per-node=2 -m benchmarks.training.policy_convergence cosmos3_edge \
+  --warm-start outputs/edge-long --steps 3000 --accumulation 2 --export-steps 2000 \
+  --peak-lr 7.5e-5 --warmup-steps 100 --min-lr-ratio 0.1 --output outputs/edge-stage2
+
+# Nano 使用上文的 Cosmos Framework 环境，追加 2,000 步
+torchrun --standalone --nproc-per-node=4 -m benchmarks.training.nano_spatial \
+  --warm-start outputs/nano-long --steps 2000 --export-steps 1000 --output outputs/nano-stage2
+```
+
+- `--warm-start` 重新创建优化器，从前一轮未使用的窗口继续采样。上例的 Edge 终点在 `step-3000/export`，Nano 终点在 `step-2000/export`，两者累计都训练了 3,000 步。需要保留优化器状态时使用支持断点恢复的训练入口。
+- Nano 可沿前一阶段的 `warm_start` 路径追溯训练历史，复核每段终点和下一段起点、窗口偏移与重复采样。保留各阶段的目录和日志。`--terminal-probability 0.25` 表示每个训练样本有 25% 概率在视觉与动作共享的扩散时间上采用纯噪声起点。默认值为 0，留出验证始终沿用原采样配置。
+- Edge 单系统上游实现给动作和状态使用恒等旋转位置编码，动作投影中的正弦信号表示扩散时间。给上面的 Edge 命令加 `--edge-action-positions` 可独立启用 32 个动作位置的可学习偏置。偏置零初始化，投影后按 16 倍残差相加。该实验会扩展模型参数和导出配置，评测时使用本库的重载入口恢复。默认关闭，原始检查点不变。
+- Edge 和 OpenWAM-α 可选 `--fp32-master`，在本地分片上以 FP32 保存 AdamW 主权重和动量，再写回 BF16 计算权重。此实验选项仅支持策略导出，不能搭配 `--resume` 或 `--save-every`。
+- `--horizon` 控制每次实际执行的动作数，`--denoise-steps` 控制扩散采样步数。OpenWAM-α、Edge 和 Nano 可用 `--gripper-vote` 将实际执行段内的连续夹爪指令取平均，再用符号决定整段开合。其余六维保持原预测。仿真只读取策略观测，轨迹记录不用于生成动作。
+- GR00T 的 `model_args.chunk_size` 默认 40。设为 16 时按 16 步读取监督，处理器仍输出 40 × 132 的张量，超出窗口和演示尾部的部分不参与损失。评测已导出策略时可独立设置 `--horizon 16`。
+- `policy_report` 继续检查原始 1,000 步标准协议。诊断对照应单独核对模型、导出目录、重规划间隔、夹爪模式、任务和初态。面板把这些复测与原始训练结果分开列出。
+
+<a id="nano-droid"></a>
+
 ## Cosmos3-Nano 八卡 DROID 训练对照
+
+以下为 12 月 26 日的历史数据。后续定位到 NPU 初始化遗漏，两端当时共用模型构造逻辑，短程一致性无法排除共同的初始化错误。此处保留原始结果，尚未用修正后的实现重测。
 
 [Cosmos3-Nano](https://huggingface.co/nvidia/Cosmos3-Nano/tree/2cb71cf6eccc2a8146b1fe1de958835cdb6266d1) 使用 NVIDIA Cosmos Framework 的 DROID 配方，单独记录，不计入 Edge 基线。安装 [Cosmos Framework](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 和 LeRobot 依赖。将 `DROID_ROOT` 指向 [Cosmos3-DROID](https://huggingface.co/datasets/nvidia/Cosmos3-DROID/tree/5c11a20accb11497270a5247a7f1e66ad04c956c) 中含 `success/` 的 `droid_plus_lerobot_640x360_20260412/` 目录。
 
@@ -81,7 +221,7 @@ python -m benchmarks.training.droid_windows "$DROID_ROOT" --windows 4
 
 本次使用第一组完整文件中的 27 条成功轨迹，关闭图像增强，按相同轨迹和帧索引读入。检查了轨迹 22 的第 0 帧、轨迹 4 的第 63 帧、轨迹 1 的第 305 帧和轨迹 8 的第 346 帧。三个相机合成的 33 帧画面、初始关节与夹爪状态、后续 32 步绝对动作均逐元素相等。该输入验证与下述训练对照分开执行。
 
-2026-12-26 使用 `d62e8f18` 加本轮适配，在 8 张 Ascend 910 上执行[独立的 Nano 测试入口](cosmos3_nano.py)。[环境、DCP 转换和运行说明](../../src/embodied/models/cosmos3_nano/AGENTS.md)列出了依赖和本地资产。先按 DROID 配方转换并加载 NVIDIA 预训练基座，动作投影和模态嵌入按上游规则重新初始化。两边共用 NVIDIA 的数据管线、模型、FSDP2 分片、损失、裁剪和 AdamW 配置。参考侧直接调用 NVIDIA executor 进行更新，候选侧由 WorldTrainer 驱动。该口径用于比较更新流程，不能推断多机 GPU 吞吐或独立数据管线的性能。
+2026-12-26 使用 `d62e8f18` 加本轮适配，在 8 张 Ascend 910 上执行[独立的 Nano 测试入口](cosmos3_nano.py)。[环境、DCP 转换和运行说明](../../src/embodied/models/cosmos3_nano/AGENTS.md)列出了依赖和本地资产。先按 DROID 配方转换并加载 NVIDIA 预训练基座，加载时排除了动作投影和模态嵌入，旧实现未在 NPU 上完整执行上游初始化。两边共用 NVIDIA 的数据管线、模型、FSDP2 分片、损失、裁剪和 AdamW 配置。参考侧直接调用 NVIDIA executor 进行更新，候选侧由 WorldTrainer 驱动。该口径用于比较更新流程，不能推断多机 GPU 吞吐或独立数据管线的性能。
 
 ```bash
 python -m benchmarks.training.cosmos3_nano --output outputs/nano-bench

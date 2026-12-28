@@ -84,15 +84,16 @@ def controller_target(action: torch.Tensor) -> torch.Tensor:
     return target
 
 
-def check_supervision(item: dict, inputs: dict, count: int, stats: dict) -> None:
+def check_supervision(item: dict, inputs: dict, count: int, stats: dict, *, chunk_size: int = 40) -> None:
     """Reconstruct the complete LIBERO mask independently from raw padding flags."""
     padding = item["action_is_pad"].bool()
     action = item["action"]
     mask = inputs["action_mask"]
-    if action.shape != (40, 7) or padding.shape != (40,) or mask.shape != (1, 40, 132):
+    if (not 1 <= chunk_size <= 40 or action.shape != (chunk_size, 7) or padding.shape != (chunk_size,)
+            or mask.shape != (1, 40, 132) or inputs["action"].shape != mask.shape):
         raise ValueError("Unexpected LIBERO action shape")
     expected = torch.zeros_like(mask)
-    expected[0, :, :7] = (~padding).unsqueeze(1)
+    expected[0, :chunk_size, :7] = (~padding).unsqueeze(1)
     if not torch.equal(expected, mask) or int(expected.sum()) != count:
         raise ValueError("Incorrect action mask or valid coordinate count")
     if not torch.isfinite(inputs["action"]).all() or torch.any(inputs["action"][mask == 0] != 0):
@@ -101,7 +102,7 @@ def check_supervision(item: dict, inputs: dict, count: int, stats: dict) -> None
     if low.shape != (7,) or high.shape != (7,) or not torch.all(high > low):
         raise ValueError("Expected seven nonconstant LIBERO action ranges")
     target = (2 * (action - low) / (high - low) - 1).clamp(-1, 1)
-    if not torch.equal(inputs["action"][0, ~padding, :7], target[~padding]):
+    if not torch.equal(inputs["action"][0, :chunk_size, :7][~padding], target[~padding]):
         raise ValueError("Normalized actions disagree with dataset statistics")
     if int(inputs["embodiment_id"].item()) != 2:
         raise ValueError("Expected libero_sim embodiment 2")

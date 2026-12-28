@@ -78,7 +78,12 @@ class LeRobotLiberoPolicy:
         with torch.inference_mode():
             output = self.policy.select_action(inputs)
         action = self.postprocessor(transition_to_policy_action(policy_output_to_transition(output)))
-        return self.env_postprocessor({ACTION: action})[ACTION][0].detach().cpu().numpy()
+        command = self.env_postprocessor({ACTION: action})[ACTION][0].detach().cpu().numpy()
+        if self.policy.config.type == "pi05":
+            from ..pi05.libero import controller_action
+
+            return controller_action(command)
+        return command
 
     def close(self) -> None:
         """Complete the local policy lifecycle."""

@@ -92,6 +92,23 @@ class TestConvergence(unittest.TestCase):
             with self.subTest(field=key), self.assertRaises(ValueError):
                 check_supervision(item, dict(inputs, **{key: value}), 7, stats)
 
+    def test_short_supervision(self) -> None:
+        """Shorter action sequences must leave the rest of the native tensor unsupervised."""
+        self.assertEqual(load_config("groot_n17", [])["model_args"]["chunk_size"], 40)
+        for value in ("0", "41", "true", "3.5"):
+            with self.assertRaises(ValueError):
+                load_config("groot_n17", [f"model_args.chunk_size={value}"])
+        chunk = load_config("groot_n17", ["model_args.chunk_size=16"])["model_args"]["chunk_size"]
+        item = dict(action=torch.ones(16, 7), action_is_pad=torch.arange(16) >= 15)
+        stats = dict(min=[0.] * 7, max=[2.] * 7)
+        inputs = dict(action=torch.zeros(1, 40, 132), action_mask=torch.zeros(1, 40, 132),
+                      embodiment_id=torch.tensor([2]))
+        inputs["action_mask"][0, :15, :7] = 1
+        check_supervision(item, inputs, 105, stats, chunk_size=chunk)
+        inputs["action_mask"][0, 16, :7] = 1
+        with self.assertRaises(ValueError):
+            check_supervision(item, inputs, 112, stats, chunk_size=chunk)
+
     def test_rng_restore_on_error(self) -> None:
         """An aborted validation must also leave all four streams unchanged."""
         device = torch.Generator()

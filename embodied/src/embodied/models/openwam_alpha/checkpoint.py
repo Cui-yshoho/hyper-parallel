@@ -26,6 +26,10 @@ def load_architecture(path: Path) -> tuple:
     """Let OpenWAM bind native safetensors only after leaving the meta context."""
     with init_empty_weights():
         _, net, cfg = build_architecture_from_ckpt_dir(str(path), weights_required=False)
+    if cfg.get("edge_action_positions", False):
+        from ..cosmos3_edge.position import enable_action_positions
+
+        enable_action_positions(net)
     net.load_checkpoint(find_latest_weights(run_dir=str(path)), strict=True)
     if any(p.is_meta for p in net.parameters()):
         raise ValueError("Incomplete OpenWAM checkpoint")

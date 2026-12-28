@@ -22,7 +22,8 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from benchmarks.training.policy_convergence import spatial_split, validate
+from embodied.models.cosmos3_edge.position import enable_action_positions
+from benchmarks.training.policy_convergence import cosine_rate, spatial_split, use_master_weights, validate
 
 
 def episode(number, task="spatial"):
@@ -31,6 +32,65 @@ def episode(number, task="spatial"):
 
 class FixedPanelTest(unittest.TestCase):
     """Exercise the split and the actual evaluation loop without policy weights."""
+
+    def test_edge_action_positions(self):
+        """At initialization the original logits are unchanged. Position gradients and reload retain order."""
+        def network():
+            layer = torch.nn.Sequential()
+            layer.add_module("W3", torch.nn.Linear(3, 5))
+            return SimpleNamespace(action_backbone=SimpleNamespace(input_proj=layer))
+
+        net = network()
+        projection = net.action_backbone.input_proj
+        inputs = torch.ones(2, 32, 3)
+        original = projection(inputs).detach()
+        enable_action_positions(net)
+        self.assertTrue(torch.equal(projection(inputs), original))
+        loss = (projection(inputs)[:, 0] - projection(inputs)[:, -1]).sum()
+        loss.backward()
+        with torch.no_grad():
+            projection.action_positions.add_(projection.action_positions.grad, alpha=-0.001)
+        restored = network()
+        enable_action_positions(restored)
+        layer = restored.action_backbone.input_proj
+        layer.load_state_dict(projection.state_dict(), strict=True)
+        self.assertTrue(torch.equal(projection(inputs), layer(inputs)))
+        self.assertFalse(torch.equal(layer(inputs)[:, 0], layer(inputs)[:, -1]))
+        with self.assertRaises(ValueError):
+            layer(inputs[:, :16])
+        with self.assertRaises(ValueError):
+            enable_action_positions(net)
+
+    def test_fp32_master(self):
+        """Sub-BF16 increments must accumulate and the FP32 parameters must keep their own gradients."""
+        low = torch.nn.Parameter(torch.ones(2, dtype=torch.bfloat16))
+        high = torch.nn.Parameter(torch.ones(2))
+        optimizer = torch.optim.AdamW([low, high], lr=0.0005, weight_decay=0)
+        use_master_weights(optimizer)
+        master, original = optimizer.param_groups[0]["params"]
+        self.assertIs(original, high)
+        for _ in range(10):
+            low.grad = torch.ones_like(low)
+            high.grad = torch.ones_like(high)
+            optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+        self.assertTrue(torch.equal(master, high))
+        self.assertTrue(torch.equal(low, high.bfloat16()))
+        self.assertTrue((low < 1).all())
+        low.grad = None
+        optimizer.step()
+        self.assertTrue(torch.equal(master, high))
+        self.assertEqual(optimizer.state[master]["exp_avg"].dtype, torch.float32)
+
+    def test_cosine_schedule(self):
+        rates = [cosine_rate(i, 10, 1e-5, 2, 0.05) for i in range(1, 11)]
+        self.assertEqual(rates[:2], [5e-6, 1e-5])
+        self.assertAlmostEqual(rates[-1], 5e-7)
+        self.assertTrue(all(x > y for x, y in zip(rates[1:], rates[2:])))
+        self.assertEqual(cosine_rate(1, 10, 1e-5, 0, 0), 1e-5)
+        for args in [(0, 10, 1, 2, 0), (1, 10, 1, 10, 0), (1, 10, float("nan"), 1, 0), (1, 10, 1, 1, 2)]:
+            with self.assertRaises(ValueError):
+                cosine_rate(*args)
 
     def test_split(self):
         train, held = spatial_split([episode(2), episode(1, "other"), episode(0)], {"spatial"}, 24)

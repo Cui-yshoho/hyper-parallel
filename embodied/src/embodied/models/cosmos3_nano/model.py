@@ -15,7 +15,10 @@
 
 """WorldTrainer integration with NVIDIA's already sharded Cosmos3-Nano DROID executor."""
 
+import hashlib
+import json
 from pathlib import Path
+import warnings
 
 import torch
 import torch.distributed as dist
@@ -24,13 +27,50 @@ import torch.distributed.checkpoint as dcp
 from ...distributed.backend import Backend
 
 
-def restore(pipeline, checkpoint: Path, skip) -> None:
-    """Restore the base network and retain the freshly seeded DROID action head."""
+def frequency_signature(net):
+    """Fingerprint the two nonpersistent FP32 buffers missing from the native DCP state."""
+    result = {}
+    for name, value in net.named_buffers():
+        key = name.rsplit(".", 1)[-1]
+        if key not in ("inv_freq", "_timestep_frequencies"):
+            continue
+        vector = value.detach().cpu()
+        if (key in result or vector.dtype != torch.float32 or vector.ndim != 1 or not vector.numel()
+                or not torch.isfinite(vector).all() or not (vector > 0).all() or vector[0] != 1):
+            raise ValueError(f"Invalid Nano frequency buffer {name}")
+        result[key] = hashlib.sha256(vector.numpy().tobytes()).hexdigest()
+    if len(result) != 2:
+        raise ValueError("Expected both rotary and diffusion timestep frequencies")
+    return result
+
+
+def initialize_and_restore(pipeline, checkpoint: Path, skip=(), *, trained=False):
+    """Initialize the materialized NPU network before loading any checkpoint weights."""
+    # Cosmos calls init_weights after to_empty only for CUDA. DCP cannot supply the two
+    # nonpersistent frequency buffers or the action parameters omitted by the base.
+    net = pipeline.net
+    net.init_weights(buffer_device=next(net.parameters()).device)
+    signature = frequency_signature(net)
+    if trained:
+        manifest = checkpoint / "frequencies.json"
+        if manifest.is_file():
+            if json.loads(manifest.read_text(encoding="utf-8")) != signature:
+                raise ValueError("Nano frequency buffers differ from the training export")
+        else:
+            warnings.warn("Unverified Nano export without frequencies.json. Historical NPU runs may "
+                          "have trained with different frequencies.", RuntimeWarning, stacklevel=2)
+    restore(pipeline, checkpoint, skip, trained=trained)
+    return signature
+
+
+def restore(pipeline, checkpoint: Path, skip, *, trained=False) -> None:
+    """Only omit the new action head when loading a base rather than a trained DCP."""
     state = {"net." + name: tensor for name, tensor in pipeline.net.state_dict().items()}
     if not state or not any("action2llm" in name for name in state):
         raise ValueError("Expected the Cosmos3-Nano action network")
-    required = {name: value for name, value in state.items() if not any(key in name for key in skip)}
-    if not required or len(required) == len(state):
+    required = state if trained else {
+        name: value for name, value in state.items() if not any(key in name for key in skip)}
+    if not required or (not trained and len(required) == len(state)):
         raise ValueError("Expected the DROID action head exclusion list")
     dcp.load(required, checkpoint_id=checkpoint / "model")
     state.update(required)
@@ -80,6 +120,7 @@ class PackedWindows:
     """Read the next upstream rank-local sample only at its assigned sequential position."""
 
     def __init__(self, loader, steps):
+        self.loader = loader
         self.iterator = iter(loader)
         self.next_index = dist.get_rank()
         self.size = dist.get_world_size() * steps
@@ -99,13 +140,15 @@ class Recipe:
 
     count_name = "samples"
 
-    def __init__(self, cfg, steps, checkpoint):
+    def __init__(self, cfg, steps, checkpoint, *, trained=False):
         from cosmos_framework.utils.lazy_config import instantiate
 
         pipeline = instantiate(cfg.model)
         executor = instantiate(cfg.executor, pipeline=pipeline)
         executor.on_train_start(torch.contiguous_format)
-        restore(pipeline, checkpoint, cfg.checkpoint.keys_to_skip_loading)
+        self.frequencies = initialize_and_restore(
+            pipeline, checkpoint, cfg.checkpoint.keys_to_skip_loading, trained=trained
+        )
         self.model = Objective(pipeline, executor)
         self.dataset = PackedWindows(instantiate(cfg.dataloader_train), steps)
         self.update = Optimizer(self.model, cfg)

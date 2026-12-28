@@ -73,7 +73,7 @@ class _Stats:
         tensor.copy_(value)
 
 
-def initialize(toml: Path):
+def initialize(toml: Path, *, inference=False):
     """Initialize a fresh torchrun process before importing the NVIDIA training pipeline."""
     from torch_npu.contrib import transfer_to_npu  # noqa: F401
     from cosmos_framework.configs.core import flags
@@ -84,6 +84,12 @@ def initialize(toml: Path):
     from cosmos_framework.runtime.launch.context_managers import distributed_init
 
     cfg = load_experiment_from_toml(str(toml), extra_overrides=[])
+    if inference:
+        cfg.model.config.parallelism.data_parallel_shard_degree = 1
+        cfg.model.config.parallelism.vae_load_balance_group_size = 1
+        cfg.model.config.ema.enabled = False
+        cfg.executor.config.ema.enabled = False
+        cfg.model.executor_config.ema.enabled = False
     torch.npu.set_device(int(os.environ["LOCAL_RANK"]))
     dist.init_process_group("cpu:gloo,npu:hccl")
     with distributed_init():
@@ -104,14 +110,33 @@ def initialize(toml: Path):
     loader.prefetch_factor = None
     loader.batch_size = 1
     loader.in_order = True
-    dataset = loader.datasets.droid.dataset
+    name, = loader.datasets
+    if name not in ("libero", "droid"):
+        raise ValueError("Expected a single LIBERO or DROID action dataset")
+    dataset = loader.datasets[name].dataset
     tokenizer = str(Path(os.environ["COSMOS_CKPT"]) / "text_tokenizer")
     dataset.tokenizer_config.pretrained_model_name = tokenizer
     cfg.model.config.vlm_config.tokenizer.pretrained_model_name = tokenizer
-    dataset.use_image_augmentation = False
+    if name == "droid":
+        dataset.use_image_augmentation = False
     # The NVIDIA iterable assigns disjoint episodes to ranks before streaming windows in order.
     dataset.iterable_shuffle = True
     dataset.episode_shuffle_seed = 42
     dataset.cfg_dropout_rate = 0.0
     cfg.validate()
+    if inference:
+        from cosmos_framework.model.mot import inference_text_kv_memory
+
+        if dist.get_world_size() != 1:
+            raise ValueError("Run one Nano inference process per device")
+        cfg.model.config.parallelism.enable_inference_mode = True
+        cfg.model.config.parallelism.fsdp_master_dtype = "bfloat16"
+        inference_text_kv_memory.attention = cached_attention
     return cfg
+
+
+def cached_attention(*args, return_lse=False, **kwargs):
+    """Handle generation queries with cached text keys on Ascend."""
+    if return_lse:
+        raise ValueError("Attention log-normalizers are unsupported")
+    return attention(*args, **kwargs)

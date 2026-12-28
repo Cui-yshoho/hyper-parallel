@@ -55,7 +55,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
             cfg[key] = {**default, **value}
         else:
             cfg.setdefault(key, default)
-    model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": ""},
+    model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
+                                                "chunk_size": 40},
                       "pi05": {"tokenizer_path": ""}, "fastwam": {"wan_path": ""},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
@@ -80,6 +81,10 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "groot_n17":
+        chunk_size = cfg["model_args"]["chunk_size"]
+        if type(chunk_size) is not int or not 1 <= chunk_size <= 40:
+            raise ValueError("GR00T chunk_size must be an integer from 1 to 40")
     if model in ("openwam_alpha", "cosmos3_edge"):
         weights = cfg["model_args"].values()
         if not all(type(w) in (int, float) and math.isfinite(w) and w >= 0 for w in weights) or not sum(weights):

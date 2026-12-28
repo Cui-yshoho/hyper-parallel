@@ -39,6 +39,18 @@ from .curves import trend
 MODELS = ("pi05", "fastwam", "openwam_alpha", "cosmos3_edge")
 
 
+def cosine_rate(update, total, peak, warmup, floor):
+    """Return the learning rate for a one-based optimizer update, including after recovery."""
+    if not 1 <= update <= total or not 0 <= warmup < total - 1:
+        raise ValueError("Invalid update or warmup for cosine schedule")
+    if not math.isfinite(peak) or peak <= 0 or not 0 <= floor <= 1:
+        raise ValueError("Expected a positive finite peak and a minimum ratio in [0, 1]")
+    if update <= warmup:
+        return peak * update / warmup
+    phase = (update - max(warmup, 1)) / (total - max(warmup, 1))
+    return peak * (floor + (1 - floor) * (1 + math.cos(math.pi * phase)) / 2)
+
+
 def spatial_split(spans, tasks, length):
     """Hold out the last complete demonstration per Spatial instruction."""
     selected, seen = {}, set()
@@ -129,11 +141,77 @@ def validate(trainer, windows, draws):
     return dict(step=trainer.step, observations=rows, **means)
 
 
+def warm_start_wam(recipe, root, model, held, batch):
+    """Import a verified endpoint while keeping the new optimizer and the next data position."""
+    from .policy_report import audit_curve
+
+    source = audit_curve(root)
+    spec = json.loads((root / "spec.json").read_text())
+    if (source["model"] != model or source["global_batch"] != batch or spec["held_out"] != held
+            or spec["config"]["training"]["seed"] != 42):
+        raise ValueError("Warm start requires a matching model, batch, seed and validation split")
+    step = source["steps"]
+    path = root / f"step-{step}/export/checkpoint_step_{step}.safetensors"
+    recipe.model.architecture.load_checkpoint(str(path), strict=True)
+    return source
+
+
+def use_master_weights(optimizer):
+    """Accumulate AdamW updates in FP32 on the local shards and copy back for BF16 compute."""
+    if not isinstance(optimizer, torch.optim.AdamW) or optimizer.state:
+        raise ValueError("Master weights require a new AdamW optimizer")
+    copies = []
+    for group in optimizer.param_groups:
+        for i, param in enumerate(group["params"]):
+            if param.dtype == torch.bfloat16:
+                master = torch.nn.Parameter(param.detach().float())
+                group["params"][i] = master
+                copies.append((param, master))
+    if not copies:
+        raise ValueError("No BF16 parameters found")
+
+    @torch.no_grad()
+    def prepare(_optimizer, _args, _kwargs):
+        for param, master in copies:
+            master.grad = None if param.grad is None else param.grad.float()
+
+    @torch.no_grad()
+    def commit(_optimizer, _args, _kwargs):
+        for param, master in copies:
+            if master.grad is not None:
+                param.copy_(master)
+                master.grad = None
+
+    optimizer.register_step_pre_hook(prepare)
+    optimizer.register_step_post_hook(commit)
+
+
 def train(args):
     """Run each checkpoint on the same training split and evaluation panel."""
     cfg = load_config(args.model, [f"training.steps={args.steps}", "training.shuffle=true",
                                    f"training.accumulation={args.accumulation}", f"distributed.backend={args.backend}"])
     cfg["output_dir"] = str(args.output)
+    if args.edge_action_positions:
+        if args.model != "cosmos3_edge":
+            raise ValueError("Action position embeddings require Cosmos3-Edge")
+        cfg["training"]["edge_action_positions"] = True
+    if args.fp32_master:
+        if args.model not in ("cosmos3_edge", "openwam_alpha") or args.save_every or args.resume:
+            raise ValueError("FP32 masters require an OpenWAM or Edge run with policy exports only")
+        cfg["training"]["fp32_master"] = True
+    schedule = None
+    if args.warm_start:
+        if args.model not in ("openwam_alpha", "cosmos3_edge"):
+            raise ValueError("A warm start requires an OpenWAM or Edge export")
+        cfg["training"]["warm_start"] = str(args.warm_start.resolve())
+    if args.peak_lr is not None:
+        if args.model == "pi05":
+            raise ValueError("The optional schedule is only for WAM runs")
+        schedule = dict(total=args.steps, peak=args.peak_lr, warmup=args.warmup_steps, floor=args.min_lr_ratio)
+        cosine_rate(1, **schedule)
+        cfg["training"]["cosine_schedule"] = schedule
+    elif args.warmup_steps or args.min_lr_ratio:
+        raise ValueError("Specify --peak-lr to enable cosine decay")
     check_assets(cfg)
     with init_backend(cfg["distributed"]) as b:
         if args.model != "pi05":
@@ -150,8 +228,20 @@ def train(args):
             raise ValueError("Validation must partition evenly across ranks")
         excluded = {row["episode"] for row in held}
         recipe.dataset = Subset(source, indices)
-        trainer = WorldTrainer(cfg, recipe, b)
         batch = b.size * args.accumulation * cfg["training"]["micro_batch"]
+        prior = warm_start_wam(recipe, args.warm_start, args.model, held, batch) if args.warm_start else None
+        if args.edge_action_positions:
+            from embodied.models.cosmos3_edge.position import enable_action_positions
+
+            enable_action_positions(recipe.model.architecture)
+        trainer = WorldTrainer(cfg, recipe, b)
+        if args.fp32_master:
+            use_master_weights(trainer.optimizer)
+        if prior:
+            trainer.step = prior["steps"]
+            if schedule:
+                schedule["total"] -= trainer.step
+                cosine_rate(1, **schedule)
         if not b.rank:
             _write(args.output / "spec.json", dict(config=cfg, provenance=provenance(cfg), global_batch=batch,
                                                   held_out=held, train_windows=len(indices), draws=args.draws,
@@ -165,7 +255,7 @@ def train(args):
                     raise ValueError("Validation source mismatch")
                 inputs, count = recipe.batch([item])
                 windows.append((row, inputs, count))
-        _seed(42 + b.rank)
+        _seed(42 + b.rank + trainer.step * b.size)
         if args.resume:
             trainer.step = checkpoint.restore(args.resume, cfg, b, trainer.model, trainer.optimizer)
         history, losses = [], []
@@ -176,6 +266,10 @@ def train(args):
             for step in range(start_step, args.steps + 1):
                 if step == start_step or step % args.interval == 0 or step in args.export_steps or step == args.steps:
                     metrics = validate(trainer, windows, args.draws)
+                    if prior and step == prior["steps"]:
+                        for key in ("loss", "loss_video", "loss_action"):
+                            if not math.isclose(metrics[key], prior["validation"][-1][key], rel_tol=1e-6, abs_tol=1e-7):
+                                raise ValueError(f"Warm-start validation mismatch for {key}")
                     history.append(metrics)
                     if not b.rank:
                         print("validation", step, metrics["loss"], metrics.get("loss_action"), flush=True)
@@ -190,7 +284,13 @@ def train(args):
                     break
                 if args.save_every and step != start_step and step % args.save_every == 0:
                     checkpoint.save(args.output / f"resume-{step}", cfg, b, trainer.model, trainer.optimizer, step)
+                if schedule:
+                    rate = cosine_rate(step + 1 - (prior["steps"] if prior else 0), **schedule)
+                    for group in trainer.optimizer.param_groups:
+                        group["lr"] = rate
                 row = trainer.update()
+                if schedule:
+                    row["lr"] = rate
                 if len(row.get("source_windows", [])) != batch or any(
                         item["episode"] in excluded for item in row["source_windows"]):
                     raise ValueError("Missing source evidence or training/validation overlap")
@@ -221,14 +321,23 @@ def main():
     parser.add_argument("--interval", type=int, default=100)
     parser.add_argument("--draws", type=int, default=1)
     parser.add_argument("--accumulation", type=int, default=1)
+    parser.add_argument("--peak-lr", type=float, help="Use cosine decay from this WAM peak instead of constant LR")
+    parser.add_argument("--edge-action-positions", action="store_true",
+                        help="Learn a separate position embedding for each of the 32 Edge action slots")
+    parser.add_argument("--fp32-master", action="store_true", help="Use FP32 AdamW master parameters for BF16 shards")
+    parser.add_argument("--warmup-steps", type=int, default=0)
+    parser.add_argument("--min-lr-ratio", type=float, default=0.0)
     parser.add_argument("--export-steps", type=int, nargs="+", default=[])
     parser.add_argument("--save-every", type=int, default=0)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--warm-start", type=Path, help="Load a complete OpenWAM or Edge experiment with fresh AdamW")
     args = parser.parse_args()
     if args.steps < 2 or min(args.interval, args.draws, args.accumulation) < 1 or args.save_every < 0:
         parser.error("Invalid training or validation interval")
     if any(not 0 <= n <= args.steps for n in args.export_steps):
         parser.error("Export step outside run")
+    if args.warm_start and args.resume:
+        parser.error("Choose one of --warm-start and --resume")
     train(args)
 
 
