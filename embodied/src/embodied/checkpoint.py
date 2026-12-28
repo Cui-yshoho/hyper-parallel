@@ -65,7 +65,12 @@ def descriptor_hashes(cfg: dict) -> dict:
 def signature(cfg: dict, backend: Backend) -> dict:
     """Allow a longer target run and different output options on restart."""
     settings = {k: v for k, v in cfg["training"].items() if k not in ("steps", "save_every", "export")}
-    return dict(model=cfg["model"], args=cfg["model_args"], weights=cfg["pretrained"], data=cfg["data"],
+    # Legacy checkpoints predate the optional official numerical conventions.
+    args = dict(cfg["model_args"])
+    field = {"pi05": "loss_reduction", "groot_n17": "numerics"}.get(cfg["model"])
+    if field and args.get(field) == "lerobot":
+        del args[field]
+    return dict(model=cfg["model"], args=args, weights=cfg["pretrained"], data=cfg["data"],
                 distributed=cfg["distributed"], size=backend.size, settings=settings,
                 descriptor_sha256=descriptor_hashes(cfg))
 

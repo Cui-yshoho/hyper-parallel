@@ -47,16 +47,18 @@ def _nano(root: Path) -> tuple:
             or plan["measurement"] != dict(mode="end_to_end_online", warmup=10, updates=50, repeats=3)):
         raise ValueError("Expected the complete eight-rank DROID panel plan")
     gate = _read(root / "accuracy/accuracy.json")
-    if (gate["scope"] != "shared_executor" or gate["status"] != "sampled_match" or gate["steps"] != 2
+    if (gate["scope"] != "shared_executor" or gate["status"] != "sampled_match"
+            or type(gate["steps"]) is not int or gate["steps"] < 2
             or gate["atol"] != 0 or gate["rtol"] != 0 or not gate["environment"]["deterministic"]
             or gate.get("distinct_ranks") is not True):
         raise ValueError("Incomplete DROID accuracy check")
-    signatures = {1: set(), 2: set()}
+    signatures = {step: set() for step in range(1, gate["steps"] + 1)}
     for rank in range(8):
-        for step in (1, 2):
+        for step in signatures:
             paths = [root / "accuracy" / name / f"rank-{rank}-step-{step}.json" for name in names]
             evidence = _read(paths[0])
             if (not all(evidence.get(field) for field in ("probes", "inputs", "metrics"))
+                    or evidence.get("frequencies") != gate["environment"].get("frequencies")
                     or evidence != _read(paths[1])):
                 raise ValueError(f"DROID divergence on rank {rank} step {step}")
             batch = evidence["inputs"]
@@ -79,7 +81,7 @@ def _nano(root: Path) -> tuple:
         if summary != comparison[name] or any(window != work[0] for window in work):
             raise ValueError("DROID measurements or supervision differ")
         runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
-    return "cosmos3_nano", "reference", dict(steps=2, runs=runs)
+    return "cosmos3_nano", "reference", dict(steps=gate["steps"], runs=runs)
 
 
 def measure(root: Path) -> tuple:

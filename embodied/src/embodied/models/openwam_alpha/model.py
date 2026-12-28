@@ -34,6 +34,10 @@ class JointObjective(torch.nn.Module):
         self.architecture = architecture
         self.options = options
 
+    def clip_parameters(self):
+        """Match OpenWAMTrainer's action-first optimizer order for the finite-precision norm."""
+        return build_trainable_parameters(self)
+
     def forward(self, inputs: dict) -> tuple[torch.Tensor, dict]:
         """Retain native weighting and report uncombined components."""
         result = self.architecture.compute_loss(**inputs, lambda_video=self.options["video_weight"],

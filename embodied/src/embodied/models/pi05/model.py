@@ -68,6 +68,21 @@ class Objective(torch.nn.Module):
         return loss, {}
 
 
+class OpenPIObjective(Objective):
+    """Use OpenPI's mean over the entire padded flow target, including inactive motors."""
+
+    def forward(self, inputs):
+        policy = self.policy
+        images, masks = policy._preprocess_images(inputs)
+        actions = policy.prepare_action(inputs)
+        core = policy.model
+        noise = core.sample_noise(actions.shape, actions.device)
+        time = core.sample_time(actions.shape[0], actions.device)
+        losses = core(images, masks, inputs["observation.language.tokens"],
+                      inputs["observation.language.attention_mask"], actions, noise, time)
+        return losses.mean(), {}
+
+
 class Recipe:
     """Use native quantile normalization and fixed-length action supervision."""
 
@@ -87,7 +102,8 @@ class Recipe:
         if not isinstance(self.pre.steps[0], RenameObservationsProcessorStep):
             raise ValueError("Expected the LeRobot observation rename step first")
         self.pre.steps[0] = rename
-        self.model = Objective(policy).to(device).train()
+        objective = OpenPIObjective if cfg["model_args"].get("loss_reduction") == "openpi" else Objective
+        self.model = objective(policy).to(device).train()
 
     def host_batch(self, samples: list) -> tuple[dict, int]:
         """π0.5 includes the repeated final actions in its native training mean."""

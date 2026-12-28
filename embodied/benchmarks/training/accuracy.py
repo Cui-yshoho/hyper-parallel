@@ -186,6 +186,10 @@ def _trace_digest(path):
 
 def compare_native_step(plan, step, left, right, report, previous, samples, atol, rtol):
     """Validate one completed trace pair, retaining each implementation's parameter history."""
+    if report.get("trajectory"):
+        from .trajectory_check import compare_update
+
+        return compare_update(plan, step, left, right, report)
     for role, entry in zip(("reference", "candidate"), (left, right)):
         if entry["role"] != role:
             raise ValueError("Trace is from the wrong implementation role")
@@ -315,6 +319,10 @@ def compare_native(plan, root, names, report, atol, rtol):
         report["status"] = "mismatch"
         error = report["differences"][0]
         raise ValueError(f"step {error['step']}: {error['reason']}")
+    if report.get("trajectory"):
+        from .trajectory_check import verify_states
+
+        verify_states(root, report)
 
 
 def verify_quantiles(inventory):
@@ -337,6 +345,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reference-python", default=sys.executable)
     parser.add_argument("--steps", type=int, default=2)
+    parser.add_argument("--trajectory", action="store_true", help="Use distinct Spatial windows and full endpoints")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--atol", type=float, default=0.0)
     parser.add_argument("--rtol", type=float, default=0.0)
@@ -349,6 +358,8 @@ def main() -> None:
     validate_plan(plan)
     names = plan["implementations"]
     native = names == [REFERENCES.get(plan["model"], "").removesuffix("_step"), "torch"]
+    if args.trajectory and (not native or args.atol or args.rtol or plan["hardware"]["device"] != "npu"):
+        parser.error("Trajectory checks require native single-NPU training and exact comparisons")
     if native:
         if plan["batch"]["micro"] != 1:
             parser.error("Independent diagnostic requires one sample per step")
@@ -362,6 +373,8 @@ def main() -> None:
     (root / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     report = dict(model=plan["model"], backends=names, steps=args.steps, atol=args.atol, rtol=args.rtol,
                   quality_verified=False, status="failed")
+    if args.trajectory:
+        report["trajectory"] = True
     try:
         for name in names:
             support(plan, name)
@@ -380,7 +393,7 @@ def main() -> None:
             if native and directory == "candidate":
                 progress = native_progress(plan, root, report, args.atol, args.rtol)
             launch_worker(python, name, root, folder, plan["hardware"]["devices"], args.timeout, True,
-                          progress=progress)
+                          progress=progress, trajectory=args.trajectory)
             for path, expected in sealed.items():
                 if _trace_digest(path) != expected:
                     raise ValueError("Reference evidence changed during candidate run")

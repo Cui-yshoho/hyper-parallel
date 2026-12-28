@@ -154,11 +154,11 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None) -> di
     return result
 
 
-def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic=False, trajectory=False) -> dict:
     """Run the external framework using its own installed dependencies."""
     argv = arguments(plan, output)
     with native_runtime(plan) as lerobot_train:
-        return _execute(lerobot_train, argv, plan, name, output, diagnostic)
+        return _execute(lerobot_train, argv, plan, name, output, diagnostic, trajectory)
 
 
 @contextmanager
@@ -184,7 +184,7 @@ def _pi05_runtime(native, policy_cls, accelerator):
         if len(args) >= 3 and isinstance(args[1], torch.optim.Optimizer):
             # The last π0.5 processor moves normalized inputs to the training device.
             loader = args[2]
-            if isinstance(loader, torch.utils.data.DataLoader):
+            if isinstance(loader, torch.utils.data.DataLoader) and not isinstance(loader.batch_sampler.sampler, list):
                 loader.batch_sampler.sampler = torch.utils.data.SequentialSampler(loader.dataset)
             kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
         return prepare(acc, *args, **kwargs)
@@ -228,12 +228,12 @@ def native_runtime(plan):
         yield lerobot_train
 
 
-def _execute(lerobot_train, argv, plan, name, output, diagnostic):
+def _execute(lerobot_train, argv, plan, name, output, diagnostic, trajectory):
     if diagnostic:
         from accelerate import Accelerator
         from ..native_trace import upstream
 
-        with upstream(plan, output, Accelerator) as trace:
+        with upstream(plan, output, Accelerator, trajectory=trajectory) as trace:
             result = observe(lerobot_train, argv, plan, output, trace)
             result["record"] = trace.record()
     else:

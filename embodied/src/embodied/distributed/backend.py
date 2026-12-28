@@ -95,7 +95,8 @@ class Backend:
     def clip(self, model: torch.nn.Module, limit: float) -> float:
         """Use native clipping for complete gradients and reduce squared norms for shards."""
         if self.size == 1 or self.strategy == "ddp":
-            params = [p for p in model.parameters() if p.grad is not None]
+            parameters = getattr(model, "clip_parameters", model.parameters)
+            params = [p for p in parameters() if p.grad is not None]
             if not params:
                 raise ValueError("No gradients")
             return torch.nn.utils.clip_grad_norm_(params, limit, error_if_nonfinite=True).item()

@@ -87,11 +87,17 @@ def main() -> None:
         from .adapters.wan_native import run
     else:
         from .adapters.world import run
-    diagnostic = flags == ["--diagnostic"]
+    trajectory = flags == ["--trajectory"]
+    diagnostic = flags == ["--diagnostic"] or trajectory
     native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
     if native:
         assets = inventory(plan["model"], diagnostic)
-    result = run(plan, name, output, diagnostic=True) if diagnostic else run(plan, name, output)
+    if trajectory:
+        if not native or plan["hardware"]["devices"] != 1:
+            raise ValueError("Trajectories require two native single-device runs")
+        result = run(plan, name, output, diagnostic=True, trajectory=True)
+    else:
+        result = run(plan, name, output, diagnostic=True) if diagnostic else run(plan, name, output)
     if deterministic:
         if not torch.are_deterministic_algorithms_enabled():
             raise RuntimeError("Deterministic algorithms disabled during the WAM benchmark")

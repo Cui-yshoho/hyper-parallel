@@ -45,6 +45,8 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
                 path, local_files_only=True, cli_overrides=overrides,
             )
             policy = cls.from_pretrained(path, config=config, local_files_only=True, strict=True)
+            if (path / "isaac_numerics").is_file():
+                import_module("embodied.models.groot_n17.isaac").use_isaac_numerics(policy)
             if n_action_steps is not None and policy.chunk_inference_spec().execution_steps != n_action_steps:
                 raise ValueError("Requested execution horizon is unsupported by this checkpoint")
         factory = import_module("lerobot.policies.factory")

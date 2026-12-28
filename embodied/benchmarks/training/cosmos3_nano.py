@@ -111,10 +111,12 @@ def _worker(root, name, diagnostic, warmup, updates):
     steps = warmup + updates
     checkpoint = Path(os.environ["BASE_CHECKPOINT_PATH"])
     recipe = Recipe(cfg, steps, checkpoint)
+    if any(x != recipe.frequencies for x in CosmosBackend(recipe).gather(recipe.frequencies)):
+        raise ValueError("Different Nano frequency buffers across ranks")
     settings = dict(steps=steps, micro_batch=1, accumulation=1, shuffle=False, seed=42, max_grad_norm=1.0)
     if name == "worldtrainer":
         trainer = WorldTrainer(dict(training=settings, output_dir=str(root)), recipe, CosmosBackend(recipe))
-    evidence = {}
+    evidence = {"frequencies": recipe.frequencies}
     proof = WindowProof(dict(measurement=dict(warmup=warmup, updates=updates)))
     iterator = recipe.dataset.iterator
 
@@ -165,7 +167,7 @@ def _worker(root, name, diagnostic, warmup, updates):
     result["environment"] = dict(
         torch=str(torch.__version__), device=torch.npu.get_device_name(rank),
         dcp_metadata=hashlib.sha256((checkpoint / "model/.metadata").read_bytes()).hexdigest(),
-        config=hashlib.sha256(CONFIG.read_bytes()).hexdigest(), seed=42,
+        config=hashlib.sha256(CONFIG.read_bytes()).hexdigest(), seed=42, frequencies=recipe.frequencies,
         deterministic=torch.are_deterministic_algorithms_enabled(),
     )
     if not result["environment"]["deterministic"]:
@@ -193,19 +195,22 @@ def _launch(root, name, diagnostic, warmup, updates):
 
 
 def main():
-    """Check two sequential updates before starting independent online timing runs."""
+    """Check sequential updates before starting independent online timing runs."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--updates", type=int, default=50)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--accuracy", action="store_true", help="Run only the two-step alignment check")
+    parser.add_argument("--accuracy", action="store_true", help="Run only the alignment check")
+    parser.add_argument("--accuracy-steps", type=int, default=2)
     parser.add_argument("--worker", choices=BACKENDS, help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.output.resolve()
     if args.worker:
         _worker(root, args.worker, args.accuracy, args.warmup, args.updates)
         return
+    if args.accuracy_steps < 2:
+        parser.error("Expected at least two alignment updates")
     if min(args.warmup, args.updates, args.repeats) < 1:
         parser.error("Expected a positive warmup, measurement length and repeat count")
     for variable in ("BASE_CHECKPOINT_PATH", "COSMOS_CKPT", "DROID_ROOT", "WAN_VAE_PATH"):
@@ -222,15 +227,15 @@ def main():
     (root / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     environment = None
     for name in BACKENDS:
-        records = _launch(root / "accuracy", name, True, 0, 2)
+        records = _launch(root / "accuracy", name, True, 0, args.accuracy_steps)
         if environment is None:
             environment = records[0]["environment"]
         if any(row["environment"] != environment for row in records):
             raise ValueError("DROID checkpoint or runtime changed during alignment")
-    gate = dict(status="sampled_match", scope="shared_executor", distinct_ranks=True, steps=2, atol=0, rtol=0,
-                environment=environment, quality_verified=False)
+    gate = dict(status="sampled_match", scope="shared_executor", distinct_ranks=True, steps=args.accuracy_steps,
+                atol=0, rtol=0, environment=environment, quality_verified=False)
     (root / "accuracy/accuracy.json").write_text(json.dumps(gate, indent=2), encoding="utf-8")
-    print("Cosmos3-Nano DROID matched on eight ranks", flush=True)
+    print(f"Cosmos3-Nano DROID matched {args.accuracy_steps} updates on eight ranks", flush=True)
     if args.accuracy:
         return
     runs = {name: [] for name in BACKENDS}

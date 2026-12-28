@@ -1,14 +1,14 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。GR00T 可切换 [8 卡 DDP 性能](#groot-ddp-performance)和[单卡原生性能](#groot-baseline)，展开查看每轮实测数据。面板中 GR00T 的训练精度和策略成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
 | 当前对照 | 已有证据 | 基线状态 |
 | --- | --- | --- |
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
-| π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡短程精度和性能对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
-| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)检查训练更新和性能，使用旧版初始化 | 保留历史计时，初始化修正后需双端复核 |
+| π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 100 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
+| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 保留旧初始化的历史计时，暂不更新性能值 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
 世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。当前面板尚未收录独立的纯视频训练对照。
@@ -24,6 +24,44 @@
 | [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | OpenWAM 单系统联合视频与动作损失 | OpenWAM 的 Cosmos3-Edge 配方 |
 
 默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其余模型的短程对照见下表。
+
+## 2026-12-28 训练精度基线
+
+在 Ascend 910 上比较 WorldTrainer 与对应的外部实现。固定种子 42、初始模型和有效训练量。下面 7 组对照的前 100 步中，逐步总损失最大绝对差和有符号均差都为 0。各行的损失只在本行两端比较。训练窗口逐步变化，首末两点不能判断收敛。
+
+| 模型 | 参考实现 | 对照范围 | 第 1 步损失 | 第 100 步损失 | 第 100 步参数 |
+| --- | --- | --- | ---: | ---: | --- |
+| GR00T N1.7 | [NVIDIA Isaac-GR00T](https://github.com/NVIDIA/Isaac-GR00T/tree/83485ee431d67abd90f3d7032e917df368bef05f) | 共用模型输入，分别执行前反向和更新 | 1.351210 | 1.246036 | 1,030 个张量全部一致 |
+| π0.5 | [Physical Intelligence OpenPI](https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479) | 共用模型输入，32 维损失均值 | 0.324894 | 0.062583 | 812 个张量全部一致 |
+| π0.5 | LeRobot b07adcc5 | 独立读数与训练，7 维损失均值 | 1.485070 | 0.263913 | 812 个张量全部一致 |
+| Fast-WAM | FastWAM 7faa7110 | 独立读数与训练 | 0.025627 | 0.238981 | 2,089 个张量全部一致 |
+| OpenWAM-α | OpenWAM 74457862 | 独立读数与训练 | 0.253058 | 0.587986 | 2,089 个张量全部一致 |
+| Cosmos3-Edge | OpenWAM 74457862 单系统配方 | 独立读数与训练，视频和动作联合目标 | 0.388195 | 1.401147 | 760 个张量全部一致 |
+| Cosmos3-Nano | NVIDIA Cosmos Framework b52271d8 | DROID 八卡，共用执行器，分别执行训练更新 | 26.365686 | 1.346688 | 每卡抽检 410 个参数分片，未比较全量参数 |
+
+LIBERO Spatial 使用单卡 batch 1，从每个任务留出一条完整示范，训练窗口按固定种子无放回抽取。独立训练两侧分别读原始数据，核对窗口、输入、掩码、有效监督量、噪声、时间步和学习率。每步对每个可训练参数轮换抽检最多 32 个位置的梯度、更新前后权重、增量和 Adam 两阶矩。初始化、第 100 步及训练终点对每个具名参数做完整 SHA-256 校验，冻结参数须保持不变。π0.5 对 LeRobot、Edge 对 OpenWAM 的独立训练还通过了第 1,000 步全量参数核对。Edge 原先按模型注册顺序裁剪梯度，改为 OpenWAM 的动作分支优先顺序后，首步梯度差异和第 10 步起的损失偏差均消失。
+
+OpenPI 与 Isaac-GR00T 分别在独立环境加载原始权重。参考侧使用官方模型，按约定的冻结范围、AdamW 参数组、恒定学习率和梯度裁剪执行更新。两端共用已处理的 LIBERO 输入，覆盖模型计算和训练更新，未独立复现两套官方数据处理和完整训练脚本。OpenPI 复用已处理的图像、动作、噪声和时间步，关闭二次图像增强。Isaac-GR00T 独立采样噪声和时间步，关闭仅适用 CUDA 的 Conv3d 布局优化。官方模式分别通过 `--set model_args.loss_reduction=openpi` 和 `--set model_args.numerics=isaac` 选择。后者保留 Transformers 4.57 的 FP32 位置编码加法、插值坐标和动作噪声采样方式。两个模型的默认设置仍复现原 LeRobot 配方。
+
+独立训练按以下方式运行。在 [Fast-WAM 计划](configs/native/fastwam.yaml)副本中将设备设成 `npu`。训练过程中每次读取候选侧新记录，与已完成的上游记录逐步核对，首次不一致即停止。摘要哈希只能判断相等性，因此 `--trajectory` 固定零容差。需要估算误差大小时使用保留完整数值的短步诊断。
+
+```bash
+python -m benchmarks.training.accuracy benchmarks/training/configs/native/cosmos3_edge.yaml \
+  --trajectory --steps 100 --timeout 7200 --output outputs/edge-100
+python -m benchmarks.training.trajectory_check outputs/edge-100
+python -m benchmarks.training.cosmos3_nano --accuracy --accuracy-steps 100 --output outputs/droid-100
+```
+
+共用模型输入时先用 WorldTrainer 环境采集，再用对应官方仓库的独立 Python 环境复跑。两个环境都要能导入本项目并访问同一输出目录和 `ASSET_ROOT`。本轮 OpenPI 使用 Transformers 4.53.2 和上游 `transformers_replace` 覆盖文件，Isaac-GR00T 使用 Transformers 4.57.3 和 Diffusers 0.35.1。按各自仓库安装依赖，避免相互替换 Transformers。以下两个对照各自使用新的目录。
+
+```bash
+python -m benchmarks.training.official capture --model openpi --steps 100 --output outputs/pi-official
+"$OPENPI_PYTHON" -m benchmarks.training.official compare --output outputs/pi-official
+python -m benchmarks.training.official capture --model isaac --steps 100 --output outputs/gr-official
+"$ISAAC_PYTHON" -m benchmarks.training.official compare --output outputs/gr-official
+```
+
+以上记录只验证对应配方的训练数值。未用本轮结果替换性能、长期收敛或闭环成功率。Edge 对应 OpenWAM 的联合训练配方。Nano 对应 NVIDIA 执行器的 DROID 配方，未覆盖独立纯视频训练。
 
 ## π0.5、Fast-WAM、OpenWAM-α 和 Cosmos3-Edge 单卡对照
 

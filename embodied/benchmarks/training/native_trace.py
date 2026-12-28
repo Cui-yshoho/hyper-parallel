@@ -182,6 +182,8 @@ class Trace:
             modules, method = model, "forward"
         self.params = {id(p): n for n, p in modules.named_parameters() if p.requires_grad}
         self.trainable = {n: p for n, p in modules.named_parameters() if p.requires_grad}
+        if self.model == "pi05" and objective is not None:
+            model = objective
         original = getattr(model, method)
 
         def forward(*args, **kwargs):
@@ -305,10 +307,15 @@ class Trace:
 
 
 @contextmanager
-def upstream(plan, output, accelerator):
+def upstream(plan, output, accelerator, *, trajectory=False):
     """Observe the real training optimizer, underneath the Accelerate wrapper."""
     with ExitStack() as stack:
-        trace = Trace(plan, output, stack)
+        if trajectory:
+            from .trajectory import Trajectory
+
+            trace = Trajectory(plan, output, stack)
+        else:
+            trace = Trace(plan, output, stack)
         prepare = accelerator.prepare
 
         def instrument(acc, *args, **kwargs):
@@ -329,10 +336,15 @@ def upstream(plan, output, accelerator):
         yield trace
 
 
-def world_trace(trainer, plan, output):
+def world_trace(trainer, plan, output, *, trajectory=False):
     """Run the real WorldTrainer reader and update with no access to reference samples."""
     with ExitStack() as stack:
-        trace = Trace(plan, output, stack)
+        if trajectory:
+            from .trajectory import Trajectory
+
+            trace = Trajectory(plan, output, stack)
+        else:
+            trace = Trace(plan, output, stack)
         model = trainer.model
         if plan["model"] == "fastwam":
             model = trainer.recipe.policy

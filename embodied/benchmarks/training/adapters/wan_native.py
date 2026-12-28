@@ -172,7 +172,7 @@ def observe(bootstrap, accelerator_cls, plan: dict, trace=None) -> tuple[dict, l
     return run.record, [float(value) for value in run.losses]
 
 
-def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic=False, trajectory=False) -> dict:
     """Run this adapter inside a disposable one-rank upstream launcher."""
     from accelerate import Accelerator
 
@@ -196,7 +196,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False) -> dict:
         if diagnostic:
             from ..native_trace import upstream
 
-            with upstream(plan, output, Accelerator) as trace:
+            with upstream(plan, output, Accelerator, trajectory=trajectory) as trace:
                 _, losses = observe(bootstrap, Accelerator, plan, trace)
                 record = trace.record()
         else:

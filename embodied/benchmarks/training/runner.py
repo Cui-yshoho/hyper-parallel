@@ -118,7 +118,7 @@ def _launch(command, directory, timeout, progress=None):
 
 
 def launch_worker(python: str, name: str, root: Path, directory: Path, count: int,
-                  timeout: int, diagnostic: bool = False, *, progress=None) -> str:
+                  timeout: int, diagnostic: bool = False, *, progress=None, trajectory=False) -> str:
     """Run the selected backend once in a clean process or torchrun group."""
     command = [python]
     if name == "fastwam" and json.loads((root / "plan.json").read_text())["hardware"]["device"] == "cuda":
@@ -134,7 +134,7 @@ def launch_worker(python: str, name: str, root: Path, directory: Path, count: in
         command.extend(["-m", "torch.distributed.run", "--standalone", f"--nproc-per-node={count}"])
     command.extend(["-m", "benchmarks.training.worker", str(root / "plan.json"), name, str(directory)])
     if diagnostic:
-        command.append("--diagnostic")
+        command.append("--trajectory" if trajectory else "--diagnostic")
     line = shlex.join(command)
     (directory / "command.txt").write_text(line, encoding="utf-8")
     _launch(command, directory, timeout, progress)

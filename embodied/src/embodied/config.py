@@ -56,8 +56,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
         else:
             cfg.setdefault(key, default)
     model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
-                                                "chunk_size": 40},
-                      "pi05": {"tokenizer_path": ""}, "fastwam": {"wan_path": ""},
+                                                "chunk_size": 40, "numerics": "lerobot"},
+                      "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"}, "fastwam": {"wan_path": ""},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
@@ -81,7 +81,11 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "pi05" and cfg["model_args"]["loss_reduction"] not in ("lerobot", "openpi"):
+        raise ValueError("π0.5 loss_reduction must be lerobot or openpi")
     if model == "groot_n17":
+        if cfg["model_args"]["numerics"] not in ("lerobot", "isaac"):
+            raise ValueError("GR00T numerics must be lerobot or isaac")
         chunk_size = cfg["model_args"]["chunk_size"]
         if type(chunk_size) is not int or not 1 <= chunk_size <= 40:
             raise ValueError("GR00T chunk_size must be an integer from 1 to 40")

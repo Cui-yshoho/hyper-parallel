@@ -37,7 +37,7 @@ from ..evidence import WindowProof, supervision
 from .reference import Reference
 
 
-def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dict:
+def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajectory: bool = False) -> dict:
     """Train a fresh model and return this rank's evidence after synchronization."""
     batch, window = plan["batch"], plan["measurement"]
     options = {"training.seed": plan["seed"], "training.steps": window["warmup"] + window["updates"],
@@ -59,6 +59,11 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         np.random.seed(seed)
         torch.manual_seed(seed)
         recipe = get_model(cfg["model"])(cfg, backend.device)
+        if trajectory:
+            from ..trajectory import spatial_order
+
+            order = spatial_order(plan, output, recipe.dataset)
+            recipe.dataset = torch.utils.data.Subset(recipe.dataset, order)
         matched = plan["implementations"][0].endswith("_step")
         if name.endswith("_step"):
             trainer = Reference(cfg, recipe, backend)
@@ -91,7 +96,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False) -> dic
         if diagnostic and native:
             from ..native_trace import world_trace
 
-            record = world_trace(trainer, plan, output)
+            record = world_trace(trainer, plan, output, trajectory=trajectory)
         elif diagnostic:
             record = capture(trainer, cfg["training"]["steps"], output)
         else:

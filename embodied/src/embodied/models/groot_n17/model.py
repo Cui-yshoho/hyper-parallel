@@ -51,6 +51,11 @@ class Recipe:
             policy_cfg=config, pretrained_path=str(checkpoint), dataset_meta=meta, dataset_stats=meta.stats,
             preprocessor_overrides={"groot_n1_7_vlm_encode_v1": {"model_name": cfg["model_args"]["processor_path"]}},
         )
+        self.isaac = cfg["model_args"].get("numerics") == "isaac"
+        if self.isaac:
+            from .isaac import use_isaac_numerics
+
+            use_isaac_numerics(self.model)
         self.model.to(device).train()
         # Gathering each name separately would turn tied embeddings into unexpected duplicate weights.
         self.aliases = {}
@@ -72,6 +77,8 @@ class Recipe:
     def export(self, state: dict, path: Path, step: int) -> None:
         """Export the native LeRobot policy and preprocessing pipelines."""
         self.model.config.save_pretrained(path)
+        if self.isaac:
+            (path / "isaac_numerics").write_text("1\n", encoding="utf-8")
         for name, owner in self.aliases.items():
             state[name] = state[owner]
         save_torch_state_dict(state, str(path), max_shard_size="64GB")
