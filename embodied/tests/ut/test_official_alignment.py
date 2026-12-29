@@ -87,7 +87,7 @@ class OfficialNumerics(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = dict(episode=11, frame=0)
-            report = dict(steps=1, observations=[dict(parameters=1, sources=[source], signed_loss_delta=0.0)])
+            report = dict(steps=1, observations=[dict(parameters=1, rates=[0.01], sources=[source], signed_loss_delta=0.0)])
             schedule = dict(indices=[1], windows=[source], held=[
                 dict(episode=i // 4, task=str(i // 4), index=i + 10) for i in range(40)])
             for side in ("reference", "candidate"):

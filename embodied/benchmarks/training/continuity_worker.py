@@ -173,6 +173,8 @@ def main() -> None:
                                       f"training.accumulation={plan['batch']['accumulation']}",
                                       f"distributed.backend={backend}",
                                       f"distributed.device={plan['hardware']['device']}"])
+    if stage != "reference" and "resident_encoders" in plan:
+        cfg["resident_encoders"] = plan["resident_encoders"]
     if stage != "reference" and "loader" in plan:
         cfg["loader"].update(plan["loader"])
     check_assets(cfg)

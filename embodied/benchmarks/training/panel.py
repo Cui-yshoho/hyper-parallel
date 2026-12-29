@@ -24,9 +24,9 @@ import yaml
 
 from .metrics import summarize_repeats
 from .official_evidence import measure_official
-from .report import validate_execution
+from .report import validate_execution, verified_summary
 from .runner import _check_work, support
-from .suite import CONFIGS
+from .suite import CONFIGS, PUBLISH_STEPS
 
 TEMPLATE = Path(__file__).with_name("EmbodiedBench.html")
 MODELS = ("pi05", "openwam_alpha", "fastwam", "cosmos3_edge")
@@ -49,7 +49,7 @@ def _nano(root: Path) -> tuple:
         raise ValueError("Expected the complete eight-rank DROID panel plan")
     gate = _read(root / "accuracy/accuracy.json")
     if (gate["scope"] != "shared_executor" or gate["status"] != "sampled_match"
-            or type(gate["steps"]) is not int or gate["steps"] < 2
+            or type(gate["steps"]) is not int or gate["steps"] < PUBLISH_STEPS
             or gate["atol"] != 0 or gate["rtol"] != 0 or not gate["environment"]["deterministic"]
             or gate.get("distinct_ranks") is not True):
         raise ValueError("Incomplete DROID accuracy check")
@@ -101,10 +101,13 @@ def measure(root: Path) -> tuple:
     expected["hardware"]["device"] = "npu"
     if track == "native" and plan.get("lr_mode") == "controlled":
         expected["lr_mode"] = "controlled"
+    tuning = {k: plan[k] for k in ("loader", "resident_encoders") if k in plan}
+    expected.update(tuning)
     if plan != expected:
         raise ValueError(f"{model} does not match the Ascend panel plan")
     check = _read(root / "accuracy/accuracy.json")
-    if (check["status"] != "sampled_match" or check.get("differences") or check["steps"] < 2
+    if (check["status"] != "sampled_match" or check.get("differences") or type(check["steps"]) is not int
+            or check["steps"] < PUBLISH_STEPS
             or check["atol"] != 0 or check["rtol"] != 0 or check["model"] != model
             or check["backends"] != plan["implementations"]
             or [(row["rank"], row["step"]) for row in check["observations"]]
@@ -116,7 +119,28 @@ def measure(root: Path) -> tuple:
     spatial = bool(check.get("trajectory"))
     if spatial != ("spatial_schedule_sha256" in comparison["torch"].get("effective_config", {})):
         raise ValueError("Accuracy and timing must use the same Spatial sampling mode")
+    if track == "native" and not spatial:
+        raise ValueError("Native publication requires --spatial with an independent accuracy trajectory")
+    diagnostic = root / "accuracy"
+    window = dict(plan["measurement"], warmup=0, updates=check["steps"], repeats=1)
+    if _read(diagnostic / "plan.json") != dict(plan, measurement=window):
+        raise ValueError("Accuracy and timing plans differ")
+    if spatial:
+        from .trajectory_check import verify
+
+        verified = verify(diagnostic, offline=True)
+        if (verified["observations"] != check["observations"] or verified["inventory"] != check["inventory"]
+                or verified.get("lr_mode") != check.get("lr_mode")):
+            raise ValueError("Accuracy summary contradicts raw trajectory")
+    else:
+        from .accuracy import compare
+
+        if compare(dict(plan, measurement=window), diagnostic, plan["implementations"], 0, 0) != check["observations"]:
+            raise ValueError("Accuracy summary contradicts raw updates")
     _check_work(plan, stage, comparison, spatial=spatial)
+    if spatial:
+        with (diagnostic / "reference/trace-0.jsonl").open(encoding="utf-8") as stream:
+            work = [json.loads(next(stream))["work"] for _ in range(60)][10:]
     runs = {}
     for key, name in zip(("reference", "worldtrainer"), plan["implementations"], strict=True):
         support(plan, name)
@@ -127,18 +151,30 @@ def measure(root: Path) -> tuple:
         if records["plan"] != plan or records["implementation"] != name:
             raise ValueError(f"Archive mismatch for {model} {name}")
         validate_execution(plan, name, records)
+        if track == "native" and model != "pi05" and records["environment"].get("deterministic") is not True:
+            raise ValueError("Missing deterministic WAM timing evidence")
         if track == "native" and records["effective_config"].get("lr_mode") != check.get("lr_mode"):
             raise ValueError("Accuracy and timing must use the same learning-rate mode")
-        summary = summarize_repeats(plan, records["repeats"])
+        if records["effective_config"] != entry.get("effective_config"):
+            raise ValueError("Runtime configuration differs from comparison")
+        if track == "native" and records.get("inventory") != check["inventory"]:
+            raise ValueError("Archived assets differ from accuracy run")
+        summary = verified_summary(plan, records["repeats"])
+        if spatial and any(repeat[0]["work"] != work for repeat in records["repeats"]):
+            raise ValueError("Timed work differs from the accuracy trajectory")
         if entry["statistics"] != summary["statistics"]:
             raise ValueError(f"Summary mismatch for {model} {name}")
         runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
     if spatial:
-        windows = _read(stage / name / "0/schedule.json")["windows"]
+        timing = _read(stage / name / "0/schedule.json")
+        accuracy = _read(diagnostic / "reference/schedule.json")
+        if timing["held"] != accuracy["held"] or timing["indices"] != accuracy["indices"][:60]:
+            raise ValueError("Timed sampling split differs from the accuracy trajectory")
+        windows = timing["windows"]
         expected = [row["sources"] for row in check["observations"][:60]]
         if len(windows) != 60 or [[w] for w in windows] != expected:
             raise ValueError("Timed Spatial windows differ from the accuracy trajectory")
-    return model, track, dict(steps=check["steps"], runs=runs)
+    return model, track, dict(steps=check["steps"], runs=runs, tuning=tuning)
 
 
 def main() -> None:

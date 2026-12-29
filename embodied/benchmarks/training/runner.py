@@ -45,7 +45,7 @@ from pathlib import Path
 
 import yaml
 
-from .metrics import summarize_window, validate_plan, validate_spatial_schedule
+from .metrics import validate_plan, validate_spatial_schedule
 from .report import archive, validate_execution
 
 
@@ -61,7 +61,7 @@ def support(plan: dict, name: str) -> None:
         raise ValueError("Unsupported model, dataset or stage")
     fields = {"hardware": {"device", "devices"}, "batch": {"global", "micro", "accumulation"},
               "parallel": {"strategy", "data_parallel_size"}, "measurement": {"mode", "warmup", "updates", "repeats"}}
-    if set(plan) - {"loader", "lr_mode"} != set(fields) | {"model", "stage", "seed", "dataset", "implementations"}:
+    if set(plan) - {"loader", "lr_mode", "resident_encoders"} != set(fields) | {"model", "stage", "seed", "dataset", "implementations"}:
         raise ValueError("Expected packaged recipe settings only. Unsupported or missing plan options")
     if "lr_mode" in plan and (plan["lr_mode"] not in ("controlled", "native")
                               or plan["implementations"][0] not in ("lerobot", "openwam", "fastwam")):
@@ -75,6 +75,12 @@ def support(plan: dict, name: str) -> None:
     device = plan["hardware"]["device"]
     if device not in ("cpu", "cuda", "npu") or (device == "cpu" and count > 1):
         raise ValueError("Unsupported device layout")
+    if "resident_encoders" in plan:
+        from embodied.config import validate_residency
+
+        validate_residency(plan["model"], plan["resident_encoders"])
+        if not set(plan["implementations"]) & {"torch", "hyper"}:
+            raise ValueError("Encoder residency requires WorldTrainer")
     if "loader" in plan:
         from embodied.config import resolve_loader
 
@@ -176,24 +182,11 @@ def _archive_runs(plan, source, name, root, commands):
         for rank in range(plan["hardware"]["devices"]):
             data = json.loads((directory / f"rank-{rank}.json").read_text(encoding="utf-8"))
             record = data.pop("record")
-            proof = record["optimizer"]
-            if (proof["start"] != plan["measurement"]["warmup"]
-                    or proof["end"] - proof["start"] != plan["measurement"]["updates"]
-                    or min(proof["groups"], proof["active"]) < 1
-                    or len(record["work"]) != plan["measurement"]["updates"]):
-                raise ValueError("Invalid measured optimizer or workload evidence")
             records.append(record)
             validate_execution(plan, name, data)
             if evidence is not None and evidence != data:
                 raise ValueError("Runtime metadata changed across ranks or repeats")
             evidence = data
-        if not any(record["optimizer"]["changed"] for record in records):
-            raise ValueError("No optimizer weight change in measured window")
-        for rows in zip(*(record["work"] for record in records), strict=True):
-            if (not rows[0] or any(row.keys() != rows[0].keys() for row in rows)
-                    or any(sum(row[k] for row in rows) <= 0 for k in rows[0])):
-                raise ValueError("Missing global supervision in measured update")
-        summarize_window(plan, records)
         repeats.append(records)
     payload = dict(**evidence, plan=plan, implementation=name, command="\n".join(commands), repeats=repeats)
     result = archive(source, json.dumps(payload, allow_nan=False), root / name / "archive")

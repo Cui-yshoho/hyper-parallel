@@ -225,10 +225,39 @@ def schedule_offset(training: dict, resume: Path | None, prior: dict | None) -> 
     return offset
 
 
+def resume_history(resume, output, step, offset, held, draws, batch):
+    """Copy only the committed prefix. A later run in the source directory may have continued."""
+    parent = resume.parent
+    spec = json.loads((parent / "spec.json").read_text(encoding="utf-8"))
+    if (spec["held_out"] != held or spec["draws"] != draws or spec["global_batch"] != batch
+            or spec["config"]["training"]["seed"] != 42):
+        raise ValueError("Checkpoint and training history have different validation settings")
+    history = json.loads((parent / "validation.json").read_text(encoding="utf-8"))
+    history = [row for row in history if row["step"] <= step]
+    marks = [row["step"] for row in history]
+    if not marks or marks[0] != offset or marks != sorted(set(marks)):
+        raise ValueError("Invalid validation prefix at resume")
+    losses = []
+    with (parent / "training.jsonl").open(encoding="utf-8") as src, \
+            (output / "training.jsonl").open("x", encoding="utf-8") as dest:
+        for expected in range(offset + 1, step + 1):
+            line = src.readline()
+            if not line:
+                raise ValueError("Incomplete training prefix at resume")
+            row = json.loads(line)
+            if row["step"] != expected or not math.isfinite(row["loss"]):
+                raise ValueError("Invalid training prefix at resume")
+            losses.append(row["loss"])
+            print(line.rstrip(), file=dest)
+    return history, losses
+
+
 def train(args):
     """Run each checkpoint on the same training split and evaluation panel."""
     options = [f"training.steps={args.steps}", "training.shuffle=true",
                f"training.accumulation={args.accumulation}", f"distributed.backend={args.backend}"]
+    if args.resident_encoders:
+        options.append(f"resident_encoders={args.resident_encoders}")
     if args.adam_beta2 is not None:
         options.append(f"model_args.adam_beta2={args.adam_beta2}")
     cfg = load_config(args.model, options)
@@ -287,8 +316,20 @@ def train(args):
         else:
             trainer.step = offset
             _seed(42 + b.rank + trainer.step * b.size)
+        boundaries = []
+        if args.resume:
+            previous = json.loads((args.resume.parent / "spec.json").read_text(encoding="utf-8"))
+            if not offset and "warm_start" in cfg["training"]:
+                # Constant-rate checkpoints predating warm_start_step start at the first validation.
+                offset = json.loads((args.resume.parent / "validation.json").read_text(encoding="utf-8"))[0]["step"]
+                if type(offset) is not int or not 0 < offset <= trainer.step:
+                    raise ValueError("Invalid legacy warm-start boundary")
+                cfg["training"]["warm_start_step"] = offset
+            boundaries = [n for n in previous.get("resume_steps", []) if n < trainer.step] + [trainer.step]
         if not b.rank:
             _write(args.output / "spec.json", dict(config=cfg, provenance=provenance(cfg), global_batch=batch,
+                                                  resumed_from=str(args.resume.resolve()) if args.resume else None,
+                                                  resume_steps=boundaries,
                                                   held_out=held, train_windows=len(indices), draws=args.draws,
                                                   deterministic=torch.are_deterministic_algorithms_enabled()))
         windows = []
@@ -302,6 +343,8 @@ def train(args):
                 windows.append((row, inputs, count))
         history, losses = [], []
         start_step = trainer.step
+        if args.resume and not b.rank:
+            history, losses = resume_history(args.resume, args.output, start_step, offset, held, args.draws, batch)
         try:
             if args.steps <= start_step:
                 raise ValueError("Training target must exceed the restored step")
@@ -312,6 +355,9 @@ def train(args):
                         for key in ("loss", "loss_video", "loss_action"):
                             if not math.isclose(metrics[key], prior["validation"][-1][key], rel_tol=1e-6, abs_tol=1e-7):
                                 raise ValueError(f"Warm-start validation mismatch for {key}")
+                    if history and history[-1]["step"] == step:
+                        if history.pop() != metrics:
+                            raise ValueError("Validation changed at the restored boundary")
                     history.append(metrics)
                     if not b.rank:
                         print("validation", step, metrics["loss"], metrics.get("loss_action"), flush=True)
@@ -343,7 +389,7 @@ def train(args):
                     if row["step"] % 25 == 0:
                         print("train", row["step"], row["loss"], row["step_time_ms"], flush=True)
             if not b.rank:
-                _write(args.output / "result.json", dict(start_step=start_step, steps=trainer.step,
+                _write(args.output / "result.json", dict(start_step=offset, steps=trainer.step,
                                                          checks=trainer.checks,
                                                          training=trend(losses) if len(losses) > 1 else None,
                                                          validation=[
@@ -363,6 +409,7 @@ def main():
     parser.add_argument("--interval", type=int, default=100)
     parser.add_argument("--draws", type=int, default=1)
     parser.add_argument("--accumulation", type=int, default=1)
+    parser.add_argument("--resident-encoders", nargs="+", choices=("text_encoder", "vae"))
     parser.add_argument("--adam-beta2", type=float, help="FastWAM only. Use 0.999 for legacy checkpoints")
     parser.add_argument("--peak-lr", type=float, help="Use cosine decay from this WAM peak instead of constant LR")
     parser.add_argument("--edge-action-positions", action="store_true",

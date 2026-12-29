@@ -22,7 +22,7 @@ import torch
 from openwam.dataloader.collate import openwam_collate
 from openwam.train.utils.optimizer_groups import build_trainable_parameters
 
-from ..conditioning import online_encoders
+from ..conditioning import online_encoders, place_encoders
 from .checkpoint import load_architecture
 from .processor import build_data
 
@@ -65,9 +65,8 @@ class Recipe:
         net.set_training_runtime(use_gradient_checkpointing=True)
         self.model = self.objective_type(net, cfg["model_args"])
         self.collate = openwam_collate if getattr(net.video_backbone, "accepts_uint8_clips", False) else list
-        self.encoders = self._offloaded_encoders(net.video_backbone)
-        if any(p.requires_grad for module in self.encoders.values() for p in module.parameters()):
-            raise ValueError("OpenWAM online encoders must be frozen")
+        self.encoders = place_encoders(self._offloaded_encoders(net.video_backbone),
+                                       cfg.get("resident_encoders", []), device)
 
     @staticmethod
     def _load(source):

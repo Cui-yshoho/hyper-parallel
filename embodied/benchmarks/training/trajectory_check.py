@@ -48,6 +48,8 @@ def compare_update(plan, step, left, right, report):
         if wam and (not row["inputs"].get("sample")
                     or not row["inputs"].get("encoded" if plan["model"] == "fastwam" else "model")):
             raise ValueError(f"Incomplete WAM evidence at step {step}")
+        if not any(probes["rates"]) and probes["before"] != probes["after"]:
+            raise ValueError(f"Weight changed at zero learning rate on step {step}")
     a, b = left["metrics"]["loss"], right["metrics"]["loss"]
     report["observations"].append(dict(step=step, rank=0, sources=left["sources"], reference_loss=a,
                                        candidate_loss=b, signed_loss_delta=b - a, parameters=left["parameters"],
@@ -76,21 +78,24 @@ def verify_states(root, report):
     validate_spatial_schedule(schedule, steps)
     if len(rows) != steps or [row["sources"][0] for row in rows] != schedule["windows"]:
         raise ValueError("Invalid Spatial window schedule")
+    if not any(any(row["rates"]) for row in rows):
+        raise ValueError("No positive learning rate in the trajectory")
     names = set(initial["trainable"])
     if not names or names != set(initial["values"]) or any(row["parameters"] != len(names) for row in rows):
         raise ValueError("Inconsistent trainable parameter coverage")
     report["full_checkpoints"] = sorted({min(steps, 100), steps})
     for step in report["full_checkpoints"]:
         state = common(f"checkpoint-{step}.json")
+        should_update = any(any(row["rates"]) for row in rows[:step])
         if (set(state["values"]) != names or state["frozen"] != initial["frozen"]
-                or state["values"] == initial["values"]):
+                or (state["values"] != initial["values"]) != should_update):
             raise ValueError(f"Invalid model state at step {step}")
     report["parameters"] = dict(trainable=len(names), frozen=len(initial["frozen"]))
     report["max_abs_loss_delta"] = max(abs(row["signed_loss_delta"]) for row in rows)
     report["mean_signed_loss_delta"] = math.fsum(row["signed_loss_delta"] for row in rows) / steps
 
 
-def verify(root: Path):
+def verify(root: Path, *, offline=False):
     """Recompute the verdict from a completed pair, including native asset and execution metadata."""
     from .accuracy import compare_native, verify_quantiles
 
@@ -107,7 +112,7 @@ def verify(root: Path):
         raise ValueError("Missing input or asset evidence")
     if records[0]["inventory"] != records[1]["inventory"]:
         raise ValueError("Asset inventory changed")
-    if plan["model"] == "pi05":
+    if plan["model"] == "pi05" and not offline:
         verify_quantiles(records[0]["inventory"])
     if plan["hardware"]["device"] == "npu" and plan["model"] in ("fastwam", "openwam_alpha", "cosmos3_edge"):
         if not all(r["environment"].get("deterministic") is True for r in records):
@@ -115,6 +120,8 @@ def verify(root: Path):
     report = dict(model=plan["model"], backends=names, steps=plan["measurement"]["updates"],
                   trajectory=True, atol=0, rtol=0, quality_verified=False)
     compare_native(plan, root, names, report, 0, 0)
+    report["inventory"] = {path: dict(size=item["size"], mtime_ns=item["mtime_ns"])
+                           for path, item in records[0]["inventory"].items()}
     report["status"] = "sampled_match"
     return report
 

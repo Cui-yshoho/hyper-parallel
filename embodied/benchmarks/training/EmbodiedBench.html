@@ -933,6 +933,9 @@ function render() {
     : nano && active ? 'Ascend 910  /  Cosmos3-DROID  /  8 卡 FSDP2 · 全局 Batch 8  /  ' + label
     : active ? 'Ascend 910  /  ' + (model === 2 || model === 4 ? 'OpenWAM-LIBERO' : 'LIBERO Spatial') +
       '  /  单卡 · Batch 1  /  ' + label : names[model] + ' 尚无相同配置下的性能实测。';
+  if (!legacy && active?.tuning && Object.keys(active.tuning).length) {
+    q('#summary').textContent += '  /  WorldTrainer 实验配置 ' + JSON.stringify(active.tuning);
+  }
   q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
     entries.map(([key,name,role]) => {
       const v = values[key];

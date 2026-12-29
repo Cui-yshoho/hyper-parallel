@@ -30,7 +30,7 @@ import torch
 from embodied.config import load_config
 from embodied.data.loader import Windows
 from embodied.data.transfer import CopyAhead
-from embodied.models.conditioning import online_encoders
+from embodied.models.conditioning import online_encoders, place_encoders
 from embodied.train import run
 
 
@@ -115,6 +115,27 @@ class TestDataPipeline(unittest.TestCase):
         self.assertTrue(torch.equal(torch.get_rng_state(), before))
         with self.assertRaisesRegex(ValueError, "bad camera frame"):
             reader(BrokenDataset(), 1).fetch(0)
+
+    def test_encoder_residency(self):
+        device = torch.device("cpu")
+        for keep in ([], ["text_encoder"], ["vae"], ["text_encoder", "vae"]):
+            cfg = load_config("openwam_alpha", [f"resident_encoders={keep}"])
+            modules = {key: Mock() for key in ("text_encoder", "vae")}
+            for module in modules.values():
+                module.parameters.return_value = []
+            moving = place_encoders(modules, cfg["resident_encoders"], device)
+            for _ in range(2):
+                with online_encoders(moving, device) as times:
+                    pass
+                self.assertIn("conditioning_host_ms", times)
+            for key, module in modules.items():
+                self.assertEqual(module.to.call_count, 1 if key in keep else 2)
+                self.assertEqual(module.cpu.call_count, 0 if key in keep else 3)
+        for option in ("[vae]", "[text_encoder,text_encoder]", "true"):
+            with self.assertRaises(ValueError):
+                load_config("fastwam", ["resident_encoders=" + option])
+        with self.assertRaises(ValueError):
+            place_encoders({"vae": torch.nn.Linear(1, 1)}, ["vae"], device)
 
     def test_encoder_timings(self):
         """Measure host work per microbatch, reset on update and offload after errors."""

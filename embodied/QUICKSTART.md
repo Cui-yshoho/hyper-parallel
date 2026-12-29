@@ -93,6 +93,17 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 
 续训时保持后端、并行策略、卡数和训练配置一致。检查点含完整冻结参数，多卡会保存副本，运行前预留足够主机内存及磁盘。双卡 OpenWAM 一次检查点约 58 GiB。所有 rank 必须能访问同一输出目录。只有包含 `manifest.json` 的步骤目录可以恢复。迁移后端时从原始权重重新启动。
 
+### 冻结编码器常驻设备
+
+默认 `resident_encoders: []` 保持原有逐微批卸载策略。Fast-WAM 的 VAE 已在线驻留，可额外保留文本编码器。OpenWAM-α 可独立选择 `text_encoder`、`vae` 或两者。模型只在初始化时迁入所选编码器，继续在线计算条件特征，保持原有冻结范围。续训使用与保存时相同的驻留设置。
+
+```bash
+python -m embodied.train fastwam --set 'resident_encoders=[text_encoder]' --output-dir outputs/fast-resident
+python -m embodied.train openwam_alpha --set 'resident_encoders=[text_encoder,vae]' --output-dir outputs/open-resident
+```
+
+先固定数据加载设置，对照峰值显存和步时。显存不足时缩减列表或恢复默认值。按[实机对照步骤](benchmarks/training/README.md#resident-bench)比较吞吐和精度。
+
 ### 多进程读取、异步预取与 H2D
 
 默认保持同步读取。下面三组使用相同的 GR00T 配方、每卡微批和累积次数。先比较前两组，确认读取等待下降后再看第三组的传输收益。多卡时将相同的 `--set` 参数追加到上面的分布式命令。

@@ -156,6 +156,38 @@ class TestNative(unittest.TestCase):
             torch.testing.assert_close(torch.cat([a, b]), torch.tensor([0.9, 0.8]))
             self.assertEqual([g["lr"] for g in optimizer.param_groups], [0.1, 0.2])
 
+    def test_zero_lr_warmup(self):
+        from benchmarks.training.evidence import Inconclusive
+
+        names = self.plan["implementations"]
+        for name, role in zip(names, ("reference", "candidate")):
+            folder = self.root / role
+            folder.mkdir()
+            config = dict(model="pi05", backend=name, devices=1, strategy="single", seed=self.plan["seed"],
+                          global_batch=1, micro=1, accumulation=1, steps=2)
+            record = dict(rank=0, steps=2, scope="independent_pipeline")
+            (folder / "rank-0.json").write_text(json.dumps(dict(
+                environment=dict(device="cpu"), effective_config=config, record=record)))
+            with (folder / "trace-0.jsonl").open("w") as stream:
+                for step in (1, 2):
+                    lr = 0. if step == 1 else 0.1
+                    probe = dict(lr=lr, dtype="float32", shape=[1], initial=[1.], grad=[1.],
+                                 moments=dict(exp_avg=[0.1], exp_avg_sq=[0.01]), final=[1. - lr], delta=[-lr],
+                                 full=dict(before="a", after="b" if lr else "a", grad="g", moments="m"))
+                    row = dict(role=role, metrics=dict(step=step, grad_norm=1., loss=1.), probes={"p": probe},
+                               inactive={}, frozen={}, work=dict(action_steps=1), sources=[dict(episode=0, frame=step)],
+                               inputs={"x": 1}, rng={"seed": 1})
+                    print(json.dumps(row), file=stream)
+        compare_native(self.plan, self.root, names, {}, 0, 0)
+        for role in ("reference", "candidate"):
+            path = self.root / role / "trace-0.jsonl"
+            lines = path.read_text().splitlines()
+            row = json.loads(lines[0])
+            row["metrics"]["step"] = 2
+            path.write_text(lines[0] + "\n" + json.dumps(row))
+        with self.assertRaises(Inconclusive):
+            compare_native(self.plan, self.root, names, {}, 0, 0)
+
     def test_independent_readers(self):
         native = self.root / "reference"
         candidate = self.root / "candidate"

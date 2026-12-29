@@ -56,6 +56,28 @@ class TestPolicyReport(unittest.TestCase):
                                 success=i < (2 if step else 1), steps=100) for i in range(10)]
                 (path / f"task-{task}.json").write_text(json.dumps(dict(spec=protocol, records=records)))
 
+    def test_multiple_resume_boundaries(self):
+        spec_path = self.root / "spec.json"
+        spec = json.loads(spec_path.read_text())
+        spec.update(resume_steps=[250, 625], resumed_from="resume-625")
+        spec_path.write_text(json.dumps(spec))
+        with self.assertRaisesRegex(ValueError, "validation curve"):
+            audit_curve(self.root)
+        path = self.root / "validation.json"
+        rows = json.loads(path.read_text())
+        rows.extend([dict(rows[0], step=n) for n in spec["resume_steps"]])
+        rows.sort(key=lambda r: r["step"])
+        path.write_text(json.dumps(rows))
+        path = self.root / "result.json"
+        result = json.loads(path.read_text())
+        result["validation"] = [dict(step=r["step"], loss=r["loss"]) for r in rows]
+        path.write_text(json.dumps(result))
+        self.assertEqual(audit_curve(self.root)["steps"], 1000)
+        spec["resume_steps"].reverse()
+        spec_path.write_text(json.dumps(spec))
+        with self.assertRaisesRegex(ValueError, "resume boundary"):
+            audit_curve(self.root)
+
     def test_complete(self):
         data = report(self.root, self.final, self.initial)
         self.assertEqual((data["gained"], data["lost"]), (10, 0))

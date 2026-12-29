@@ -29,8 +29,16 @@ DEFAULTS = {
                  "save_every": 0, "export": False, "shuffle": False},
     "loader": {"num_workers": 0, "prefetch_factor": 1, "timeout": 120, "async_h2d": False},
     "distributed": {"device": "cpu", "backend": "torch", "strategy": "fsdp2"},
-    "model_args": {}, "data": {}, "pretrained": None, "output_dir": "outputs/train",
+    "resident_encoders": [], "model_args": {}, "data": {}, "pretrained": None, "output_dir": "outputs/train",
 }
+
+
+def validate_residency(model, names):
+    """Only frozen encoders normally offloaded by this recipe can be selected."""
+    allowed = {"fastwam": {"text_encoder"}, "openwam_alpha": {"text_encoder", "vae"}}
+    if (not isinstance(names, list) or any(not isinstance(k, str) or k not in allowed.get(model, ())
+                                         for k in names) or len(set(names)) != len(names)):
+        raise ValueError(f"Invalid resident_encoders for {model}: {names}")
 
 
 def resolve_loader(options: dict, device: str) -> dict:
@@ -92,6 +100,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
         if field == "model" or isinstance(target[parts[-1]], dict):
             raise ValueError(f"Invalid override: {override}")
         target[parts[-1]] = raw if isinstance(target[parts[-1]], str) else yaml.safe_load(raw)
+    validate_residency(model, cfg["resident_encoders"])
     train = cfg["training"]
     for field in ("steps", "micro_batch", "accumulation", "save_every", "seed"):
         minimum = 0 if field in ("seed", "save_every") else 1

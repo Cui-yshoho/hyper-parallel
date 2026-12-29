@@ -126,6 +126,23 @@ python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HE
   --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
 ```
 
+<a id="resident-bench"></a>
+### 编码器驻留与数据加载实机对照
+
+在 `embodied/` 下准备各模型资产和原生训练环境。每次使用新输出目录。先用当前提交重测默认卸载配方，再逐项开启驻留和预取。以下四组均调用原生参考，WorldTrainer 单独应用优化。Fast-WAM 的 VAE 已在线驻留。
+
+```bash
+python -m benchmarks.training.suite --device npu --spatial --models fastwam openwam_alpha --output outputs/base
+python -m benchmarks.training.suite --device npu --spatial --models fastwam openwam_alpha --resident-encoders text_encoder --output outputs/text
+python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --output outputs/both
+python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --loader '{num_workers: 2, prefetch_factor: 1}' --output outputs/prefetch
+python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/resident.html outputs/text/fastwam outputs/both/openwam_alpha
+```
+
+`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。面板按模型和对照类型保留一组结果，比较多套配置时分别输出 HTML。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
+
+普通两步自测只用于排查。新发布的单卡原生结果要求 Spatial 轨迹，其他面板路径也至少验证 100 步。零学习率步骤允许权重不变，整个验证窗口仍须有真实更新。工作量或资产不匹配、缺失更新和证据不足均阻止发布。热路径的主机计时包含异步等待，不可直接相加。驻留时对应的迁入、迁出字段应消失，`conditioning_host_ms` 仍保留。
+
 ## π0.5、Fast-WAM、OpenWAM-α 和 Cosmos3-Edge 单卡对照
 
 2026-12-26 在 `2c2c6fe5` 加本轮适配上实测，使用 Ascend 910、CANN 9.1.0、PyTorch 2.10.0 和 torch_npu 2.10.0.post7。上游版本分别为 LeRobot `b07adcc5`、FastWAM `7faa7110` 和 OpenWAM `74457862`。π0.5 对照 LeRobot，Cosmos3-Edge 对照 OpenWAM 的单系统实现。
@@ -150,9 +167,10 @@ python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HE
 [面板](EmbodiedBench.html)可切换两种口径并展开逐轮记录。以下命令从原始归档重算指标并生成离线面板。传入本次需要展示的全部模型目录，缺少精度记录或统计与原始数据不符时生成失败。模板中的 GR00T 历史数据保持不变。
 
 ```bash
-python -m benchmarks.training.suite --models cosmos3_edge --track reference --steps 4 --output outputs/shared
+python -m benchmarks.training.suite --models cosmos3_edge --track reference --device npu --steps 100 --output outputs/shared
+python -m benchmarks.training.suite --models cosmos3_edge --device npu --spatial --output outputs/edge-spatial
 python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/bench.html \
-  outputs/openwam-native/cosmos3_edge outputs/shared/cosmos3_edge
+  outputs/edge-spatial/cosmos3_edge outputs/shared/cosmos3_edge
 ```
 
 Cosmos3-Edge 另做了两卡 Torch 与 Hyper FSDP2 对照。前两步零容差抽检通过。累积 2 次、全局 batch 4 的 4 步续训实验也通过，两端手工规约检查的梯度最大绝对误差均为 0。在第 2 步保存并重新启动，后 2 步损失、梯度范数和最终状态都与连续训练一致。数据读取和组批的主机耗时只用于性能分析，精度比较仍检查每卡样本、随机状态和监督量。
@@ -178,7 +196,7 @@ torchrun --standalone --nproc-per-node=4 -m benchmarks.training.policy_convergen
 每个任务留出最后一条完整演示，每条取四个固定位置。对每个位置固定预处理和扩散采样种子，验证结束后恢复训练随机状态。每步检查实际训练窗口的轨迹编号，遇到留出轨迹或缺失记录即停止。留出范围仅覆盖本次训练，无法排除初始权重曾接触这些演示。
 
 - `spec.json` 记录配置、代码来源和留出位置。`training.jsonl` 记录每步训练指标和来源。`validation.json` 保留每个验证点的逐样本指标和按有效监督量加权的均值。
-- `step-*/export` 是仿真用的原生导出，末步自动导出。中间断点可用 `--resume outputs/pi05-long/resume-500` 在新目录续训，`--steps` 仍为总目标步数。`result.json` 的训练趋势仅统计本次进程执行的更新，少于两步时不计算趋势。
+- `step-*/export` 是仿真用的原生导出，末步自动导出。中间断点可用 `--resume outputs/pi05-long/resume-500` 在新目录续训，`--steps` 仍为总目标步数。保留原目录中的 spec.json、training.jsonl 和 validation.json。恢复时只继承断点及以前的记录，校验更新连续性和留出集，再从下一步追加。训练趋势覆盖当前优化阶段，spec.json 记录恢复来源和边界。
 - 留出损失用于观察泛化趋势。策略成功率需另外运行 LIBERO 闭环仿真，以环境的 `is_success` 为准。
 
 ### LIBERO 闭环评测和结果复核
@@ -325,7 +343,7 @@ python -m benchmarks.training.droid_windows "$DROID_ROOT" --windows 4
 2026-12-26 使用 `d62e8f18` 加本轮适配，在 8 张 Ascend 910 上执行[独立的 Nano 测试入口](cosmos3_nano.py)。[环境、DCP 转换和运行说明](../../src/embodied/models/cosmos3_nano/AGENTS.md)列出了依赖和本地资产。先按 DROID 配方转换并加载 NVIDIA 预训练基座，加载时排除了动作投影和模态嵌入，旧实现未在 NPU 上完整执行上游初始化。两边共用 NVIDIA 的数据管线、模型、FSDP2 分片、损失、裁剪和 AdamW 配置。参考侧直接调用 NVIDIA executor 进行更新，候选侧由 WorldTrainer 驱动。该口径用于比较更新流程，不能推断多机 GPU 吞吐或独立数据管线的性能。
 
 ```bash
-python -m benchmarks.training.cosmos3_nano --output outputs/nano-bench
+python -m benchmarks.training.cosmos3_nano --accuracy-steps 100 --output outputs/nano-bench
 python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/nano.html outputs/nano-bench
 ```
 

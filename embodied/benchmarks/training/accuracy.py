@@ -135,6 +135,9 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
             recipe = data["assets"]["recipe"]
             if recipe["distributed"].pop("backend") != ("torch" if name.endswith("_step") else name):
                 raise ValueError("Wrong recipe backend")
+            if "resident_encoders" in plan and names[0].endswith("_step"):
+                if recipe.pop("resident_encoders") != data["effective_config"]["resident_encoders"]:
+                    raise ValueError("Encoder residency evidence mismatch")
             if matched_loader:
                 # Validate each reader independently, then compare its actual samples and inputs.
                 if recipe.pop("loader") != data["effective_config"]["loader"]:
@@ -265,10 +268,14 @@ def compare_native_step(plan, step, left, right, report, previous, samples, atol
             raise
         except ValueError as exc:
             report["differences"].append(dict(step=step, field="full", reason=str(exc)))
+    # Adam can advance its moments at zero LR. Check the entire observation window
+    # for a real update, and never count movement of a zero-rate group as progress.
     for entry in (left, right):
-        if not any(p["full"]["before"] != p["full"]["after"] for p in entry["probes"].values()):
-            if not report["differences"]:
-                raise Inconclusive(f"No weight change at step {step}")
+        for probe in entry["probes"].values():
+            if probe["full"]["before"] != probe["full"]["after"]:
+                if probe["lr"] == 0:
+                    raise ValueError(f"Weight changed at zero learning rate on step {step}")
+                row[entry["role"] + "_updated"] = True
 
 
 def native_progress(plan, root, report, atol, rtol):
@@ -338,6 +345,9 @@ def compare_native(plan, root, names, report, atol, rtol):
         from .trajectory_check import verify_states
 
         verify_states(root, report)
+    elif not all(any(row.get(role + "_updated") for row in report["observations"])
+                 for role in ("reference", "candidate")):
+        raise Inconclusive("No weight change in diagnostic window")
 
 
 def verify_quantiles(inventory):

@@ -64,6 +64,12 @@ def audit_curve(root, *, nano_stage=False):
             raise ValueError("Non-finite gradient norm")
     checks = _read(root / "validation.json")
     expected_checks = set(range(0, steps + 1, 100)) | {steps}
+    boundaries = spec.get("resume_steps", [])
+    if boundaries:
+        if (not spec.get("resumed_from") or any(type(n) is not int or not 0 < n < steps for n in boundaries)
+                or boundaries != sorted(set(boundaries))):
+            raise ValueError("Invalid resume boundary")
+        expected_checks.update(boundaries)
     if nano_stage:
         expected_checks.update(spec.get("export_steps", []))
     if [row["step"] for row in checks] != sorted(expected_checks):

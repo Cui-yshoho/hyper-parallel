@@ -58,6 +58,7 @@ class Windows:
         self.loader = loader or {}
         host = self.loader.get("async_h2d") and hasattr(recipe, "host_batch")
         self.prepare_method = "host_batch" if host else "batch"
+        self.dataset_reader = _Reader(recipe.dataset)
         self.reader = None
         self.next_position = None
         self.epoch = -1
@@ -98,10 +99,10 @@ class Windows:
         workers = self.loader.get("num_workers", 0)
         if not workers:
             # Run the same bulk read and transforms as a worker, isolated from model RNG.
-            state = random.getstate(), np.random.get_state(), torch.get_rng_state()
+            state = random.getstate(), np.random.get_state(legacy=False), torch.get_rng_state()
             try:
                 request = self._request(position)
-                _, indices, samples = _Reader(self.recipe.dataset)[request]
+                _, indices, samples = self.dataset_reader[request]
                 return indices, samples
             finally:
                 random.setstate(state[0])
@@ -110,7 +111,7 @@ class Windows:
         if self.next_position != position:
             self.close()
             self.reader = iter(DataLoader(
-                _Reader(self.recipe.dataset), sampler=self._requests(position), batch_size=None,
+                self.dataset_reader, sampler=self._requests(position), batch_size=None,
                 collate_fn=_unchanged, num_workers=workers, prefetch_factor=self.loader["prefetch_factor"],
                 multiprocessing_context="spawn", timeout=self.loader.get("timeout", 120),
                 generator=torch.Generator().manual_seed(self.settings["seed"]),

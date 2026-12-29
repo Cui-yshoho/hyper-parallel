@@ -71,6 +71,8 @@ def signature(cfg: dict, backend: Backend) -> dict:
     field = {"pi05": "loss_reduction", "groot_n17": "numerics"}.get(cfg["model"])
     if field and args.get(field) == "lerobot":
         del args[field]
+    if cfg.get("resident_encoders"):
+        settings["resident_encoders"] = cfg["resident_encoders"]
     loader = {**DEFAULTS["loader"], **cfg.get("loader", {})}
     return dict(model=cfg["model"], args=args, weights=cfg["pretrained"], data=cfg["data"], loader=loader,
                 distributed=cfg["distributed"], size=backend.size, settings=settings,

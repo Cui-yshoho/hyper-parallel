@@ -96,6 +96,9 @@ class TestTrainingBenchmark(unittest.TestCase):
 
     def test_archive(self) -> None:
         """Preserve inputs, refuse collisions and never infer quality from timing."""
+        for record in self.records:
+            record.update(optimizer=dict(start=1, end=3, active=1, groups=1, changed=1),
+                          work=[dict(valid_action_elements=2)] * 2)
         source = yaml.safe_dump(self.plan)
         payload = dict(plan=self.plan, implementation="torch", environment={"device": "npu"},
                        assets={"weights": "fixture"}, effective_config=dict(

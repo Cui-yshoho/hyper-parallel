@@ -22,6 +22,18 @@ from contextlib import contextmanager
 import torch
 
 
+def place_encoders(modules, resident, device):
+    """Place selected frozen modules once. Only remaining modules move per microbatch."""
+    if set(resident) - modules.keys() or any(p.requires_grad for m in modules.values() for p in m.parameters()):
+        raise ValueError("Expected available frozen online encoders")
+    for name, module in modules.items():
+        if name in resident:
+            module.to(device)
+        else:
+            module.cpu()
+    return {name: module for name, module in modules.items() if name not in resident}
+
+
 @contextmanager
 def online_encoders(modules: dict[str, torch.nn.Module], device: torch.device) -> Iterator[dict[str, float]]:
     """Measure blocking host work without adding device synchronization to the training loop."""
@@ -33,8 +45,7 @@ def online_encoders(modules: dict[str, torch.nn.Module], device: torch.device) -
             timings[f"{name}_to_device_host_ms"] = (time.perf_counter() - start) * 1000
         start = time.perf_counter()
         yield timings
-        if modules:
-            timings["conditioning_host_ms"] = (time.perf_counter() - start) * 1000
+        timings["conditioning_host_ms"] = (time.perf_counter() - start) * 1000
     finally:
         for name, module in modules.items():
             start = time.perf_counter()

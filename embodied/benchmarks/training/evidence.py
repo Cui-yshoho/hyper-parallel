@@ -18,8 +18,6 @@
 import hashlib
 import math
 
-import torch
-
 
 class Inconclusive(ValueError):
     """The available evidence is insufficient to establish equivalence."""
@@ -99,6 +97,8 @@ def supervision(model, inputs):
 
 def digest(tensor):
     """Check all elements without allocating a full-size fp32 copy on the accelerator."""
+    import torch
+
     value = tensor.detach()
     if hasattr(value, "to_local"):
         value = value.to_local()
@@ -120,6 +120,8 @@ def frozen_snapshot(model):
 def observe_draws(stack, model, policy):
     """Observe the upstream sampling calls for one diagnostic forward, without replaying them."""
     import sys
+
+    import torch
     from unittest.mock import patch
 
     draws = {"noise": [], "time": []}

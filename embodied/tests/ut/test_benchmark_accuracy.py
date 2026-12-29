@@ -75,6 +75,23 @@ class TestAccuracy(unittest.TestCase):
             self.assertEqual(rows[0]["samples_per_s_median"], "")
             self.assertEqual(rows[-1]["performance"], "measured")
 
+    def test_spatial_suite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "suite"
+            argv = ["suite", "--output", str(root), "--device", "npu", "--models", "fastwam",
+                    "--spatial", "--loader", "{num_workers: 2}", "--resident-encoders", "text_encoder"]
+            outcomes = [dict(status="sampled_match", observations=[dict(rank=0, step=1, reference_loss=.5)]),
+                        {name: {"status": "measured"} for name in ("fastwam", "torch")}]
+            with patch.object(sys, "argv", argv), patch.object(suite, "_run", side_effect=outcomes) as launch:
+                suite.main()
+            accuracy, timing = launch.call_args_list
+            self.assertIn("--trajectory", accuracy.args[3])
+            self.assertIn("100", accuracy.args[3])
+            self.assertIn("--spatial", timing.args[3])
+            plan = yaml.safe_load(accuracy.args[1].read_text())
+            self.assertEqual(plan["resident_encoders"], ["text_encoder"])
+            self.assertEqual(plan["loader"], dict(num_workers=2))
+
     def test_snapshot(self) -> None:
         """Small CPU shards need independent storage before the optimizer mutates them."""
         param = torch.ones(4)

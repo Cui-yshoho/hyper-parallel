@@ -46,6 +46,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
                "distributed.backend": "torch" if name.endswith("_step") else name,
                "distributed.device": plan["hardware"]["device"]}
     if name in ("torch", "hyper"):
+        if "resident_encoders" in plan:
+            options["resident_encoders"] = plan["resident_encoders"]
         options.update({f"loader.{key}": value for key, value in plan.get("loader", {}).items()})
     if diagnostic and plan["model"] == "groot_n17":
         # The independent LeRobot diagnostic uses a sequential sampler.
@@ -139,6 +141,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
                          micro=train["micro_batch"], accumulation=train["accumulation"],
                          global_batch=train["micro_batch"] * train["accumulation"] * backend.size,
                          steps=trainer.step, rankwise_gradient_packing=backend.large_npu_group)
+        effective["resident_encoders"] = cfg["resident_encoders"]
         effective["loader"] = cfg["loader"]
         if matched or native:
             effective["scope"] = "matched_update" if matched else "native_loop"

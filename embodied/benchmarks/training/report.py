@@ -47,17 +47,55 @@ def validate_execution(plan: dict, name: str, payload: dict) -> None:
                     strategy=strategy, seed=plan.get("seed"), global_batch=batch["global"],
                     micro=batch["micro"], accumulation=batch["accumulation"],
                     steps=window["updates"] + window["warmup"])
+    if name in ("torch", "hyper") or name.endswith("_step"):
+        resident = [] if name.endswith("_step") else plan.get("resident_encoders", [])
+        if payload["effective_config"].get("resident_encoders", []) != resident:
+            raise ValueError("Encoder residency differs from plan")
     if "lr_mode" in plan:
         expected["lr_mode"] = plan["lr_mode"]
-    if "loader" in plan and (name in ("torch", "hyper") or name.endswith("_step")):
+    if ("loader" in plan or "loader" in payload["effective_config"]) and (
+            name in ("torch", "hyper") or name.endswith("_step")):
         from embodied.config import resolve_loader
 
-        expected["loader"] = resolve_loader({} if name.endswith("_step") else plan["loader"], device)
+        expected["loader"] = resolve_loader({} if name.endswith("_step") else plan.get("loader", {}), device)
         resolve_loader(payload["effective_config"].get("loader"), device)
     for key, value in expected.items():
         actual = payload["effective_config"].get(key)
         if value is None or type(actual) is not type(value) or actual != value:
             raise ValueError(f"Runtime {key} mismatch: expected {value!r}, got {actual!r}")
+
+
+def verified_summary(plan, repeats):
+    """Apply the same optimizer and supervision checks at collection and publication."""
+    result = summarize_repeats(plan, repeats)
+    window = plan["measurement"]
+    fields = {
+        "fastwam": {"valid_frames", "valid_action_steps"},
+        "openwam_alpha": {"valid_frames", "valid_action_elements"},
+        "cosmos3_edge": {"valid_frames", "valid_action_elements"},
+        "pi05": {"action_steps"},
+    }.get(plan["model"], {"valid_action_elements"})
+    for records in repeats:
+        for record in records:
+            proof = record.get("optimizer")
+            if (not isinstance(proof, dict) or any(type(proof.get(key)) is not int for key in
+                                                   ("start", "end", "active", "groups", "changed"))
+                    or proof["start"] != window["warmup"]
+                    or proof["end"] != window["warmup"] + window["updates"]
+                    or not 1 <= proof["groups"] <= proof["active"]
+                    or not 0 <= proof["changed"] <= proof["active"]):
+                raise ValueError("Invalid optimizer evidence")
+            work = record.get("work")
+            if (not isinstance(work, list) or len(work) != window["updates"]
+                    or any(not isinstance(row, dict) or set(row) != fields or
+                           any(type(v) is not int or v < 0 for v in row.values()) for row in work)):
+                raise ValueError("Invalid supervision evidence")
+        if not any(r["optimizer"]["changed"] for r in records):
+            raise ValueError("No optimizer weight change in measured window")
+        for rows in zip(*(r["work"] for r in records), strict=True):
+            if any(sum(row[k] for row in rows) <= 0 for k in fields):
+                raise ValueError("Missing global supervision in measured update")
+    return result
 
 
 def archive(source: str, raw: str, output: Path) -> dict:
@@ -76,7 +114,7 @@ def archive(source: str, raw: str, output: Path) -> dict:
     if not isinstance(payload.get("command"), str) or not payload["command"].strip():
         raise ValueError("Missing command")
     validate_execution(plan, name, payload)
-    result = summarize_repeats(plan, payload.get("repeats"))
+    result = verified_summary(plan, payload.get("repeats"))
     result.update(implementation=name, model=plan["model"], mode=plan["measurement"]["mode"],
                   quality_verified=False)
     summary = json.dumps(result, indent=2, allow_nan=False)

@@ -40,6 +40,27 @@ def episode(number, task="spatial"):
 class FixedPanelTest(unittest.TestCase):
     """Exercise the split and the actual evaluation loop without policy weights."""
 
+    def test_resume_prefix(self):
+        from benchmarks.training.policy_convergence import resume_history
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / "new"
+            dest.mkdir()
+            spec = dict(config=dict(training=dict(seed=42)), draws=1, held_out=[], global_batch=4)
+            (root / "spec.json").write_text(json.dumps(spec))
+            (root / "validation.json").write_text(json.dumps([dict(step=i) for i in (0, 2, 4)]))
+            path = root / "training.jsonl"
+            path.write_text("".join(json.dumps(dict(step=i, loss=i)) + "\n" for i in range(1, 5)))
+            history, losses = resume_history(root / "resume-2", dest, 2, 0, [], 1, 4)
+            self.assertEqual(losses, [1, 2])
+            self.assertEqual([r["step"] for r in history], [0, 2])
+            self.assertEqual(len((dest / "training.jsonl").read_text().splitlines()), 2)
+            (dest / "training.jsonl").unlink()
+            path.write_text(path.read_text().splitlines()[0] + "\n")
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                resume_history(root / "resume-2", dest, 2, 0, [], 1, 4)
+
     def test_warm_start_resume(self):
         """Resume the same cosine phase from a checkpoint, without the original export."""
         def config():
