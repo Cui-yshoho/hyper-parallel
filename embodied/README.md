@@ -2,7 +2,16 @@
 
 [方案设计](docs/DESIGN_NOTES.md) · [开发任务表](docs/IMPLEMENTATION_TASKS.md) · [整体架构方案](docs/EMBODIED_RSI.md) · [跨框架训练基准](docs/TRAINING_BENCHMARK.md)
 
-这里是独立具身训练项目的开发目录，暂用 `embodied` 作为目录名。已接入 GR00T N1.7、π0.5、OpenWAM-α 和 Fast-WAM。参见 [WorldTrainer 入门](QUICKSTART.md)，可从 CPU 示例开始，或使用真实资产进行单卡及双卡训练。
+从 [WorldTrainer 入门](QUICKSTART.md) 运行 CPU 示例或检查本地资产。点击模型名查看权重、数据要求和复跑命令。跨框架结果见[训练基准](benchmarks/training/README.md)、[离线面板](benchmarks/training/EmbodiedBench.html)和 [DrivingSDK 对照](benchmarks/training/drivingsdk/README.md)。
+
+| 模型 | 训练任务 | 参考实现 |
+| --- | --- | --- |
+| [GR00T N1.7](src/embodied/models/groot_n17/README.md) | LIBERO Spatial 动作策略 | Isaac-GR00T 回放、LeRobot 在线 |
+| [π0.5](src/embodied/models/pi05/README.md) | LIBERO Spatial 动作策略 | OpenPI 回放、LeRobot 在线 |
+| [Fast-WAM](src/embodied/models/fastwam/README.md) | LIBERO Spatial 视频与动作联合训练 | FastWAM |
+| [OpenWAM-α](src/embodied/models/openwam_alpha/README.md) | OpenWAM-LIBERO 视频与动作联合训练 | OpenWAM |
+| [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) | OpenWAM-LIBERO 单系统联合训练 | OpenWAM |
+| [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) | DROID 八卡联合训练 | NVIDIA Cosmos Framework 共享执行器 |
 
 | 用途 | 版本与范围 |
 | --- | --- |

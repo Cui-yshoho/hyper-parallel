@@ -19,13 +19,13 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。OpenWAM 路径也需要 LeRobot v3 读取器、PyAV、Pillow 和 Accelerate。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
 
-[π0.5](src/embodied/models/pi05/AGENTS.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/AGENTS.md) 依赖 LeRobot、PyAV、Hydra 和 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)，按上游准备环境后使用 `python -m pip install --no-deps -e /path/to/FastWAM` 保留配置目录。按需准备相应模型的依赖和资产。
+[π0.5](src/embodied/models/pi05/README.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/README.md) 依赖 LeRobot、PyAV、Hydra 和 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)，按上游准备环境后使用 `python -m pip install --no-deps -e /path/to/FastWAM` 保留配置目录。按需准备相应模型的依赖和资产。
 
-[Cosmos3-Edge](src/embodied/models/cosmos3_edge/AGENTS.md) 使用 OpenWAM 的单系统架构、NVIDIA 的 Transformer、VAE 和分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
+[Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用 OpenWAM 的单系统架构、NVIDIA 的 Transformer、VAE 和分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
 
-[Cosmos3-Nano](src/embodied/models/cosmos3_nano/AGENTS.md) 使用独立的八卡 DROID 对照入口。需要 NVIDIA Cosmos Framework、DCP 基座和三相机数据。执行 `python -m benchmarks.training.cosmos3_nano --help` 查看选项。
+[Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用独立的八卡 DROID 对照入口。需要 NVIDIA Cosmos Framework、DCP 基座和三相机数据。执行 `python -m benchmarks.training.cosmos3_nano --help` 查看选项。
 
-将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/AGENTS.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/AGENTS.md) 准备以下目录。
+将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/README.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/README.md) 准备以下目录。
 
 ```text
 $ASSET_ROOT/

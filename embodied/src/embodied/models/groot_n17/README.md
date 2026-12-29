@@ -1,0 +1,37 @@
+# GR00T N1.7
+
+在 LIBERO Spatial 上微调动作策略。视觉和语言主干冻结，更新动作模块与投影。原始 7 维动作经过处理器后按有效坐标计算损失。日常训练使用 LeRobot，复现 NVIDIA 模型数值时使用 Isaac 配方。
+
+## 环境与资产
+
+安装 LeRobot `b07adcc5` 的 GR00T 依赖。在 `$ASSET_ROOT` 下准备以下内容。
+
+- `hf_weights/GR00T-N1.7-3B/` 放 NVIDIA 初始权重。已经导出的微调策略仅用于重载和评测。
+- `hf_weights/Cosmos-Reason2-2B-processor/` 放配套处理器。
+- `data/LIBERO_LeRobot_v3/libero_spatial/` 放带任务、视频和轨迹的 LeRobot v3 数据。
+
+## 跑通一次更新
+
+从 `embodied/` 进入已配好 PyTorch 2.10、torch_npu 和 CANN 的环境，使用新的输出目录。先读[安装说明](../../../../QUICKSTART.md)和[默认配方](../../recipes/groot_n17.yaml)。`--check` 只验证配置和必需文件。
+
+```bash
+python -m pip install -e .
+export ASSET_ROOT=/path/to/assets
+embodied-train groot_n17 --check
+embodied-train groot_n17 --steps 1 --export --output-dir outputs/groot_n17/one
+python -m embodied.evaluation.reload groot_n17 outputs/groot_n17/one/export
+```
+
+检查 `outputs/groot_n17/one/metrics.jsonl` 中的损失和梯度范数是否有限。核对首个窗口的 episode、frame、动作掩码和有效坐标数。默认按种子打乱，复现顺序训练时加 `--set training.shuffle=false`。重载验证权重和处理器。闭环结果见[双端配对评测](../../../../benchmarks/training/README.md#groot-ddp)，仅适用于对应的八卡 DDP 配方。
+
+## 复现训练对照
+
+在独立环境安装 Isaac-GR00T `83485ee4`、Transformers 4.57.3、Diffusers 0.35.1，用 `ISAAC_PYTHON` 指向该环境的 Python。两端都需能导入本项目。先采集 100 步模型输入，再由上游执行前反向和更新。回放计时不含读盘、解码和预处理。
+
+```bash
+capture=outputs/groot_n17/isaac
+python -m benchmarks.training.official capture --model isaac --steps 100 --output "$capture"
+"$ISAAC_PYTHON" -m benchmarks.training.official compare --output "$capture"
+```
+
+[精度范围与性能数据](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)

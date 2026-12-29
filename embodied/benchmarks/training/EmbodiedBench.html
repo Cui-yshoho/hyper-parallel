@@ -47,6 +47,15 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
   #rounds th,#rounds td{font-size:12px;padding:8px}
   #rounds th:first-child,#rounds td:first-child{position:sticky;left:0;background:#f4f6fb}
 }
+#driving{padding:16px 20px;margin:18px 0 0;border-left:4px solid #bd7726}
+#driving h2{font-size:16px;margin:0}
+#driving p,#driving summary{font-size:13px;color:var(--muted);margin:6px 0 0}
+#driving summary{cursor:pointer}
+#driving .metrics{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:8px}
+#driving .metrics span{font-size:13px}
+#driving .metrics b{font-size:18px;margin-right:4px}
+#driving .scroll{overflow-x:auto}
+#driving td,#driving th{white-space:nowrap;font-size:13px}
 #policy{margin-top:22px;padding:20px}
 #policy h2{font-size:18px;margin:0}
 #policy .policy-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:14px 0}
@@ -90,6 +99,7 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
   <details class="card" id="detail"><summary>逐轮实测数据</summary><div class="scroll" id="rounds"></div></details>
   <div id="accuracy" class="callout"></div>
   <p id="scope"></p>
+  <section class="card" id="driving" hidden></section>
   <div id="policy" class="card" hidden></div>
 </section>
 <footer class="flex"><span id="source"></span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer>
@@ -546,6 +556,357 @@ function metrics(row) {
 function stats(rows) {
   const all = rows.map(metrics).sort((a,b) => a.rate - b.rate);
   return {...all[1], low: all[0].rate, high: all[2].rate, gib: Math.max(...all.map(r => r.gib))};
+}
+
+// Fixed snapshot. Only display when both original measurement series still match.
+const driving = {
+  "groot_n17": {
+    "track": "official",
+    "commit": "e5749287857afd97b78f1147166137de29746392",
+    "baseline": {
+      "reference": [
+        [
+          18.861823190003633,
+          33234963456
+        ],
+        [
+          19.881509074941278,
+          33234963456
+        ],
+        [
+          20.64360263105482,
+          33234963456
+        ]
+      ],
+      "worldtrainer": [
+        [
+          21.935390090569854,
+          33234964480
+        ],
+        [
+          20.245211770758033,
+          33234964480
+        ],
+        [
+          20.24875064380467,
+          33234964480
+        ]
+      ]
+    },
+    "runs": [
+      [
+        17.897709536366165,
+        33237127168
+      ],
+      [
+        18.51150767505169,
+        33237127168
+      ],
+      [
+        20.268721795640886,
+        33237127168
+      ]
+    ],
+    "max_abs": 0.3673151731491089,
+    "mean_signed": 0.007669626673062643,
+    "first_diff": 1,
+    "probe_match": false,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "pi05": {
+    "track": "official",
+    "commit": "15a9616a00943ada6c20a0f158e3adb39df2ccac",
+    "baseline": {
+      "reference": [
+        [
+          17.2967839948833,
+          20078895104
+        ],
+        [
+          18.110682675614953,
+          20078895104
+        ],
+        [
+          17.10017623845488,
+          20078895104
+        ]
+      ],
+      "worldtrainer": [
+        [
+          14.078601096756756,
+          24132143616
+        ],
+        [
+          14.218542121350765,
+          24132143616
+        ],
+        [
+          13.984981737099588,
+          24132143616
+        ]
+      ]
+    },
+    "runs": [
+      [
+        13.728129596449435,
+        19874967040
+      ],
+      [
+        14.425948726013303,
+        19874967040
+      ],
+      [
+        15.619485085830092,
+        19874967040
+      ]
+    ],
+    "max_abs": 4.470348358154297e-08,
+    "mean_signed": 1.7539908488591512e-09,
+    "first_diff": 1,
+    "probe_match": false,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "fastwam": {
+    "track": "native",
+    "commit": "45d8e1458921d83f8ad6cf9ce993d371208dabd0",
+    "baseline": {
+      "reference": [
+        [
+          94.81172414217144,
+          61169105920
+        ],
+        [
+          97.07640184648335,
+          61169105920
+        ],
+        [
+          96.75323247816414,
+          61169105920
+        ]
+      ],
+      "worldtrainer": [
+        [
+          155.0268159462139,
+          49808179200
+        ],
+        [
+          173.03160936385393,
+          49808179200
+        ],
+        [
+          157.46395713463426,
+          49808179200
+        ]
+      ]
+    },
+    "runs": [
+      [
+        73.72858857363462,
+        61167005696
+      ],
+      [
+        68.7629022449255,
+        61167005696
+      ],
+      [
+        73.42624283581972,
+        61167005696
+      ]
+    ],
+    "max_abs": 1.431126594543457,
+    "mean_signed": -0.08928947976479927,
+    "first_diff": 1,
+    "probe_match": null,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "openwam_alpha": {
+    "track": "native",
+    "commit": "1e103e1c61905c230dab6b0f99980370cf2f9e3c",
+    "baseline": {
+      "reference": [
+        [
+          149.59986930713058,
+          61171610624
+        ],
+        [
+          148.12563683651388,
+          61171610624
+        ],
+        [
+          150.72883081901819,
+          61171610624
+        ]
+      ],
+      "worldtrainer": [
+        [
+          217.83322504721582,
+          49458756608
+        ],
+        [
+          218.77645175065845,
+          49458756608
+        ],
+        [
+          224.9769754083827,
+          49458756608
+        ]
+      ]
+    },
+    "runs": [
+      [
+        84.7306729098782,
+        61171086336
+      ],
+      [
+        85.0792346606031,
+        61171086336
+      ],
+      [
+        84.09529254678637,
+        61171086336
+      ]
+    ],
+    "max_abs": 0.6240167021751404,
+    "mean_signed": 0.09027952558050553,
+    "first_diff": 1,
+    "probe_match": null,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "cosmos3_edge": {
+    "track": "native",
+    "commit": "1e103e1c61905c230dab6b0f99980370cf2f9e3c",
+    "baseline": {
+      "reference": [
+        [
+          38.939130222424865,
+          16445302784
+        ],
+        [
+          34.53145723696798,
+          16445302784
+        ],
+        [
+          36.58544080238789,
+          16445302784
+        ]
+      ],
+      "worldtrainer": [
+        [
+          44.536558240652084,
+          16453930496
+        ],
+        [
+          39.36770766694099,
+          16453930496
+        ],
+        [
+          40.55581436119974,
+          16453930496
+        ]
+      ]
+    },
+    "runs": [
+      [
+        41.01794339995831,
+        16445302784
+      ],
+      [
+        40.57155281212181,
+        16445302784
+      ],
+      [
+        39.15660126321018,
+        16445302784
+      ]
+    ],
+    "max_abs": 0.0,
+    "mean_signed": 0.0,
+    "first_diff": null,
+    "probe_match": null,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "cosmos3_nano": {
+    "track": "reference",
+    "commit": "245d2b934c1a0a164d55193b90f724cc99760473",
+    "baseline": {
+      "reference": [
+        [
+          164.8741145459935,
+          32426670080
+        ],
+        [
+          167.31129100359976,
+          32426670080
+        ],
+        [
+          158.86658863257617,
+          32426670080
+        ]
+      ],
+      "worldtrainer": [
+        [
+          170.04896463267505,
+          32461756416
+        ],
+        [
+          164.20018943212926,
+          32461756416
+        ],
+        [
+          156.95538073964417,
+          32461756416
+        ]
+      ]
+    },
+    "runs": [
+      [
+        137.45402854681015,
+        32493036544
+      ],
+      [
+        137.24321312922984,
+        32493036544
+      ],
+      [
+        135.55586347542703,
+        32493036544
+      ]
+    ],
+    "max_abs": 9.638219833374023,
+    "mean_signed": 0.5019786139329274,
+    "first_diff": 1,
+    "probe_match": null,
+    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  }
+};
+
+function renderDriving(active, trackKey) {
+  const card = q('#driving'), item = driving[ids[model]];
+  card.hidden = true;
+  card.innerHTML = '';
+  if (!active || !item || item.track !== trackKey || active.source !== item.source ||
+      JSON.stringify(active.runs) !== JSON.stringify(item.baseline)) return;
+  const sdk = stats(item.runs), wt = stats(active.runs.worldtrainer);
+  const change = 100 * (wt.rate / sdk.rate - 1);
+  const note = ids[model] === 'cosmos3_edge' ? '沿用 OpenWAM 补丁测试 Edge 联合训练，未测 NVIDIA 纯视频任务。'
+    : ids[model] === 'cosmos3_nano' ? '沿用 Cosmos3 补丁测试 DROID，前两步核对八卡输入。'
+    : ids[model] === 'fastwam' ? '沿用 v3 读取器，提示词在线编码。'
+    : item.track === 'official' ? '共用模型输入，终点更新抽样有差异。' : '使用相同的 Spatial 窗口与有效监督量。';
+  const drift = item.first_diff === null ? '60 步损失一致，未核验梯度和参数等价。'
+    : '第 ' + item.first_diff + ' 步出现差异，60 步最大绝对损失差 ' + item.max_abs.toPrecision(4) + '。';
+  card.innerHTML = '<h2>DrivingSDK 补丁版 · 性能观察</h2><div class="metrics">' +
+    '<span><b>' + sdk.rate.toFixed(3) + '</b>样本/秒</span><span><b>' + sdk.ms.toFixed(1) + '</b>ms/步</span>' +
+    '<span><b>' + sdk.gib.toFixed(3) + '</b>GiB/卡</span><span>WorldTrainer 相对补丁版 <b>' +
+    (change > 0 ? '+' : '') + change.toFixed(1) + '%</b></span></div>' +
+    '<p>' + drift + note + ' 上方精度结论仅适用于原参考端和 WorldTrainer。</p>' +
+    '<details><summary>三轮实测 · DrivingSDK 7a93fc02 · 上游 ' + item.commit.slice(0,8) + '</summary>' +
+    '<div class="scroll"><table><thead><tr><th>轮次</th><th>计时（秒）</th><th>样本/秒</th><th>ms/步</th>' +
+    '<th>GiB/卡</th></tr></thead><tbody>' + item.runs.map((row, i) => {
+      const v = metrics(row);
+      return '<tr><td>' + (i+1) + '</td><td>' + row[0].toFixed(3) + '</td><td>' + v.rate.toFixed(3) +
+        '</td><td>' + v.ms.toFixed(1) + '</td><td>' + v.gib.toFixed(3) + '</td></tr>';
+    }).join('') + '</tbody></table></div></details>';
+  card.hidden = false;
 }
 
 const policies = {
@@ -1685,6 +2046,7 @@ function render() {
   const replay = groot ? mode === 'official' : track === 'official';
   const legacy = groot && !replay;
   const active = tracks[groot ? mode : track];
+  renderDriving(active, groot ? mode : track);
   q('[data-mode="official"]').hidden = !measured.groot_n17?.official;
   const shared = track === 'reference';
   const label = replay ? '模型输入回放' : nano ? '共享执行器 · 训练步骤' : shared ? '共享输入 · 上游训练步骤' : '独立训练管线';

@@ -68,12 +68,13 @@ def _snapshot(recipe):
     return result
 
 
-def _reference(recipe, rank, step):
+def _reference(recipe, rank, step, *, device=None):
     """Call NVIDIA's executor and optimizer directly, independently of the WorldTrainer update."""
     from cosmos_framework.callbacks.grad_clip import (
         _clip_grads_with_global_norm, _group_params_by_mesh, _total_norm_by_mesh,
     )
-    from cosmos_framework.runtime import device
+    if device is None:
+        from cosmos_framework.runtime import device
 
     optimizer, scheduler = recipe.update.inner, recipe.update.scheduler
     executor = recipe.model.executor

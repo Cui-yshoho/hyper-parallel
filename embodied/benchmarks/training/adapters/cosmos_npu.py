@@ -17,6 +17,7 @@
 
 import os
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -102,6 +103,19 @@ def initialize(toml: Path, *, inference=False):
     modality_reduction.dist = _Stats()
     wan2pt2._enable_channels_last = lambda *args: None
     wan2pt2.torch = _VaeTorch()
+    return configure(cfg, inference=inference)
+
+
+def configure(cfg: Any, *, inference: bool = False) -> Any:
+    """Apply the fixed action benchmark settings after runtime-specific initialization.
+
+    Args:
+        cfg: Cosmos experiment configuration for the selected checkout.
+        inference: Whether to use the single-device inference settings.
+
+    Returns:
+        The configured experiment with deterministic dataset ordering.
+    """
     cfg.model.config.compile.enabled = False
     cfg.optimizer.optimizer_type = "adamw"
     loader = cfg.dataloader_train.dataloader
