@@ -48,17 +48,21 @@ class TestRunner(unittest.TestCase):
         names = ["openwam", "torch"]
         plan = {"model": "cosmos3_edge", "implementations": names, "hardware": {"device": "npu"}}
         results = {name: {"status": "measured"} for name in names}
+        plan["measurement"] = dict(warmup=0, updates=2, repeats=3)
         counts = [{"valid_frames": 9, "valid_action_elements": n} for n in (310, 320)]
         repeats = [[{"work": counts}] for _ in range(3)]
         for name in names:
             path = self.root / name / "archive/records.json"
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps({"repeats": repeats}))
-        _check_work(plan, self.root, results)
+        _check_work(plan, self.root, results, spatial=False)
         self.assertEqual(results["torch"]["status"], "measured")
+        missing = {name: dict(status="measured") for name in names}
+        _check_work(plan, self.root, missing, spatial=True)
+        self.assertEqual([missing[k]["status"] for k in names], ["inconclusive"] * 2)
         repeats[2][0]["work"] = counts[::-1]
         path.write_text(json.dumps({"repeats": repeats}))
-        _check_work(plan, self.root, results)
+        _check_work(plan, self.root, results, spatial=False)
         self.assertEqual([results[k]["status"] for k in names], ["inconclusive"] * 2)
 
     def test_spatial_schedule_must_match_archive_and_both_sides(self) -> None:
@@ -66,19 +70,26 @@ class TestRunner(unittest.TestCase):
         names = ["openwam", "torch"]
         plan = dict(model="cosmos3_edge", implementations=names, hardware=dict(device="npu"))
         plan["measurement"] = dict(warmup=1, updates=1, repeats=1)
-        config = dict(spatial_schedule_sha256=hashlib.sha256(b"[]").hexdigest())
+        schedule = json.dumps(dict(indices=[1, 2], windows=[dict(episode=11, frame=i) for i in (0, 1)],
+                                   held=[dict(episode=i // 4, task=str(i // 4), index=100 + i)
+                                         for i in range(40)])).encode()
+        config = dict(spatial_schedule_sha256=hashlib.sha256(schedule).hexdigest())
         results = {name: dict(status="measured", effective_config=config) for name in names}
         for name in names:
             root = self.root / name
             (root / "archive").mkdir(parents=True)
             (root / "0").mkdir()
-            (root / "0/schedule.json").write_bytes(b"[]")
+            (root / "0/schedule.json").write_bytes(schedule)
             metrics = root / "0/metrics.jsonl"
             metrics.write_text('{"step":1,"loss":1}\n{"step":2,"loss":2}\n')
             records = dict(effective_config=config, repeats=[[dict(work=[dict(frames=9)])]])
             (root / "archive/records.json").write_text(json.dumps(records))
         _check_work(plan, self.root, results)
         self.assertEqual(results["torch"]["status"], "measured")
+        metrics.unlink()
+        missing = {name: dict(status="measured", effective_config=config) for name in names}
+        _check_work(plan, self.root, missing)
+        self.assertEqual(missing["torch"]["status"], "inconclusive")
         metrics.write_text('{"step":1,"loss":1}\n{"step":2,"loss":3}\n')
         _check_work(plan, self.root, results)
         self.assertIn("step 2", results["torch"]["reason"])
@@ -90,7 +101,11 @@ class TestRunner(unittest.TestCase):
     def test_real_world_trainer(self) -> None:
         """Restart from the same seed and exclude warmup from throughput."""
         out = self.root / "results"
-        argv = ["runner", str(CONFIGS / "smoke.yaml"), "--output", str(out)]
+        plan = yaml.safe_load((CONFIGS / "smoke.yaml").read_text())
+        plan["loader"] = dict(num_workers=1, timeout=90)
+        path = self.root / "smoke.yaml"
+        path.write_text(yaml.safe_dump(plan))
+        argv = ["runner", str(path), "--output", str(out)]
         with patch.object(sys, "argv", argv):
             main()
             with self.assertRaises(FileExistsError):
@@ -106,11 +121,16 @@ class TestRunner(unittest.TestCase):
         result = json.loads((out / "comparison.json").read_text())["torch"]
         self.assertEqual(result["statistics"]["samples"]["median"], 6)
         self.assertFalse(result["quality_verified"])
+        self.assertEqual(result["effective_config"]["loader"],
+                         dict(num_workers=1, timeout=90, prefetch_factor=1, async_h2d=False))
 
     def test_unsupported_layout(self) -> None:
         """Prevent silent downgrade and single-rank Hyper attribution."""
         plan = yaml.safe_load((CONFIGS / "groot.yaml").read_text())
         support(plan, "hyper")
+        for loader in ({"num_workers": True}, {"foo": 3}, {"prefetch_factor": 0}, "invalid"):
+            with self.assertRaises(ValueError):
+                support(dict(plan, loader=loader), "torch")
         with self.assertRaises(ValueError):
             support(plan, "lerobot")
         plan["parallel"]["strategy"] = "ddp"

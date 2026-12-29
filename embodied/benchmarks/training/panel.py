@@ -99,6 +99,8 @@ def measure(root: Path) -> tuple:
     track = "reference" if plan["implementations"][0].endswith("_step") else "native"
     expected = yaml.safe_load((CONFIGS / track / f"{model}.yaml").read_text(encoding="utf-8"))
     expected["hardware"]["device"] = "npu"
+    if track == "native" and plan.get("lr_mode") == "controlled":
+        expected["lr_mode"] = "controlled"
     if plan != expected:
         raise ValueError(f"{model} does not match the Ascend panel plan")
     check = _read(root / "accuracy/accuracy.json")
@@ -111,7 +113,10 @@ def measure(root: Path) -> tuple:
     if track == "native" and (not check.get("inventory") or check.get("scope") != "independent_pipeline"):
         raise ValueError(f"Missing native inventory or independent pipeline for {model}")
     comparison = _read(stage / "comparison.json")
-    _check_work(plan, stage, comparison)
+    spatial = bool(check.get("trajectory"))
+    if spatial != ("spatial_schedule_sha256" in comparison["torch"].get("effective_config", {})):
+        raise ValueError("Accuracy and timing must use the same Spatial sampling mode")
+    _check_work(plan, stage, comparison, spatial=spatial)
     runs = {}
     for key, name in zip(("reference", "worldtrainer"), plan["implementations"], strict=True):
         support(plan, name)
@@ -122,13 +127,12 @@ def measure(root: Path) -> tuple:
         if records["plan"] != plan or records["implementation"] != name:
             raise ValueError(f"Archive mismatch for {model} {name}")
         validate_execution(plan, name, records)
+        if track == "native" and records["effective_config"].get("lr_mode") != check.get("lr_mode"):
+            raise ValueError("Accuracy and timing must use the same learning-rate mode")
         summary = summarize_repeats(plan, records["repeats"])
         if entry["statistics"] != summary["statistics"]:
             raise ValueError(f"Summary mismatch for {model} {name}")
         runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
-    spatial = "spatial_schedule_sha256" in entry.get("effective_config", {})
-    if spatial != bool(check.get("trajectory")):
-        raise ValueError("Accuracy and timing must use the same Spatial sampling mode")
     if spatial:
         windows = _read(stage / name / "0/schedule.json")["windows"]
         expected = [row["sources"] for row in check["observations"][:60]]

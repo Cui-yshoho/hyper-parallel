@@ -47,6 +47,13 @@ def validate_execution(plan: dict, name: str, payload: dict) -> None:
                     strategy=strategy, seed=plan.get("seed"), global_batch=batch["global"],
                     micro=batch["micro"], accumulation=batch["accumulation"],
                     steps=window["updates"] + window["warmup"])
+    if "lr_mode" in plan:
+        expected["lr_mode"] = plan["lr_mode"]
+    if "loader" in plan and (name in ("torch", "hyper") or name.endswith("_step")):
+        from embodied.config import resolve_loader
+
+        expected["loader"] = resolve_loader({} if name.endswith("_step") else plan["loader"], device)
+        resolve_loader(payload["effective_config"].get("loader"), device)
     for key, value in expected.items():
         actual = payload["effective_config"].get(key)
         if value is None or type(actual) is not type(value) or actual != value:

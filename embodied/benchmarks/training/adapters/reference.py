@@ -65,6 +65,8 @@ class Reference:
             self.architecture = self.model.architecture
             self.lambda_video = self.lambda_action = 1.0
             optimizer = OpenWAMTrainer.build_optimizer(self)
+            for group in optimizer.param_groups:
+                group["foreach"] = False
             self.compute = OpenWAMTrainer.compute_loss
             self.architecture = SimpleNamespace(prepare_inputs=lambda batch: batch[0],
                                                 compute_loss=self.architecture.compute_loss)
@@ -75,7 +77,7 @@ class Reference:
             policy = self.recipe.policy
             Wan22Trainer._apply_dit_only_train_mode(policy)
             params = list(policy.dit.parameters()) + list(policy.proprio_encoder.parameters())
-            return torch.optim.AdamW(params, lr=1e-4, weight_decay=0.01, betas=(0.9, 0.95))
+            return torch.optim.AdamW(params, lr=1e-4, weight_decay=0.01, betas=(0.9, 0.95), foreach=False)
         if self.name == "pi05":
             params = [p for p in self.model.policy.parameters() if p.requires_grad]
             return torch.optim.AdamW(params, lr=2.5e-5, betas=(0.9, 0.95), weight_decay=0.01, foreach=False)

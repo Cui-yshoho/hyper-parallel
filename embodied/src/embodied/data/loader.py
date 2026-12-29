@@ -56,6 +56,8 @@ class Windows:
         self.settings = settings
         self.backend = backend
         self.loader = loader or {}
+        host = self.loader.get("async_h2d") and hasattr(recipe, "host_batch")
+        self.prepare_method = "host_batch" if host else "batch"
         self.reader = None
         self.next_position = None
         self.epoch = -1
@@ -76,13 +78,16 @@ class Windows:
     def _indices(self, position):
         return [self.index(position + i) for i in range(self.settings["micro_batch"])]
 
+    def _request(self, position):
+        return position, (self.settings["seed"] + position) % 2**64, self._indices(position)
+
     def _requests(self, start):
         # DataLoader consumes this sampler only in the parent. Keep the original DP layout.
         micro = self.settings["micro_batch"]
         stride = self.backend.size * micro
         stop = self.settings["steps"] * self.settings["accumulation"] * stride
         for position in range(start, stop, stride):
-            yield position, (self.settings["seed"] + position) % 2**64, self._indices(position)
+            yield self._request(position)
 
     def close(self):
         """Discard speculative requests. A new iterator resumes at the next committed step."""
@@ -92,8 +97,16 @@ class Windows:
     def _read(self, position):
         workers = self.loader.get("num_workers", 0)
         if not workers:
-            indices = self._indices(position)
-            return indices, [self.recipe.dataset[i] for i in indices]
+            # Run the same bulk read and transforms as a worker, isolated from model RNG.
+            state = random.getstate(), np.random.get_state(), torch.get_rng_state()
+            try:
+                request = self._request(position)
+                _, indices, samples = _Reader(self.recipe.dataset)[request]
+                return indices, samples
+            finally:
+                random.setstate(state[0])
+                np.random.set_state(state[1])
+                torch.set_rng_state(state[2])
         if self.next_position != position:
             self.close()
             self.reader = iter(DataLoader(
@@ -115,9 +128,8 @@ class Windows:
         self.sources = []
         self.read_seconds = 0.0
         self.prepare_seconds = 0.0
-        prepare = self.recipe.batch
-        if self.loader.get("async_h2d"):
-            prepare = getattr(self.recipe, "host_batch", prepare)
+        self.encoder_timings = {}
+        prepare = getattr(self.recipe, self.prepare_method)
         for offset in range(accumulation):
             start = ((step * accumulation + offset) * self.backend.size + self.backend.rank) * micro
             start_read = time.perf_counter()
@@ -130,4 +142,6 @@ class Windows:
             start_prepare = time.perf_counter()
             batches.append(prepare(samples))
             self.prepare_seconds += time.perf_counter() - start_prepare
+            for key, elapsed in getattr(self.recipe, "encoder_timings", {}).items():
+                self.encoder_timings[key] = self.encoder_timings.get(key, 0.0) + elapsed
         return batches, ids

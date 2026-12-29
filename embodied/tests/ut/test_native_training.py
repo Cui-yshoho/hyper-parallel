@@ -31,6 +31,7 @@ from benchmarks.training.adapters import lerobot, world
 from benchmarks.training.native_trace import Trace, upstream
 from benchmarks.training.prepare_pi05 import link_dataset
 from benchmarks.training.suite import CONFIGS, _rows
+from benchmarks.training.trajectory import Trajectory
 
 
 class Policy(torch.nn.Linear):
@@ -136,6 +137,25 @@ class TestNative(unittest.TestCase):
         self.assertIs(native.make_optimizer_and_scheduler, build)
         self.assertIsNone(acc.prepare(policy, optimizer, [], None))
 
+    def test_trajectory_observes_scheduled_lr(self):
+        """The probe must see the actual rates for each group and leave the update unchanged."""
+        a, b = (torch.nn.Parameter(torch.ones(1)) for _ in range(2))
+        optimizer = torch.optim.SGD([dict(params=[a], lr=0.2), dict(params=[b], lr=0.4)])
+        scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1, gamma=0.5)
+        optimizer.step()
+        scheduler.step()
+        with ExitStack() as stack:
+            trace = Trajectory(self.plan, self.root, stack)
+            trace.inputs = trace.losses = {"value": 1}
+            trace.names, trace.parameters = ["a", "b"], [a, b]
+            trace.params = {id(a): "a", id(b): "b"}
+            stack.enter_context(optimizer.register_step_pre_hook(trace.before_step))
+            (a + b).sum().backward()
+            optimizer.step()
+            self.assertEqual(trace.probes["rates"], [0.1, 0.2])
+            torch.testing.assert_close(torch.cat([a, b]), torch.tensor([0.9, 0.8]))
+            self.assertEqual([g["lr"] for g in optimizer.param_groups], [0.1, 0.2])
+
     def test_independent_readers(self):
         native = self.root / "reference"
         candidate = self.root / "candidate"
@@ -144,6 +164,8 @@ class TestNative(unittest.TestCase):
         torch.manual_seed(42)
         policy = Policy(3, 1)
         optimizer = torch.optim.AdamW(policy.parameters(), lr=2.5e-5, foreach=False)
+        # A tracing hook must not substitute initial_lr for the effective update rate.
+        optimizer.param_groups[0]["initial_lr"] = 0.25
         dataset = [dict(episode_index=0, frame_index=i, pixels=torch.ones(3) * (i + 1)) for i in range(4)]
         with upstream(self.plan, native, Accelerator) as trace:
             _, _, loader = Accelerator().prepare(policy, optimizer, torch.utils.data.DataLoader(dataset, shuffle=True))
@@ -153,6 +175,7 @@ class TestNative(unittest.TestCase):
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
                 optimizer.step()
+                self.assertEqual(trace.probes["weight"]["lr"], 2.5e-5)
                 optimizer.zero_grad()
                 trace.finish()
                 if trace.steps == 2:

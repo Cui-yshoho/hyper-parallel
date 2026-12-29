@@ -45,6 +45,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
                "training.save_every": 0, "training.export": False,
                "distributed.backend": "torch" if name.endswith("_step") else name,
                "distributed.device": plan["hardware"]["device"]}
+    if name in ("torch", "hyper"):
+        options.update({f"loader.{key}": value for key, value in plan.get("loader", {}).items()})
     if diagnostic and plan["model"] == "groot_n17":
         # The independent LeRobot diagnostic uses a sequential sampler.
         options["training.shuffle"] = False
@@ -70,11 +72,10 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
         else:
             trainer = WorldTrainer(cfg, recipe, backend)
         native = plan["implementations"][0] in ("lerobot", "openwam", "fastwam")
-        if (matched or native) and plan["model"] in ("fastwam", "openwam_alpha", "cosmos3_edge"):
+        if plan["model"] == "fastwam":
             for group in trainer.optimizer.param_groups:
-                group["foreach"] = False
-                if plan["model"] == "fastwam":
-                    group["betas"] = (0.9, 0.95)
+                if any(group.get(key) != value for key, value in recipe.optimizer_options.items()):
+                    raise ValueError("FastWAM optimizer differs from the training recipe")
         torch.manual_seed(seed + backend.rank)
         rows = []
 
@@ -106,7 +107,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
             # LeRobot resets the CUDA peak on every update. Preserve the full measurement window.
             suppress_reset = name == "lerobot_step" and backend.kind == "cuda"
             reset_peak = api.reset_peak_memory_stats if api else lambda: None
-            target, method = recipe, "batch"
+            target, method = recipe, trainer.windows.prepare_method
             if plan["model"] in ("openwam_alpha", "cosmos3_edge"):
                 target, method = recipe.model.architecture, "prepare_inputs"
             original = getattr(target, method)
@@ -115,7 +116,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
                 if method == "prepare_inputs":
                     observed.append(supervision(plan["model"], samples))
                 result = original(samples, *args, **kwargs)
-                if method == "batch":
+                if method != "prepare_inputs":
                     observed.append(supervision(plan["model"], result[0]))
                 return result
 
@@ -138,6 +139,7 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
                          micro=train["micro_batch"], accumulation=train["accumulation"],
                          global_batch=train["micro_batch"] * train["accumulation"] * backend.size,
                          steps=trainer.step, rankwise_gradient_packing=backend.large_npu_group)
+        effective["loader"] = cfg["loader"]
         if matched or native:
             effective["scope"] = "matched_update" if matched else "native_loop"
             effective["optimizer_groups"] = [

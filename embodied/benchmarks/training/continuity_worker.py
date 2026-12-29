@@ -27,6 +27,7 @@ import torch.distributed as dist
 
 from embodied import checkpoint
 from embodied.config import check_assets, load_config
+from embodied.data.loader import Windows
 from embodied.distributed.backend import Backend, init_backend, local
 from embodied.models.registry import get_model
 from embodied.train import provenance
@@ -53,8 +54,13 @@ def reference(recipe: object, backend: Backend, plan: dict, folder: Path) -> dic
     """Differentiate each microbatch in isolation and explicitly sum replica gradients."""
     batch = plan["batch"]
     micro = batch["micro"]
-    ids = [(i * backend.size + backend.rank) * micro for i in range(batch["accumulation"])]
-    batches = [recipe.batch([recipe.dataset[j % len(recipe.dataset)] for j in range(i, i + micro)]) for i in ids]
+    # The gradient reference reads synchronously, with the same logical transform seeds.
+    settings = dict(micro_batch=micro, accumulation=batch["accumulation"], seed=plan["seed"], shuffle=False)
+    batches, indices = Windows(recipe, settings, backend).fetch(0)
+    expected = [((i * backend.size + backend.rank) * micro + j) % len(recipe.dataset)
+                for i in range(batch["accumulation"]) for j in range(micro)]
+    if indices != expected:
+        raise ValueError("Unexpected reference microbatch order")
     counts = backend.gather([int(n) for _, n in batches])
     total = sum(map(sum, counts))
     if total <= 0:
@@ -115,7 +121,8 @@ def train(trainer: WorldTrainer, spec: dict, folder: Path, scratch: Path, resume
             raise ValueError("Unexpected resume position")
     checks = []
     batches = []
-    native_batch, backward = trainer.recipe.batch, b.backward
+    method = trainer.windows.prepare_method
+    native_batch, backward = getattr(trainer.recipe, method), b.backward
 
     def batch(samples):
         inputs, count = native_batch(samples)
@@ -138,7 +145,7 @@ def train(trainer: WorldTrainer, spec: dict, folder: Path, scratch: Path, resume
             checks.append(check_gradients(expected, actual, spec["grad_atol"], spec["grad_rtol"]))
 
     start = state(trainer) if resume else None
-    with (folder / f"curve-{b.rank}.jsonl").open("x") as log, patch.object(trainer.recipe, "batch", batch), \
+    with (folder / f"curve-{b.rank}.jsonl").open("x") as log, patch.object(trainer.recipe, method, batch), \
             patch.object(b, "backward", observe_backward), trainer.model.register_forward_pre_hook(observe_rng):
         while trainer.step < spec["steps"]:
             batches.clear()
@@ -166,6 +173,8 @@ def main() -> None:
                                       f"training.accumulation={plan['batch']['accumulation']}",
                                       f"distributed.backend={backend}",
                                       f"distributed.device={plan['hardware']['device']}"])
+    if stage != "reference" and "loader" in plan:
+        cfg["loader"].update(plan["loader"])
     check_assets(cfg)
     with init_backend(cfg["distributed"]) as b:
         if b.size != plan["hardware"]["devices"]:

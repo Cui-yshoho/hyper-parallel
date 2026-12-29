@@ -102,7 +102,7 @@ class TestAccuracy(unittest.TestCase):
             ranked["metrics"]["data_by_rank"] = [dict(rank=0, dataset_read_host_ms=1.0,
                                                       batch_prepare_host_ms=2.0, async_h2d_bytes=128)]
             other = copy.deepcopy(ranked)
-            other["metrics"]["data_by_rank"][0].update(dataset_read_host_ms=0.5, batch_prepare_host_ms=3.0)
+            other["metrics"]["data_by_rank"][0].update(dataset_read_host_ms=0.5, conditioning_host_ms=3.0)
             compare_step(ranked, other, 0, 0)
             for key in ("async_h2d_bytes", "rank"):
                 other = copy.deepcopy(ranked)

@@ -20,9 +20,10 @@ from pathlib import Path
 
 import torch
 from openwam.dataloader.collate import openwam_collate
-from .checkpoint import load_architecture
 from openwam.train.utils.optimizer_groups import build_trainable_parameters
 
+from ..conditioning import online_encoders
+from .checkpoint import load_architecture
 from .processor import build_data
 
 
@@ -65,7 +66,7 @@ class Recipe:
         self.model = self.objective_type(net, cfg["model_args"])
         self.collate = openwam_collate if getattr(net.video_backbone, "accepts_uint8_clips", False) else list
         self.encoders = self._offloaded_encoders(net.video_backbone)
-        if any(p.requires_grad for module in self.encoders for p in module.parameters()):
+        if any(p.requires_grad for module in self.encoders.values() for p in module.parameters()):
             raise ValueError("OpenWAM online encoders must be frozen")
 
     @staticmethod
@@ -74,19 +75,16 @@ class Recipe:
 
     @staticmethod
     def _offloaded_encoders(backbone):
-        return [backbone.text_encoder, backbone.vae]
+        return {"text_encoder": backbone.text_encoder, "vae": backbone.vae}
 
     @torch.no_grad()
     def batch(self, samples: list) -> tuple[dict, int]:
         """Return encoded conditions and a sample count for the native mean."""
         items = [self.process(sample)[0] for sample in samples]
-        try:
-            for module in self.encoders:
-                module.to(self.device)
-            return self.model.architecture.prepare_inputs(self.collate(items)), len(items)
-        finally:
-            for module in self.encoders:
-                module.cpu()
+        with online_encoders(self.encoders, self.device) as timings:
+            inputs = self.model.architecture.prepare_inputs(self.collate(items))
+        self.encoder_timings = timings
+        return inputs, len(items)
 
     def optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
         """Keep native trainable-module selection."""

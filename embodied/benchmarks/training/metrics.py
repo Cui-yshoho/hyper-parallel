@@ -59,6 +59,42 @@ def validate_plan(plan: dict) -> None:
         raise ValueError("Duplicate implementation")
 
 
+def validate_spatial_schedule(schedule: dict, steps: int) -> None:
+    """Require ten held-out demonstrations with four unique positions per task."""
+    def position(value):
+        return type(value) is int and value >= 0
+
+    if not isinstance(schedule, dict) or any(not isinstance(schedule.get(k), list)
+                                             for k in ("indices", "windows", "held")):
+        raise ValueError("Invalid Spatial schedule format")
+    indices, windows, held = schedule["indices"], schedule["windows"], schedule["held"]
+    if (len(indices) != steps or len(windows) != steps or len(held) != 40
+            or not all(map(position, indices)) or len(set(indices)) != steps):
+        raise ValueError("Invalid Spatial window schedule")
+    episodes, counts, reserved = {}, {}, set()
+    for row in held:
+        if (not isinstance(row, dict) or not position(row.get("index")) or not position(row.get("episode"))
+                or not isinstance(row.get("task"), str) or not row["task"].strip()):
+            raise ValueError("Invalid Spatial holdout")
+        task = row["task"]
+        if episodes.setdefault(task, row["episode"]) != row["episode"]:
+            raise ValueError("Invalid Spatial task split across demonstrations")
+        counts[task] = counts.get(task, 0) + 1
+        reserved.add(row["index"])
+    excluded = set(episodes.values())
+    if (len(episodes) != 10 or len(excluded) != 10 or set(counts.values()) != {4}
+            or len(reserved) != 40 or not reserved.isdisjoint(indices)):
+        raise ValueError("Invalid Spatial holdout coverage")
+    seen = set()
+    for window in windows:
+        if (not isinstance(window, dict) or not position(window.get("episode"))
+                or not position(window.get("frame")) or window["episode"] in excluded):
+            raise ValueError("Invalid Spatial training window")
+        seen.add((window["episode"], window["frame"]))
+    if len(seen) != steps:
+        raise ValueError("Invalid Spatial duplicate window")
+
+
 def measure_rank(plan: dict, rank: int, update: Callable[[], int], synchronize: Callable[[], None],
                  barrier: Callable[[], None], reset_peak: Callable[[], None],
                  read_peak: Callable[[], tuple[int, int]]) -> dict:

@@ -20,7 +20,7 @@ import json
 import math
 from pathlib import Path
 
-from .metrics import validate_plan
+from .metrics import validate_plan, validate_spatial_schedule
 from .runner import support
 
 
@@ -41,14 +41,17 @@ def compare_update(plan, step, left, right, report):
                 or any(len(draws[k]) < (2 if wam else 1) for k in ("noise", "time"))
                 or not all(probes[k].get("sha256") for k in
                            ("before", "grad", "after", "delta", "exp_avg", "exp_avg_sq"))
-                or not probes["rates"] or row["parameters"] < 1 or len(probes["lr"]) != row["parameters"]):
+                or not probes["rates"] or any(type(rate) not in (float, int) or not math.isfinite(rate) or rate < 0
+                                              for rate in probes["rates"])
+                or row["parameters"] < 1 or len(probes["lr"]) != row["parameters"]):
             raise ValueError(f"Incomplete {role} evidence at step {step}")
         if wam and (not row["inputs"].get("sample")
                     or not row["inputs"].get("encoded" if plan["model"] == "fastwam" else "model")):
             raise ValueError(f"Incomplete WAM evidence at step {step}")
     a, b = left["metrics"]["loss"], right["metrics"]["loss"]
     report["observations"].append(dict(step=step, rank=0, sources=left["sources"], reference_loss=a,
-                                       candidate_loss=b, signed_loss_delta=b - a, parameters=left["parameters"]))
+                                       candidate_loss=b, signed_loss_delta=b - a, parameters=left["parameters"],
+                                       rates=left["probes"]["rates"], candidate_rates=right["probes"]["rates"]))
     for key in ("sources", "inputs", "rng", "work", "parameters", "metrics", "probes"):
         if left[key] != right[key]:
             detail = key
@@ -68,14 +71,10 @@ def verify_states(root, report):
 
     initial = common("initial.json")
     schedule = common("schedule.json")
-    held = {entry["episode"] for entry in schedule["held"]}
     steps = report["steps"]
     rows = report["observations"]
-    if (len(rows) != steps or len(schedule["indices"]) != steps or len(set(schedule["indices"])) != steps
-            or len(held) != 10 or len(schedule["held"]) != 40
-            or len({(r["episode"], r["frame"]) for r in schedule["windows"]}) != steps
-            or [row["sources"][0] for row in rows] != schedule["windows"]
-            or any(window["episode"] in held for window in schedule["windows"])):
+    validate_spatial_schedule(schedule, steps)
+    if len(rows) != steps or [row["sources"][0] for row in rows] != schedule["windows"]:
         raise ValueError("Invalid Spatial window schedule")
     names = set(initial["trainable"])
     if not names or names != set(initial["values"]) or any(row["parameters"] != len(names) for row in rows):

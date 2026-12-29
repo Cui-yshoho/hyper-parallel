@@ -123,10 +123,8 @@ class Trajectory(Trace):
     def before_step(self, optimizer, _args, _kwargs):
         if self.zero is not None or self.probes is not None or not self.losses or not self.inputs:
             raise ValueError("Expected one unsharded native optimizer update")
-        self.scheduled = [(group, group["lr"]) for group in optimizer.param_groups]
         rates = {}
-        for group, lr in self.scheduled:
-            group["lr"] = group.get("initial_lr", lr)
+        for group in optimizer.param_groups:
             for p in group["params"]:
                 if p.grad is not None:
                     rates[self.params[id(p)]] = float(group["lr"])

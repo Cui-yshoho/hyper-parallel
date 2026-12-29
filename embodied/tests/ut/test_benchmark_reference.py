@@ -93,15 +93,18 @@ class TestReference(unittest.TestCase):
             plan = yaml.safe_load((CONFIGS / "native/cosmos3_edge.yaml").read_text())
             with patch.dict("os.environ", {"ASSET_ROOT": tmp, "OPENWAM_ROOT": tmp}):
                 _, argv = wan_native.command(plan, "openwam", root)
+                _, original = wan_native.command(dict(plan, lr_mode="native"), "openwam", root)
             self.assertIn("model=single_system", argv)
             self.assertIn("model/video_backbone=cosmos3_edge", argv)
             self.assertIn("training.lr_scheduler=null", argv)
+            self.assertNotIn("training.lr_scheduler=null", original)
             self.assertFalse(any("finetune_ckpt_path" in arg for arg in argv))
 
     def test_matched(self):
         plan = yaml.safe_load((CONFIGS / "reference/pi05.yaml").read_text())
         plan["hardware"]["device"] = "cpu"
         plan["measurement"].update(warmup=0, updates=2, repeats=1)
+        plan["loader"] = {"prefetch_factor": 2}
         acc = SimpleNamespace(device=torch.device("cpu"), num_processes=1, sync_gradients=True,
                               optimizer_step_was_skipped=False)
         modules = {"lerobot.scripts.lerobot_train": SimpleNamespace(update_policy=_update),

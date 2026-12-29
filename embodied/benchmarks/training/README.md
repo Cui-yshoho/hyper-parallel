@@ -83,6 +83,8 @@ python -m benchmarks.training.official capture --model isaac --steps 100 --outpu
 
 Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 和 10.91 GiB 峰值显存。汇总三轮各 50 步的 WorldTrainer 日志，`sum(data_wait_ms) / sum(step_time_ms)` 分别为 43.0% 和 35.9%。该计时包含取数和组批时的主机等待，也可能包含设备同步。参考端缺少相同分段统计，尚不能据此归因两端的吞吐差距。
 
+新版 WorldTrainer 在 `batch_prepare_host_ms` 内另记文本编码器及 VAE 的搬入和卸载调用耗时，例如 `text_encoder_to_device_host_ms` 和 `vae_to_cpu_host_ms`。两次搬运间的条件处理记为 `conditioning_host_ms`。每步按微批求和，多卡在 `data_by_rank` 保留各卡结果，顶层按字段取最大值。分项已包含在组批时间内，不要重复累加。这些主机时间可能包含等待先前设备工作的时间，未额外同步设备，不能直接推算传输带宽或常驻收益。
+
 - **官方模型输入回放**。GR00T 和 π0.5 使用前 60 个已核对的 CPU 批次，包含主机到 NPU 传输、前反向、裁剪和 AdamW 更新，排除读盘、解码和预处理。每步检查损失，计时后对照末步梯度、参数和 Adam 两阶矩抽样摘要。OpenPI 的 32 维目标与 LeRobot 的 7 维目标分开记录。
 - **独立在线训练**。两端使用各自的数据管线，读取精度实验前 60 个 Spatial 窗口。核对每轮窗口、有效监督量和两端逐步损失。OpenWAM 每步重设随机种子，WorldTrainer 计时路径对齐后复测。Fast-WAM 两端计时均沿用连续随机数流，和逐步重设种子的精度实验分别核验。
 - **Nano DROID**。两端共用 NVIDIA Cosmos Framework 执行器，计入在线取数、视频编码、训练更新和通信。吞吐按 400 个样本除以最慢卡的完整窗口耗时计算。复核 8 卡各 100 步输入和更新记录、初始化频率及各轮监督量。该记录不覆盖纯视频预测。
@@ -298,6 +300,7 @@ torchrun --standalone --nproc-per-node=4 -m benchmarks.training.nano_spatial \
 ```
 
 - `--warm-start` 重新创建优化器，从前一轮未使用的窗口继续采样。上例的 Edge 终点在 `step-3000/export`，Nano 终点在 `step-2000/export`，两者累计都训练了 3,000 步。需要保留优化器状态时使用支持断点恢复的训练入口。
+- Edge 和 OpenWAM-α 在 Warm Start 后可用 `--save-every` 保存完整断点。例如给上面的 Edge 命令增加 `--save-every 1000`，中断后用 `--resume outputs/edge-stage2/resume-2000` 替换 `--warm-start outputs/edge-long`，并改用新的输出目录。保持总目标步数和余弦调度参数不变。恢复时直接读取断点的优化器、随机数及阶段起点，第 2,001 步使用本阶段第 1,001 次更新的学习率。旧版带余弦调度的断点缺少阶段起点时，需要断点上一级目录的原始 `spec.json`。
 - Nano 可沿前一阶段的 `warm_start` 路径追溯训练历史，复核每段终点和下一段起点、窗口偏移与重复采样。保留各阶段的目录和日志。`--terminal-probability 0.25` 表示每个训练样本有 25% 概率在视觉与动作共享的扩散时间上采用纯噪声起点。默认值为 0，留出验证始终沿用原采样配置。
 - Edge 单系统上游实现给动作和状态使用恒等旋转位置编码，动作投影中的正弦信号表示扩散时间。给上面的 Edge 命令加 `--edge-action-positions` 可独立启用 32 个动作位置的可学习偏置。偏置零初始化，投影后按 16 倍残差相加。该实验会扩展模型参数和导出配置，评测时使用本库的重载入口恢复。默认关闭，原始检查点不变。
 - Edge 和 OpenWAM-α 可选 `--fp32-master`，在本地分片上以 FP32 保存 AdamW 主权重和动量，再写回 BF16 计算权重。此实验选项仅支持策略导出，不能搭配 `--resume` 或 `--save-every`。
@@ -464,7 +467,18 @@ python -m benchmarks.training.suite --models fastwam --output outputs/fastwam
 
 ## 配置口径
 
-单卡、全局 batch 1、累积 1、种子 42。精度检查按顺序采样，在前向或扩散加噪前重新设定每步种子。若优化器带有 initial_lr，在更新时使用该基础学习率并随后恢复调度值。FastWAM 对照将 WorldTrainer 的 AdamW betas 设为上游的 (0.9, 0.95)。性能进程保留上游采样和调度。
+单卡、全局 batch 1、累积 1、种子 42。普通精度检查按顺序采样，`--trajectory` 使用固定 Spatial 窗口。两者均在前向或扩散加噪前设定每步种子。精度探针只读取优化器更新时的实际学习率并逐步精确比较。原生训练循环计划可在 YAML 顶层设置 `lr_mode`，精度与计时共用同一设置。
+
+| `lr_mode` | 实际行为 |
+| --- | --- |
+| `controlled`（默认） | 构建上游优化器和调度器时使用固定学习率，关闭 FastWAM 的额外预热。WorldTrainer 沿用模型配方。历史固定学习率对照只覆盖这一条件。 |
+| `native` | 各端保留自己的学习率策略。上游预热或衰减可能与 WorldTrainer 的固定学习率不同，差异会出现在逐步记录中。该开关仅控制调度，采样、随机种子和设备适配仍按所选测试执行。 |
+
+Fast-WAM 的常规训练和 Benchmark 现在共用 `betas=(0.9, 0.95)`。适配器检查优化器的实参，不再改写 WorldTrainer 的参数组。旧版常规训练默认使用 `beta2=0.999`，复跑这类 `policy_convergence` 实验或从其断点恢复时需加 `--adam-beta2 0.999`。
+
+在计划顶层添加 `loader: {num_workers: 2, prefetch_factor: 1, timeout: 120, async_h2d: false}` 可单独配置 WorldTrainer。参考端保持原读取方式，WorldTrainer 的生效值记录在 `effective_config.loader`。选项和恢复限制见[数据加载说明](../../QUICKSTART.md)。比较读取优化前后应复用同一批窗口，先执行精度检查，再独立计时。
+
+`runner --spatial` 要求两端每轮的采样文件、归档摘要和逐步损失齐全，含预热步。留出集必须覆盖 10 个不同任务，每个任务各留一条独立轨迹和 4 个不同位置，训练窗口不能重复或与留出集相交。证据缺失或冲突时标记为 `inconclusive`。普通顺序计时不能替代 Spatial 计时。
 
 | 计划 | 训练实现与上游参考 | 保留的差异 |
 | --- | --- | --- |
@@ -511,7 +525,7 @@ python -m benchmarks.training.suite --track native --models fastwam --device npu
 ```
 
 - 外部环境需安装 PyYAML、对应训练依赖和本地缓存。LeRobot 使用 b07adcc5。π0.5 另需将 `LEROBOT_PI05_PATH` 指向同一初始权重转换的 LeRobot 目录，包含模型、配置和前后处理器，并保证分词器可离线访问。使用 `--models pi05` 运行。
-- WAM 使用对应版本的上游 Git 工作区和 Accelerate。CUDA 入口沿用 DeepSpeed。NPU 单卡使用 [Ascend 适配](adapters/wan_npu.py)，保留上游数据集、训练循环和梯度更新。模型直接使用 BF16，关闭额外自动混合精度，固定学习率和 AdamW 的 `foreach=False`。FastWAM 在 NPU 上使用等价的实数对旋转编码，关闭 VAE 编译和末尾存盘。默认开启 WAM 的 NPU 确定性算法，精度检查和计时一致。
+- WAM 使用对应版本的上游 Git 工作区和 Accelerate。CUDA 入口沿用 DeepSpeed。NPU 单卡使用 [Ascend 适配](adapters/wan_npu.py)，保留上游数据集、训练循环和梯度更新。模型直接使用 BF16，关闭额外自动混合精度，默认使用固定学习率和 AdamW 的 `foreach=False`。FastWAM 在 NPU 上使用等价的实数对旋转编码，关闭 VAE 编译和末尾存盘。默认开启 WAM 的 NPU 确定性算法，精度检查和计时一致。
 - [Cosmos3-Edge](../../src/embodied/models/cosmos3_edge/AGENTS.md) 使用 OpenWAM 的 `single_system/vanilla`。这组数据只评价该组合，不能代表 NVIDIA Cosmos Framework 的 Cosmos3-Nano DROID 配方。
 - 在线计时从预热后首次取批到最后一次更新完成。对稠密 Adam 系列优化器，在窗口外读取状态步数和参数摘要，要求活跃参数更新次数符合计划且全局有权重变化。窗口内按模型统计有效动作坐标、动作步或视频帧，逐步证据见各轮 rank 文件。监测计数有少量开销。条件更新、动态参数组和其他优化器需另行适配。
 - GR00T 两端原生采样与调度可能不同。仅测性能时精度为 `not_run`，不计算跨框架加速比。诊断与计时使用不同进程，未隔离文件权限，不能据此认定收敛、策略成功率或 Agent 正式成绩。

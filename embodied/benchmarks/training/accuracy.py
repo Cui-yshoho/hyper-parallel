@@ -91,8 +91,7 @@ def _numerical_metrics(metrics):
     """Preserve per-rank work and rank identity, excluding host timing jitter from accuracy."""
     if "data_by_rank" not in metrics:
         return metrics
-    timing = {"dataset_read_host_ms", "batch_prepare_host_ms"}
-    return {**metrics, "data_by_rank": [{k: v for k, v in row.items() if k not in timing}
+    return {**metrics, "data_by_rank": [{k: v for k, v in row.items() if not k.endswith("_host_ms")}
                                         for row in metrics["data_by_rank"]]}
 
 
@@ -125,6 +124,7 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
     """Read one rank and one step at a time, and stop at the first invalid observation."""
     results = []
     steps = plan["measurement"]["updates"]
+    matched_loader = "loader" in plan and names[0].endswith("_step")
     for rank in range(plan["hardware"]["devices"]):
         metadata = []
         for directory, name in zip(("reference", "candidate"), names):
@@ -135,6 +135,10 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
             recipe = data["assets"]["recipe"]
             if recipe["distributed"].pop("backend") != ("torch" if name.endswith("_step") else name):
                 raise ValueError("Wrong recipe backend")
+            if matched_loader:
+                # Validate each reader independently, then compare its actual samples and inputs.
+                if recipe.pop("loader") != data["effective_config"]["loader"]:
+                    raise ValueError("Loader evidence differs from the resolved recipe")
             metadata.append([data["record"], recipe, data["assets"]["provenance"]["descriptor_sha256"],
                              data["environment"]])
         _diff(*metadata, f"rank {rank} training configuration", {"max_abs": 0.0})
@@ -153,6 +157,10 @@ def compare(plan: dict, root: Path, names: list[str], atol: float, rtol: float) 
                             raise ValueError("Incomplete microbatches")
                         if not all(math.isfinite(row[key]) for key in ("loss", "grad_norm")):
                             raise ValueError("Invalid loss or gradient norm")
+                    if matched_loader and plan["loader"].get("async_h2d"):
+                        # Only WorldTrainer has a copy stream. The reference uses synchronous transfers.
+                        if pair[1]["metrics"].pop("async_h2d_bytes") < 0:
+                            raise ValueError("Invalid asynchronous transfer size")
                     stats = compare_step(*pair, atol, rtol)
                     for key, probe in pair[0]["probes"].items():
                         if probe["grad"] is not None and set(probe["moments"]) != {"exp_avg", "exp_avg_sq"}:
@@ -219,7 +227,8 @@ def compare_native_step(plan, step, left, right, report, previous, samples, atol
         if set(entry["sources"][0]) != {"episode", "frame"}:
             raise ValueError("Missing episode/frame identity")
         for probe in entry["probes"].values():
-            if (not probe["grad"] or not probe["initial"] or not probe["delta"]
+            if (type(probe["lr"]) not in (float, int) or not math.isfinite(probe["lr"]) or probe["lr"] < 0
+                    or not probe["grad"] or not probe["initial"] or not probe["delta"]
                     or not all(probe["moments"][k] for k in ("exp_avg", "exp_avg_sq"))):
                 raise ValueError("Missing gradient, parameter or optimizer samples")
     stats = {}
@@ -302,11 +311,17 @@ def compare_native(plan, root, names, report, atol, rtol):
     """Compare independently observed updates, retaining both losses even on an input mismatch."""
     steps = plan["measurement"]["updates"]
     folders = [root / part for part in ("reference", "candidate")]
+    modes = set()
     for folder, name in zip(folders, names):
         data = json.loads((folder / "rank-0.json").read_text(encoding="utf-8"))
         validate_execution(plan, name, data)
+        modes.add(data["effective_config"].get("lr_mode"))
         if data["record"] != dict(rank=0, steps=steps, scope="independent_pipeline"):
             raise ValueError("Missing independent training evidence")
+    if modes != {None}:
+        if modes != {plan.get("lr_mode", "controlled")}:
+            raise ValueError("Mismatched learning-rate modes")
+        report["lr_mode"] = modes.pop()
     report.update(scope="independent_pipeline", observations=[], differences=[])
     previous, samples = {}, {}
     with (folders[0] / "trace-0.jsonl").open() as first, (folders[1] / "trace-0.jsonl").open() as second:
@@ -373,6 +388,8 @@ def main() -> None:
     (root / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     report = dict(model=plan["model"], backends=names, steps=args.steps, atol=args.atol, rtol=args.rtol,
                   quality_verified=False, status="failed")
+    if native:
+        report["lr_mode"] = plan.get("lr_mode", "controlled")
     if args.trajectory:
         report["trajectory"] = True
     try:

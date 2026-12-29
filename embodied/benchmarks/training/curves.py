@@ -114,6 +114,8 @@ def _configuration(item, baseline, spec, backend):
     expected["training"] = dict(expected["training"], seed=plan["seed"], steps=spec["steps"], shuffle=False,
                                 accumulation=plan["batch"]["accumulation"], micro_batch=plan["batch"]["micro"])
     expected["model"] = plan["model"]
+    if "loader" in plan and item["stage"] != "reference":
+        expected["loader"] = {**expected["loader"], **plan["loader"]}
     same(expected, cfg, item["stage"] + " effective configuration")
     same(item["size"], baseline["size"], item["stage"] + " dataset size")
     same(item["provenance"]["descriptor_sha256"], baseline["provenance"]["descriptor_sha256"],

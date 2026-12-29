@@ -76,7 +76,8 @@ def _update(trainer):
     before = {key: _sample(param) for key, param in params.items()}
     hashes = {key: {"before": digest(p)} for key, p in params.items()}
     batches = []
-    native_batch = trainer.recipe.batch
+    method = trainer.windows.prepare_method
+    native_batch = getattr(trainer.recipe, method)
 
     def observe(samples):
         raw = fingerprint(samples)
@@ -109,7 +110,7 @@ def _update(trainer):
         else:
             stack.enter_context(target.register_forward_pre_hook(record_rng))
         stack.enter_context(trainer.optimizer.register_step_pre_hook(before_step))
-        stack.enter_context(patch.object(trainer.recipe, "batch", observe))
+        stack.enter_context(patch.object(trainer.recipe, method, observe))
         row = trainer.update()
     views = {id(param): view for param, view in trainer.shards}
     probes = {}

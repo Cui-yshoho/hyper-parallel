@@ -45,7 +45,7 @@ from pathlib import Path
 
 import yaml
 
-from .metrics import summarize_window, validate_plan
+from .metrics import summarize_window, validate_plan, validate_spatial_schedule
 from .report import archive, validate_execution
 
 
@@ -61,8 +61,11 @@ def support(plan: dict, name: str) -> None:
         raise ValueError("Unsupported model, dataset or stage")
     fields = {"hardware": {"device", "devices"}, "batch": {"global", "micro", "accumulation"},
               "parallel": {"strategy", "data_parallel_size"}, "measurement": {"mode", "warmup", "updates", "repeats"}}
-    if set(plan) != set(fields) | {"model", "stage", "seed", "dataset", "implementations"}:
+    if set(plan) - {"loader", "lr_mode"} != set(fields) | {"model", "stage", "seed", "dataset", "implementations"}:
         raise ValueError("Expected packaged recipe settings only. Unsupported or missing plan options")
+    if "lr_mode" in plan and (plan["lr_mode"] not in ("controlled", "native")
+                              or plan["implementations"][0] not in ("lerobot", "openwam", "fastwam")):
+        raise ValueError("lr_mode requires a native trainer and controlled or native scheduling")
     for key, keys in fields.items():
         if set(plan[key]) != keys:
             raise ValueError(f"Unsupported or missing {key} options")
@@ -72,6 +75,12 @@ def support(plan: dict, name: str) -> None:
     device = plan["hardware"]["device"]
     if device not in ("cpu", "cuda", "npu") or (device == "cpu" and count > 1):
         raise ValueError("Unsupported device layout")
+    if "loader" in plan:
+        from embodied.config import resolve_loader
+
+        if not plan["loader"] or not set(plan["implementations"]) & {"torch", "hyper"}:
+            raise ValueError("Expected loader settings for a WorldTrainer implementation")
+        resolve_loader(plan["loader"], device)
     if plan["measurement"]["mode"] != "end_to_end_online" or count != plan["parallel"]["data_parallel_size"]:
         raise ValueError("Only online data-parallel windows are supported")
     expected = "single" if count == 1 else "fsdp2"
@@ -203,43 +212,51 @@ def _check_spatial_losses(plan, root):
             if len(rows) != steps:
                 raise ValueError(f"Incomplete Spatial losses for {name} repeat {index}")
             for step, row in enumerate(rows, 1):
-                if (row["step"] != step or not math.isfinite(row["loss"])
+                if (type(row["step"]) is not int or row["step"] != step
+                        or type(row["loss"]) not in (int, float) or not math.isfinite(row["loss"])
                         or (expected is not None and row["loss"] != expected[step - 1]["loss"])):
                     raise ValueError(f"Spatial loss mismatch on {name} repeat {index} step {step}")
             expected = rows
 
 
-def _check_work(plan, root, results):
-    """Do not publish native pairs that timed different effective training work."""
+def _check_work(plan, root, results, *, spatial=True):
+    """Require evidence for the requested sampling mode, even if both archives omit it."""
     names = plan["implementations"]
     if (names[0] not in ("lerobot", "openwam", "fastwam") or plan["model"] == "groot_n17"
             or plan["hardware"]["device"] != "npu" or len(names) != 2
             or any(results[name]["status"] != "measured" for name in names)):
         return
     work, schedules = [], []
-    for name in names:
-        archive_path = root / name / "archive/records.json"
-        archive_data = json.loads(archive_path.read_text(encoding="utf-8"))
-        records = archive_data["repeats"]
-        work.extend(repeat[0]["work"] for repeat in records)
-        field = "spatial_schedule_sha256"
-        schedules.extend((archive_data.get("effective_config", {}).get(field),
-                          results[name].get("effective_config", {}).get(field)))
-        for index in range(len(records)):
-            path = root / name / str(index) / "schedule.json"
-            schedules.append(hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None)
-    if len(set(schedules)) != 1:
+    window = plan["measurement"]
+    try:
         for name in names:
-            results[name] = dict(status="inconclusive", reason="Spatial schedules differ or evidence is missing")
-    elif not work or any(window != work[0] for window in work):
-        for name in names:
-            results[name] = dict(status="inconclusive", reason="Measured supervision differs across runs")
-    elif schedules[0] is not None:
-        try:
+            archive_path = root / name / "archive/records.json"
+            archive_data = json.loads(archive_path.read_text(encoding="utf-8"))
+            records = archive_data["repeats"]
+            if len(records) != window["repeats"]:
+                raise ValueError("Incomplete repeat evidence")
+            field = "spatial_schedule_sha256"
+            schedules.extend(item.get("effective_config", {}).get(field) for item in (archive_data, results[name]))
+            for index, repeat in enumerate(records):
+                if len(repeat) != 1 or len(repeat[0]["work"]) != window["updates"]:
+                    raise ValueError("Incomplete supervision evidence")
+                work.append(repeat[0]["work"])
+                path = root / name / str(index) / "schedule.json"
+                if spatial:
+                    raw = path.read_bytes()
+                    validate_spatial_schedule(json.loads(raw), window["warmup"] + window["updates"])
+                    schedules.append(hashlib.sha256(raw).hexdigest())
+                elif path.exists():
+                    raise ValueError("Unexpected Spatial sampling mode")
+        if len(set(schedules)) != 1 or spatial != (schedules[0] is not None):
+            raise ValueError("Spatial schedules differ or evidence is missing")
+        if not work or any(rows != work[0] for rows in work):
+            raise ValueError("Measured supervision differs across runs")
+        if spatial:
             _check_spatial_losses(plan, root)
-        except (OSError, KeyError, TypeError, ValueError) as exc:
-            for name in names:
-                results[name] = dict(status="inconclusive", reason=str(exc))
+    except (OSError, KeyError, IndexError, TypeError, ValueError) as exc:
+        for name in names:
+            results[name] = dict(status="inconclusive", reason=str(exc))
 
 
 def main() -> None:
@@ -277,7 +294,7 @@ def main() -> None:
             results[name] = dict(status="timeout", reason=str(exc))
         except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
             results[name] = dict(status="failed", reason=str(exc))
-    _check_work(plan, root, results)
+    _check_work(plan, root, results, spatial=args.spatial)
     report = json.dumps(results, indent=2, allow_nan=False)
     (root / "comparison.json").write_text(report + "\n", encoding="utf-8")
     print(report)

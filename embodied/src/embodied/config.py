@@ -33,6 +33,21 @@ DEFAULTS = {
 }
 
 
+def resolve_loader(options: dict, device: str) -> dict:
+    """Resolve one set of reader and transfer settings for training and benchmarking."""
+    if not isinstance(options, dict) or options.keys() - DEFAULTS["loader"].keys():
+        raise ValueError("Invalid loader options")
+    loader = {**DEFAULTS["loader"], **options}
+    for key, minimum in (("num_workers", 0), ("prefetch_factor", 1), ("timeout", 1)):
+        if type(loader[key]) is not int or loader[key] < minimum:
+            raise ValueError(f"loader.{key} must be an integer >= {minimum}")
+    if type(loader["async_h2d"]) is not bool:
+        raise ValueError("loader.async_h2d must be a boolean")
+    if loader["async_h2d"] and device == "cpu":
+        raise ValueError("loader.async_h2d requires CUDA or NPU")
+    return loader
+
+
 def load_config(source: str, overrides: list[str]) -> dict:
     """Resolve a packaged recipe or a user file and reject unknown training options."""
     path = Path(source)
@@ -57,7 +72,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
             cfg.setdefault(key, default)
     model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
                                                 "chunk_size": 40, "numerics": "lerobot"},
-                      "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"}, "fastwam": {"wan_path": ""},
+                      "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"},
+                      "fastwam": {"wan_path": "", "adam_beta2": 0.95},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
@@ -81,6 +97,10 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "fastwam":
+        beta2 = cfg["model_args"]["adam_beta2"]
+        if type(beta2) is not float or not 0 <= beta2 < 1:
+            raise ValueError("Expected a floating-point FastWAM adam_beta2 in [0, 1)")
     if model == "pi05" and cfg["model_args"]["loss_reduction"] not in ("lerobot", "openpi"):
         raise ValueError("π0.5 loss_reduction must be lerobot or openpi")
     if model == "groot_n17":
@@ -93,14 +113,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
         weights = cfg["model_args"].values()
         if not all(type(w) in (int, float) and math.isfinite(w) and w >= 0 for w in weights) or not sum(weights):
             raise ValueError("Expected nonnegative finite loss weights with a positive sum")
-    loader = cfg["loader"]
-    for key, minimum in (("num_workers", 0), ("prefetch_factor", 1), ("timeout", 1)):
-        if type(loader[key]) is not int or loader[key] < minimum:
-            raise ValueError(f"loader.{key} must be an integer >= {minimum}")
-    if type(loader["async_h2d"]) is not bool:
-        raise ValueError("loader.async_h2d must be a boolean")
-    if loader["async_h2d"] and cfg["distributed"]["device"] == "cpu":
-        raise ValueError("loader.async_h2d requires CUDA or NPU")
+    cfg["loader"] = resolve_loader(cfg["loader"], cfg["distributed"]["device"])
     limit = train["max_grad_norm"]
     if type(limit) not in (int, float) or not 0 < limit < float("inf"):
         raise ValueError("Expected positive finite training.max_grad_norm")

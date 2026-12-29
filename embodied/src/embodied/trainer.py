@@ -122,14 +122,16 @@ class WorldTrainer:
                    **{self.recipe.count_name: int(total)})
         # Host timings include blocking work but do not force extra device synchronizations.
         details = b.gather((self.windows.sources, self.windows.read_seconds, self.windows.prepare_seconds,
-                            self.transfer.nbytes if self.transfer else 0))
+                            self.transfer.nbytes if self.transfer else 0, self.windows.encoder_timings))
         sources = sum((detail[0] for detail in details), [])
         if b.size > 1:
             row["data_by_rank"] = [
-                dict(rank=rank, dataset_read_host_ms=read * 1000, batch_prepare_host_ms=prepare * 1000,
+                dict(rank=rank, dataset_read_host_ms=read * 1000, batch_prepare_host_ms=prepare * 1000, **timings,
                      **({"async_h2d_bytes": nbytes} if self.transfer else {}))
-                for rank, (_, read, prepare, nbytes) in enumerate(details)
+                for rank, (_, read, prepare, nbytes, timings) in enumerate(details)
             ]
+        for key in self.windows.encoder_timings:
+            row[key] = max(detail[4][key] for detail in details)
         row["dataset_read_host_ms"] = max(detail[1] for detail in details) * 1000
         row["batch_prepare_host_ms"] = max(detail[2] for detail in details) * 1000
         if self.transfer:

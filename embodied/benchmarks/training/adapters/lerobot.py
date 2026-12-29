@@ -90,8 +90,8 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None, *, sp
         result["effective_config"] = dict(model=plan["model"], backend="lerobot", strategy="single",
                                           devices=1, micro=cfg.batch_size, accumulation=1,
                                           global_batch=cfg.batch_size, steps=cfg.steps, seed=cfg.seed)
-        if pi:
-            cfg.scheduler = None  # Match the fixed learning rate of the WorldTrainer expert recipe.
+        if plan.get("lr_mode", "controlled") == "controlled":
+            cfg.scheduler = None
         (output / "native_config.json").write_text(json.dumps(cfg.to_dict(), default=str), encoding="utf-8")
         return accelerator
 

@@ -216,7 +216,6 @@ class Trace:
 
         self.stack.enter_context(patch.object(model, method, forward))
         self.stack.enter_context(optimizer.register_step_pre_hook(self.before_step))
-        self.stack.enter_context(optimizer.register_step_post_hook(self.after_step))
 
     def start_state(self):
         if self.previous is None:
@@ -238,11 +237,6 @@ class Trace:
             raise ValueError("Expected one observed forward before each optimizer update")
         if self.probes is None:
             self.probes, self.positions, self.norms = {}, {}, []
-        self.scheduled = [(group, group["lr"]) for group in optimizer.param_groups]
-        for group in optimizer.param_groups:
-            # Diagnose fixed-LR updates, independently of short-run scheduler warmup.
-            if "initial_lr" in group:
-                group["lr"] = group["initial_lr"]
         for param, master, offset, group in _locations(optimizer, self.zero):
             if master.grad is None:
                 continue
@@ -257,10 +251,6 @@ class Trace:
             self.probes[key] = dict(full=dict(before=self.before[key], grad=digest(grad)),
                                     initial=_sample(param), grad=_sample(grad).tolist(),
                                     dtype=str(param.dtype), shape=list(param.shape), lr=float(group["lr"]))
-
-    def after_step(self, _optimizer, _args, _kwargs):
-        for group, scheduled_lr in self.scheduled:
-            group["lr"] = scheduled_lr
 
     def finish(self):
         """Read moments after the update, including after ZeRO has copied master weights back."""

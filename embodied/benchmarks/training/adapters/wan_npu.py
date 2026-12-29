@@ -55,7 +55,6 @@ def _fastwam(script):
     from embodied.models.fastwam.model import rotary
 
     instantiate = runtime.instantiate
-    schedule = trainer.Wan22Trainer._build_scheduler
 
     def create(config, **kwargs):
         model = instantiate(config, **kwargs)
@@ -65,13 +64,9 @@ def _fastwam(script):
             expert.get_freqs = lambda f, h, w: rotary(expert.freqs, f, h, w)
         return model
 
-    def constant(self, scheduler_type, total_train_steps, warmup_steps=0):
-        return schedule(self, scheduler_type, total_train_steps, warmup_steps=0)
-
     # FastWAM writes a full optimizer checkpoint even with save_every=0.
     with patch.multiple(runtime, _resolve_train_device=lambda: "npu:0", instantiate=create), \
             patch.object(trainer, "Accelerator", _FastAccelerator), \
-            patch.object(trainer.Wan22Trainer, "_build_scheduler", constant), \
             patch.object(trainer.Wan22Trainer, "save_checkpoint", lambda self: dict(weights_path=None, state_path=None)):
         runpy.run_path(script, run_name="__main__")
 

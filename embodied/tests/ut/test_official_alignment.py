@@ -88,7 +88,8 @@ class OfficialNumerics(unittest.TestCase):
             root = Path(tmp)
             source = dict(episode=11, frame=0)
             report = dict(steps=1, observations=[dict(parameters=1, sources=[source], signed_loss_delta=0.0)])
-            schedule = dict(indices=[1], windows=[source], held=[dict(episode=i // 4) for i in range(40)])
+            schedule = dict(indices=[1], windows=[source], held=[
+                dict(episode=i // 4, task=str(i // 4), index=i + 10) for i in range(40)])
             for side in ("reference", "candidate"):
                 folder = root / side
                 folder.mkdir()
@@ -102,6 +103,13 @@ class OfficialNumerics(unittest.TestCase):
                 (root / side / "checkpoint-1.json").write_text(json.dumps(dict(values={"x": "b"}, frozen={"y": "d"})))
             with self.assertRaisesRegex(ValueError, "Invalid model state"):
                 verify_states(root, report)
+            for change in (dict(task="1"), dict(episode=1), dict(index=11), dict(index=1)):
+                invalid = copy.deepcopy(schedule)
+                invalid["held"][0].update(change)
+                for side in ("reference", "candidate"):
+                    (root / side / "schedule.json").write_text(json.dumps(invalid))
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Invalid Spatial"):
+                    verify_states(root, report)
             source["episode"] = 2
             for side in ("reference", "candidate"):
                 (root / side / "schedule.json").write_text(json.dumps(schedule))

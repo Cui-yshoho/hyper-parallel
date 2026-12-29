@@ -24,6 +24,7 @@ import torch
 from fastwam.runtime import create_fastwam
 from omegaconf import OmegaConf
 
+from ..conditioning import online_encoders
 from .processor import build_dataset, load_processor, prepare
 
 
@@ -94,6 +95,8 @@ class Recipe:
     count_name = "samples"
 
     def __init__(self, cfg: dict, device: torch.device):
+        self.optimizer_options = dict(lr=1e-4, weight_decay=0.01, foreach=False, eps=1e-8,
+                                      betas=(0.9, cfg["model_args"]["adam_beta2"]))
         self.config = settings()
         self.root = Path(cfg["pretrained"])
         self.stats = self.root / "libero_uncond_2cam224_dataset_stats.json"
@@ -109,16 +112,14 @@ class Recipe:
     def batch(self, samples: list) -> tuple[dict, int]:
         """Encode prompts before gathering MoT shards, keeping the VAE online."""
         batch = torch.utils.data.default_collate([prepare(sample, self.processor) for sample in samples])
-        try:
-            self.policy.text_encoder.to(self.device)
+        with online_encoders({"text_encoder": self.policy.text_encoder}, self.device) as timings:
             batch["context"], batch["context_mask"] = self.policy.encode_prompt(batch.pop("prompt"))
-        finally:
-            self.policy.text_encoder.cpu()
+        self.encoder_timings = timings
         return batch, len(samples)
 
     def optimizer(self, model):
         """Use the FastWAM recipe's constant learning rate."""
-        return torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=0.01, foreach=False)
+        return torch.optim.AdamW(model.parameters(), **self.optimizer_options)
 
     def export(self, state: dict, path: Path, step: int) -> None:
         """Preserve native checkpoint sections and the paired preprocessing configuration."""

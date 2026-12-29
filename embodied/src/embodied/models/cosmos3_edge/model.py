@@ -63,7 +63,7 @@ class Recipe(OpenWAMRecipe):
         # The text stream is integrated into the transformer. The smaller VAE stays resident.
         if any(p.requires_grad for p in backbone.vae.parameters()):
             raise ValueError("Cosmos3-Edge requires a frozen VAE")
-        return []
+        return {}
 
     def _export_config(self, path):
         settings = model_settings(self.source)

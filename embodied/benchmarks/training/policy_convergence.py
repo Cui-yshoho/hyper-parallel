@@ -186,10 +186,52 @@ def use_master_weights(optimizer):
     optimizer.register_step_post_hook(commit)
 
 
+def _legacy_offset(resume, saved):
+    # Old manifests record phase length, while only the original run spec records the absolute target.
+    spec = resume.parent / "spec.json"
+    if not spec.is_file():
+        raise ValueError("Legacy warm-start checkpoint needs its original spec.json to locate the cosine phase")
+    original = json.loads(spec.read_text(encoding="utf-8"))["config"]["training"]
+    if (original.get("warm_start") != saved["warm_start"]
+            or original.get("cosine_schedule") != saved["cosine_schedule"]):
+        raise ValueError("Mismatched legacy warm-start spec.json")
+    return original["steps"] - saved["cosine_schedule"]["total"]
+
+
+def schedule_offset(training: dict, resume: Path | None, prior: dict | None) -> int:
+    """Recover the start of this optimizer phase without reloading the original export."""
+    offset = 0
+    if prior is not None:
+        offset = training["warm_start_step"] = prior["steps"]
+    elif resume:
+        manifest = json.loads((resume / "manifest.json").read_text(encoding="utf-8"))
+        saved = manifest["signature"]["settings"]
+        if "warm_start" in saved:
+            source = saved["warm_start"]
+            if not isinstance(source, str) or not source:
+                raise ValueError("Invalid warm-start source")
+            training["warm_start"] = source
+            if "warm_start_step" in saved:
+                offset = training["warm_start_step"] = saved["warm_start_step"]
+            elif "cosine_schedule" in saved:
+                offset = _legacy_offset(resume, saved)
+            if "warm_start_step" in saved or "cosine_schedule" in saved:
+                if type(offset) is not int or not 0 < offset <= manifest["step"]:
+                    raise ValueError("Invalid warm-start step")
+    if "cosine_schedule" in training:
+        schedule = training["cosine_schedule"]
+        schedule["total"] -= offset
+        cosine_rate(1, **schedule)
+    return offset
+
+
 def train(args):
     """Run each checkpoint on the same training split and evaluation panel."""
-    cfg = load_config(args.model, [f"training.steps={args.steps}", "training.shuffle=true",
-                                   f"training.accumulation={args.accumulation}", f"distributed.backend={args.backend}"])
+    options = [f"training.steps={args.steps}", "training.shuffle=true",
+               f"training.accumulation={args.accumulation}", f"distributed.backend={args.backend}"]
+    if args.adam_beta2 is not None:
+        options.append(f"model_args.adam_beta2={args.adam_beta2}")
+    cfg = load_config(args.model, options)
     cfg["output_dir"] = str(args.output)
     if args.edge_action_positions:
         if args.model != "cosmos3_edge":
@@ -237,11 +279,14 @@ def train(args):
         trainer = WorldTrainer(cfg, recipe, b)
         if args.fp32_master:
             use_master_weights(trainer.optimizer)
-        if prior:
-            trainer.step = prior["steps"]
-            if schedule:
-                schedule["total"] -= trainer.step
-                cosine_rate(1, **schedule)
+        offset = schedule_offset(cfg["training"], args.resume, prior)
+        if args.resume:
+            trainer.step = checkpoint.restore(args.resume, cfg, b, trainer.model, trainer.optimizer)
+            if offset:
+                cfg["training"]["warm_start_step"] = offset
+        else:
+            trainer.step = offset
+            _seed(42 + b.rank + trainer.step * b.size)
         if not b.rank:
             _write(args.output / "spec.json", dict(config=cfg, provenance=provenance(cfg), global_batch=batch,
                                                   held_out=held, train_windows=len(indices), draws=args.draws,
@@ -255,9 +300,6 @@ def train(args):
                     raise ValueError("Validation source mismatch")
                 inputs, count = recipe.batch([item])
                 windows.append((row, inputs, count))
-        _seed(42 + b.rank + trainer.step * b.size)
-        if args.resume:
-            trainer.step = checkpoint.restore(args.resume, cfg, b, trainer.model, trainer.optimizer)
         history, losses = [], []
         start_step = trainer.step
         try:
@@ -285,7 +327,7 @@ def train(args):
                 if args.save_every and step != start_step and step % args.save_every == 0:
                     checkpoint.save(args.output / f"resume-{step}", cfg, b, trainer.model, trainer.optimizer, step)
                 if schedule:
-                    rate = cosine_rate(step + 1 - (prior["steps"] if prior else 0), **schedule)
+                    rate = cosine_rate(step + 1 - offset, **schedule)
                     for group in trainer.optimizer.param_groups:
                         group["lr"] = rate
                 row = trainer.update()
@@ -321,6 +363,7 @@ def main():
     parser.add_argument("--interval", type=int, default=100)
     parser.add_argument("--draws", type=int, default=1)
     parser.add_argument("--accumulation", type=int, default=1)
+    parser.add_argument("--adam-beta2", type=float, help="FastWAM only. Use 0.999 for legacy checkpoints")
     parser.add_argument("--peak-lr", type=float, help="Use cosine decay from this WAM peak instead of constant LR")
     parser.add_argument("--edge-action-positions", action="store_true",
                         help="Learn a separate position embedding for each of the 32 Edge action slots")

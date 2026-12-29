@@ -15,15 +15,22 @@
 
 """Check that held-out episodes and validation noise stay separate from training."""
 
+import json
 import random
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import torch
 
+from embodied import checkpoint
+from embodied.config import load_config
 from embodied.models.cosmos3_edge.position import enable_action_positions
-from benchmarks.training.policy_convergence import cosine_rate, spatial_split, use_master_weights, validate
+from benchmarks.training.policy_convergence import (
+    cosine_rate, schedule_offset, spatial_split, use_master_weights, validate,
+)
 
 
 def episode(number, task="spatial"):
@@ -32,6 +39,78 @@ def episode(number, task="spatial"):
 
 class FixedPanelTest(unittest.TestCase):
     """Exercise the split and the actual evaluation loop without policy weights."""
+
+    def test_warm_start_resume(self):
+        """Resume the same cosine phase from a checkpoint, without the original export."""
+        def config():
+            cfg = load_config("openwam_alpha", ["training.steps=3000"])
+            cfg["training"]["cosine_schedule"] = dict(total=3000, peak=1e-4, warmup=0, floor=0.)
+            return cfg
+
+        backend = SimpleNamespace(size=1, rank=0, gather=lambda step: [step], api=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "resume-2000"
+            cfg = config()
+            cfg["training"]["warm_start"] = str(Path(tmp) / "missing")
+            offset = schedule_offset(cfg["training"], None, dict(steps=1000))
+            model = torch.nn.Linear(2, 1)
+            optimizer = torch.optim.AdamW(model.parameters())
+            model(torch.ones(2)).sum().backward()
+            optimizer.step()
+            checkpoint.save(path, cfg, backend, model, optimizer, 2000)
+            resumed = config()
+            recovered = schedule_offset(resumed["training"], path, None)
+            other = torch.nn.Linear(2, 1)
+            restored = torch.optim.AdamW(other.parameters())
+            step = checkpoint.restore(path, resumed, backend, other, restored)
+            self.assertEqual((step, offset, recovered), (2000, 1000, 1000))
+            for net, opt, settings in ((model, optimizer, cfg), (other, restored, resumed)):
+                opt.param_groups[0]["lr"] = cosine_rate(step + 1 - settings["training"]["warm_start_step"],
+                                                        **settings["training"]["cosine_schedule"])
+                opt.zero_grad()
+                net(torch.ones(2)).sum().backward()
+                opt.step()
+            self.assertEqual(resumed["training"]["cosine_schedule"]["total"], 2000)
+            torch.testing.assert_close(model.state_dict(), other.state_dict(), rtol=0, atol=0)
+            resumed["training"]["cosine_schedule"]["peak"] = 0.1
+            with self.assertRaisesRegex(ValueError, "same assets"):
+                checkpoint.restore(path, resumed, backend, other, restored)
+            manifest = json.loads((path / "manifest.json").read_text())
+            for invalid in (0, True, 2001, None):
+                settings = manifest["signature"]["settings"]
+                if invalid is None:
+                    del settings["warm_start_step"]
+                else:
+                    settings["warm_start_step"] = invalid
+                (path / "manifest.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "warm-start"):
+                    schedule_offset(config()["training"], path, None)
+            (path.parent / "spec.json").write_text(json.dumps(dict(config=cfg)))
+            migrated = config()
+            self.assertEqual(schedule_offset(migrated["training"], path, None), 1000)
+            self.assertEqual(checkpoint.restore(path, migrated, backend, other, restored), 2000)
+
+    def test_fastwam_legacy_optimizer(self):
+        """Do not allow AdamW.load_state_dict to silently change the selected beta2."""
+        cfg = load_config("fastwam", [])
+        self.assertEqual(cfg["model_args"]["adam_beta2"], 0.95)
+        for value in ("1.0", "0", "-0.1", "true", ".nan"):
+            with self.assertRaises(ValueError):
+                load_config("fastwam", [f"model_args.adam_beta2={value}"])
+        backend = SimpleNamespace(size=1, rank=0, gather=lambda step: [step], api=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            model = torch.nn.Linear(2, 1)
+            old = torch.optim.AdamW(model.parameters(), lr=1e-4, foreach=False)
+            legacy = load_config("fastwam", ["model_args.adam_beta2=0.999"])
+            del legacy["model_args"]["adam_beta2"]
+            checkpoint.save(path, legacy, backend, model, old, 1)
+            new = torch.optim.AdamW(model.parameters(), lr=1e-4, foreach=False, betas=(0.9, 0.95))
+            with self.assertRaisesRegex(ValueError, "adam_beta2"):
+                checkpoint.restore(path, cfg, backend, model, new)
+            self.assertEqual(new.param_groups[0]["betas"], (0.9, 0.95))
+            legacy["model_args"]["adam_beta2"] = 0.999
+            self.assertEqual(checkpoint.restore(path, legacy, backend, model, old), 1)
 
     def test_edge_action_positions(self):
         """At initialization the original logits are unchanged. Position gradients and reload retain order."""

@@ -22,7 +22,7 @@ import unittest
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
@@ -30,6 +30,7 @@ import torch
 from embodied.config import load_config
 from embodied.data.loader import Windows
 from embodied.data.transfer import CopyAhead
+from embodied.models.conditioning import online_encoders
 from embodied.train import run
 
 
@@ -76,6 +77,8 @@ class TestDataPipeline(unittest.TestCase):
             base = train("sync", 0)
             self.assertEqual(train("parallel", 2), base)
             self.assertEqual(train("resume", 1, Path(root) / "parallel/step-2"), base[2:])
+            with self.assertRaisesRegex(ValueError, "same assets"):
+                train("switched", 0, Path(root) / "parallel/step-2")
             states = [torch.load(Path(root) / name / "export/policy.pt", weights_only=True)
                       for name in ("sync", "parallel", "resume")]
             for state in states[1:]:
@@ -99,6 +102,12 @@ class TestDataPipeline(unittest.TestCase):
         self.assertEqual(ids, [10, 11, 14, 15])
         self.assertEqual([s["frame"] for s in stream.sources], ids)
         stream.close()
+        python_rng, numpy_rng = random.getstate(), np.random.get_state()
+        torch.testing.assert_close(reader(BulkDataset(), 0).fetch(1), (batches, ids), rtol=0, atol=0)
+        with self.assertRaisesRegex(ValueError, "bad camera frame"):
+            reader(BrokenDataset(), 0).fetch(0)
+        self.assertEqual(random.getstate(), python_rng)
+        np.testing.assert_equal(np.random.get_state(), numpy_rng)
         resumed = reader(BulkDataset(), 1)
         torch.testing.assert_close(resumed.fetch(1), (batches, ids), rtol=0, atol=0)
         self.assertEqual(resumed.fetch(2)[1], [1, 2, 5, 6])
@@ -106,6 +115,27 @@ class TestDataPipeline(unittest.TestCase):
         self.assertTrue(torch.equal(torch.get_rng_state(), before))
         with self.assertRaisesRegex(ValueError, "bad camera frame"):
             reader(BrokenDataset(), 1).fetch(0)
+
+    def test_encoder_timings(self):
+        """Measure host work per microbatch, reset on update and offload after errors."""
+        module = Mock()
+        device = torch.device("cpu")
+        with patch("embodied.models.conditioning.time.perf_counter", side_effect=[0, 1, 1, 3, 3, 6]):
+            with online_encoders({"vae": module}, device) as timings:
+                module.to.assert_called_once_with(device)
+        module.cpu.assert_called_once()
+        self.assertEqual(timings, dict(vae_to_device_host_ms=1000, conditioning_host_ms=2000,
+                                       vae_to_cpu_host_ms=3000))
+        with self.assertRaisesRegex(RuntimeError, "bad input"):
+            with online_encoders({"vae": module}, device):
+                raise RuntimeError("bad input")
+        self.assertEqual(module.cpu.call_count, 2)
+        settings = dict(seed=42, accumulation=2, micro_batch=1, shuffle=False)
+        recipe = SimpleNamespace(dataset=range(4), batch=lambda rows: (rows, 1), encoder_timings=timings)
+        windows = Windows(recipe, settings, SimpleNamespace(rank=0, size=1))
+        for step in (0, 1):
+            windows.fetch(step)
+            self.assertEqual(windows.encoder_timings, {key: 2 * value for key, value in timings.items()})
 
     def test_worker_tensor_to_accelerator(self):
         """Exercise real tensor IPC, pinning and accelerator consumption when available."""

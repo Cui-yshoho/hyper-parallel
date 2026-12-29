@@ -111,6 +111,7 @@ def main() -> None:
             raise RuntimeError("Deterministic algorithms disabled during the WAM benchmark")
         result["environment"]["deterministic"] = True
     if native:
+        result["effective_config"]["lr_mode"] = plan.get("lr_mode", "controlled")
         result["inventory"] = assets
         if diagnostic:
             result["insufficient"] = check_native(plan, output)

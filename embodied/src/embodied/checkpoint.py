@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .config import DEFAULTS
 from .distributed.backend import Backend, local
 
 
@@ -70,7 +71,8 @@ def signature(cfg: dict, backend: Backend) -> dict:
     field = {"pi05": "loss_reduction", "groot_n17": "numerics"}.get(cfg["model"])
     if field and args.get(field) == "lerobot":
         del args[field]
-    return dict(model=cfg["model"], args=args, weights=cfg["pretrained"], data=cfg["data"],
+    loader = {**DEFAULTS["loader"], **cfg.get("loader", {})}
+    return dict(model=cfg["model"], args=args, weights=cfg["pretrained"], data=cfg["data"], loader=loader,
                 distributed=cfg["distributed"], size=backend.size, settings=settings,
                 descriptor_sha256=descriptor_hashes(cfg))
 
@@ -105,11 +107,28 @@ def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
         # Legacy manifests only recorded paths. Make this weaker guarantee visible.
         warnings.warn("Legacy checkpoint has no descriptor hashes. Only paths can be checked.", stacklevel=2)
         expected.pop("descriptor_sha256")
-    if manifest["signature"] != expected:
+    saved = manifest["signature"]
+    if "loader" not in saved:
+        if expected.pop("loader") != DEFAULTS["loader"]:
+            raise ValueError("Legacy checkpoint has no loader settings. Resume with the default loader")
+        warnings.warn("Legacy checkpoint has no loader settings. Assuming synchronous reads.", stacklevel=2)
+    elif saved["loader"]["num_workers"] > 0 and expected["loader"]["num_workers"] > 0:
+        # Worker count may change within the same reader mode. Requests use logical seeds.
+        expected["loader"]["num_workers"] = saved["loader"]["num_workers"]
+    if cfg["model"] == "fastwam" and "adam_beta2" not in saved["args"]:
+        # Legacy optimizer state is checked below, before any live tensors are changed.
+        expected["args"].pop("adam_beta2", None)
+    if saved != expected:
         raise ValueError("Resume requires the same assets, backend, world size and update settings")
     state = torch.load(path / f"rank-{backend.rank}.pt", map_location="cpu", weights_only=True, mmap=True)
     if state["step"] != manifest["step"] or state["rank"] != backend.rank:
         raise ValueError("Checkpoint rank or step mismatch")
+    if cfg["model"] == "fastwam":
+        groups = state["optimizer"]["param_groups"]
+        keys = ("betas", "weight_decay", "eps", "foreach")
+        if (len(groups) != len(optimizer.param_groups)
+                or any(old.get(k) != new[k] for old, new in zip(groups, optimizer.param_groups) for k in keys)):
+            raise ValueError("FastWAM optimizer mismatch. Check model_args.adam_beta2 (legacy default 0.999)")
     target = model.state_dict()
     if target.keys() != state["model"].keys():
         raise ValueError("Checkpoint model keys differ")
