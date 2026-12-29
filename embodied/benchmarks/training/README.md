@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，展开查看[三轮实测数据](#training-performance-1228)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -69,7 +69,7 @@ python -m benchmarks.training.official capture --model isaac --steps 100 --outpu
 
 基于 `d05485f3` 和本轮计时适配。环境为 Ascend 910、CANN 9.1.0、PyTorch 2.10.0、torch-npu 2.10.0.post7。参考端版本见上方精度表。每组通过 100 步零容差精度检查后，从原始权重分别启动 3 个独立进程，每轮预热 10 步、计时 50 步。单卡全局 batch 1，Nano 八卡全局 batch 8。计时不含初始化、导出、权重摘要和仿真。
 
-每格按**参考端 / WorldTrainer** 排列。吞吐和平均步时取三轮中位数，显存取各轮、各卡的最大分配峰值。吞吐变化按 WorldTrainer 中位数除以参考端中位数后减 1 计算。各行的训练目标或数据管线有差异，只比较同行两端。多组实验在同一台机器的不同卡上并发执行，共享主机和存储。轮间波动见[面板](EmbodiedBench.html)，小幅差异需在独占环境复测。
+每格按**参考端 / WorldTrainer** 排列。吞吐和平均步时取三轮中位数，显存取各轮、各卡的最大分配峰值。吞吐变化按 WorldTrainer 中位数除以参考端中位数后减 1 计算。各行的训练目标或数据管线有差异，只比较同行两端。多组实验在同一台机器的不同卡上并发执行，共享主机和存储。小幅差异需在独占环境复测。
 
 | 模型与参考端 | 计时范围 | 吞吐（样本/秒） | 吞吐变化 | 步时（ms） | 显存（GiB/卡） |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -91,7 +91,7 @@ Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 
 
 ### DrivingSDK 补丁版对照
 
-[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。主表和逐轮明细仅在配方和原始计时记录匹配时显示补丁版结果。原参考端和 WorldTrainer 通过的精度检查范围保持不变。
+[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。主表仅在配方和原始计时记录匹配时显示补丁版结果。原参考端和 WorldTrainer 通过的精度检查范围保持不变。
 
 ### 复跑与更新面板
 
@@ -164,7 +164,7 @@ python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --o
 
 这四个模型在 NPU 上的独立管线均按顺序取样。计时后核对六个窗口每一步的有效监督量，任何一项不同均标为 `inconclusive`。例如 Cosmos3-Edge 每轮计时均有 450 帧、16,000 个有效动作坐标。独立管线下 WorldTrainer 吞吐比 OpenWAM 低约 15%，共享输入下两端接近。需单独采集分阶段耗时才能定位原因。
 
-[面板](EmbodiedBench.html)可切换两种口径并展开逐轮记录。以下命令从原始归档重算指标并生成离线面板。传入本次需要展示的全部模型目录，缺少精度记录或统计与原始数据不符时生成失败。模板中的 GR00T 历史数据保持不变。
+[面板](EmbodiedBench.html)可按模型切换对照方式。以下命令从原始归档重算指标并生成离线面板。传入本次需要展示的全部模型目录，缺少精度记录或统计与原始数据不符时生成失败。模板中的 GR00T 历史数据保持不变。
 
 ```bash
 python -m benchmarks.training.suite --models cosmos3_edge --track reference --device npu --steps 100 --output outputs/shared
@@ -382,7 +382,7 @@ ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
 
 每轮预热 10 次更新，同步设备、重置峰值并对齐各卡后计时 50 次更新。包含在线取数、预处理、前反向、通信、梯度裁剪、优化器更新和训练循环自身的统计开销。初始化、逐张量精度诊断、导出和仿真不计时。全局吞吐为 800 个窗口除以最慢卡的完整计时秒数。平均步时为该耗时除以 50。面板展示三轮中位数和范围，显存取所有轮次与卡的峰值分配量最大值。
 
-`run{1,2,3}/<实现>/rank*.jsonl` 保存每张卡的实际样本、梯度范数、时间和显存。汇总时独立读取数据集元信息，校验所有卡的训练窗口与动作坐标数，并核对基础权重摘要、训练步数、留出划分和 Torch 版本。结果写入 `performance.json`。在[面板](EmbodiedBench.html)选择“导入性能结果”可离线查看。导入数据没有附带独立精度证明，因此仅显示性能结果。若六个作业均已完成但尚未生成汇总，可单独执行 `python -m benchmarks.training.groot_ddp_perf summarize --root outputs/groot-perf-ddp`。
+`run{1,2,3}/<实现>/rank*.jsonl` 保存每张卡的实际样本、梯度范数、时间和显存。汇总时独立读取数据集元信息，校验所有卡的训练窗口与动作坐标数，并核对基础权重摘要、训练步数、留出划分和 Torch 版本。结果写入 `performance.json`。该文件仅包含性能结果，精度需独立验证。若六个作业均已完成但尚未生成汇总，可单独执行 `python -m benchmarks.training.groot_ddp_perf summarize --root outputs/groot-perf-ddp`。
 
 ## GR00T N1.7 训练正确性基线
 
