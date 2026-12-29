@@ -20,6 +20,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
@@ -106,6 +107,18 @@ class Trajectory(Trace):
         self.output = output
         self.total = plan["measurement"]["updates"]
 
+    def attach(self, model, optimizer, zero=None, *, objective=None):
+        super().attach(model, optimizer, zero, objective=objective)
+        if self.model == "fastwam":
+            encode = model.encode_prompt
+
+            def record_prompt(prompt, *args, **kwargs):
+                # WorldTrainer encodes before forward, while native FastWAM encodes inside it.
+                self.inputs["prompt"] = [prompt] if isinstance(prompt, str) else list(prompt)
+                return encode(prompt, *args, **kwargs)
+
+            self.stack.enter_context(patch.object(model, "encode_prompt", record_prompt))
+
     def loader(self, loader):
         super().loader(loader)
         loader.batch_sampler.sampler = spatial_order(self.plan, self.output, loader.dataset)
@@ -153,6 +166,9 @@ class Trajectory(Trace):
         row = dict(role=self.role, sources=[source], work={k: int(v) for k, v in self.work.items()},
                    inputs=self.inputs, rng=self.rng, probes=self.probes, parameters=len(self.names),
                    metrics=dict(step=self.steps, grad_norm=self.norm, **self.losses))
+        if self.model == "fastwam":
+            row["pre_clip_norm"] = getattr(self, "pre_clip_norm", None)
+            self.pre_clip_norm = None
         print(json.dumps(row, allow_nan=False), file=self.stream, flush=True)
         self.inputs, self.losses, self.probes = {}, {}, None
         if self.steps in (100, self.total):

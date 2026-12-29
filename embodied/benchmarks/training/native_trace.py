@@ -306,6 +306,16 @@ def upstream(plan, output, accelerator, *, trajectory=False):
             trace = Trajectory(plan, output, stack)
         else:
             trace = Trace(plan, output, stack)
+        if trajectory and trace.model == "fastwam":
+            # Accelerate returns the global norm *before* clipping. The optimizer hook sees clipped grads.
+            clip = accelerator.clip_grad_norm_
+
+            def clip_and_record(*args, **kwargs):
+                norm = clip(*args, **kwargs)
+                trace.pre_clip_norm = float(norm)
+                return norm
+
+            stack.enter_context(patch.object(accelerator, "clip_grad_norm_", clip_and_record))
         prepare = accelerator.prepare
 
         def instrument(acc, *args, **kwargs):
@@ -346,6 +356,8 @@ def world_trace(trainer, plan, output, *, trajectory=False):
         for _ in range(plan["measurement"]["updates"]):
             trace.seed_preprocessing()
             row = trainer.update()
+            if trajectory and trace.model == "fastwam":
+                trace.pre_clip_norm = row["grad_norm"]
             trace.sources = row["source_windows"]
             if trace.work and plan["model"] in ("pi05", "groot_n17"):
                 for key, count in trace.work.items():

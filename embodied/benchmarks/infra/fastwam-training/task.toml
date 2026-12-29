@@ -1,0 +1,14 @@
+schema_version = "1.4"
+
+[task]
+name = "embodied/fastwam-training"
+
+[metadata]
+category = "training-optimization"
+accelerator = "Ascend 910C"
+devices = 1
+self_test = "self_test.sh"
+stage = "public-pilot"
+
+[agent]
+timeout_sec = 28800.0

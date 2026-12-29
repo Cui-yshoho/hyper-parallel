@@ -54,6 +54,11 @@ def compare_update(plan, step, left, right, report):
     report["observations"].append(dict(step=step, rank=0, sources=left["sources"], reference_loss=a,
                                        candidate_loss=b, signed_loss_delta=b - a, parameters=left["parameters"],
                                        rates=left["probes"]["rates"], candidate_rates=right["probes"]["rates"]))
+    if report.get("fastwam_self_test"):
+        from .fastwam_gate import check_update
+
+        check_update(step, left, right, report)
+        return
     for key in ("sources", "inputs", "rng", "work", "parameters", "metrics", "probes"):
         if left[key] != right[key]:
             detail = key
@@ -85,11 +90,14 @@ def verify_states(root, report):
         raise ValueError("Inconsistent trainable parameter coverage")
     report["full_checkpoints"] = sorted({min(steps, 100), steps})
     for step in report["full_checkpoints"]:
-        state = common(f"checkpoint-{step}.json")
+        filename = f"checkpoint-{step}.json"
+        states = ([_read(root / side / filename) for side in ("reference", "candidate")]
+                  if report.get("fastwam_self_test") else [common(filename)])
         should_update = any(any(row["rates"]) for row in rows[:step])
-        if (set(state["values"]) != names or state["frozen"] != initial["frozen"]
-                or (state["values"] != initial["values"]) != should_update):
-            raise ValueError(f"Invalid model state at step {step}")
+        for state in states:
+            if (set(state["values"]) != names or state["frozen"] != initial["frozen"]
+                    or (state["values"] != initial["values"]) != should_update):
+                raise ValueError(f"Invalid model state at step {step}")
     report["parameters"] = dict(trainable=len(names), frozen=len(initial["frozen"]))
     report["max_abs_loss_delta"] = max(abs(row["signed_loss_delta"]) for row in rows)
     report["mean_signed_loss_delta"] = math.fsum(row["signed_loss_delta"] for row in rows) / steps

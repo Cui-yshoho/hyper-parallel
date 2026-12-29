@@ -370,6 +370,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reference-python", default=sys.executable)
     parser.add_argument("--steps", type=int, default=2)
+    parser.add_argument("--fastwam-self-test", action="store_true",
+                        help="Public Fast-WAM numerical check only, ineligible for strict publication")
     parser.add_argument("--trajectory", action="store_true", help="Use distinct Spatial windows and full endpoints")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--atol", type=float, default=0.0)
@@ -383,6 +385,9 @@ def main() -> None:
     validate_plan(plan)
     names = plan["implementations"]
     native = names == [REFERENCES.get(plan["model"], "").removesuffix("_step"), "torch"]
+    if args.fastwam_self_test and (not args.trajectory or plan["model"] != "fastwam"
+                                  or args.steps not in (4, 16) or plan.get("lr_mode", "controlled") != "controlled"):
+        parser.error("Fast-WAM self-test requires a controlled 4 or 16 step Fast-WAM trajectory")
     if args.trajectory and (not native or args.atol or args.rtol or plan["hardware"]["device"] != "npu"):
         parser.error("Trajectory checks require native single-NPU training and exact comparisons")
     if native:
@@ -398,6 +403,8 @@ def main() -> None:
     (root / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     report = dict(model=plan["model"], backends=names, steps=args.steps, atol=args.atol, rtol=args.rtol,
                   quality_verified=False, status="failed")
+    if args.fastwam_self_test:
+        report["fastwam_self_test"] = True
     if native:
         report["lr_mode"] = plan.get("lr_mode", "controlled")
     if args.trajectory:
@@ -442,14 +449,14 @@ def main() -> None:
         else:
             report["status"] = "mismatch"
             report["observations"] = compare(plan, root, names, args.atol, args.rtol)
-        report["status"] = "sampled_match"
+        report["status"] = "self_test_pass" if args.fastwam_self_test else "sampled_match"
     except Inconclusive as exc:
         report.update(status="inconclusive", reason=str(exc))
     except (ValueError, RuntimeError, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as exc:
         report["reason"] = str(exc)
     (root / "accuracy.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     print(report.get("reason", report["status"]))
-    if report["status"] != "sampled_match":
+    if report["status"] not in ("sampled_match", "self_test_pass"):
         raise SystemExit(1)
 
 
