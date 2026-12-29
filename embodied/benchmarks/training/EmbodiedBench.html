@@ -18,6 +18,7 @@
 #charts td:not(:first-child){color:var(--ink)}
 #charts th,#charts td{width:auto;padding:15px 17px}
 #charts td:first-child{width:24%}
+#charts th,#charts td:first-child{white-space:normal}
 #charts td:nth-child(2){width:25%}
 .meter{display:flex;align-items:center;gap:15px;justify-content:flex-end}
 .meter span{flex:1;background:#eceef7;height:8px;border-radius:4px;min-width:52px}
@@ -31,46 +32,35 @@
 #errors:empty{display:none}
 @media(max-width:850px){#charts th,#charts td{padding:12px 10px}#charts td:first-child{font-size:14px}.modes button{padding:6px 9px;font-size:13px}.meter{gap:8px}.conditions{font-size:12px}#controls{margin-top:14px}#import{padding:6px 10px;font-size:13px}}
 h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
-@media(max-width:630px){
+@media(max-width:700px){
   #charts table,#charts tbody,#charts tr,#charts td{display:block;width:100%!important}
   #charts thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
   #charts tr:not(:last-child){border-bottom:1px solid var(--rule)}
   #charts tr{padding:9px 14px}
   #charts td:first-child{font-size:16px;text-align:left}
-  #charts td small{display:inline-block;margin-left:10px}
+  #charts td small{display:block;margin:2px 0 0}
   #charts td{border:0;padding:4px 0}
   #charts td:not(:first-child){display:flex;align-items:center;justify-content:space-between;gap:10px}
   #charts td:not(:first-child)::before{content:attr(data-label);color:var(--muted);text-align:left}
   #charts td .meter{flex:1;gap:8px}
+  #charts td .meter span{min-width:12px}
   #charts tr.empty td:nth-child(n+3){display:none}
   #charts tr.empty td:nth-child(2)::before{content:'暂无可比实测数据'}
   #rounds th,#rounds td{font-size:12px;padding:8px}
   #rounds th:first-child,#rounds td:first-child{position:sticky;left:0;background:#f4f6fb}
 }
-#driving{padding:16px 20px;margin:18px 0 0;border-left:4px solid #bd7726}
-#driving h2{font-size:16px;margin:0}
-#driving p,#driving summary{font-size:13px;color:var(--muted);margin:6px 0 0}
-#driving summary{cursor:pointer}
-#driving .metrics{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:8px}
-#driving .metrics span{font-size:13px}
-#driving .metrics b{font-size:18px;margin-right:4px}
-#driving .scroll{overflow-x:auto}
-#driving td,#driving th{white-space:nowrap;font-size:13px}
-#policy{margin-top:22px;padding:20px}
-#policy h2{font-size:18px;margin:0}
-#policy .policy-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:14px 0}
-#policy h3{font-size:13px;font-weight:500;color:var(--muted);margin:0 0 2px}
-#policy strong{font-size:23px;letter-spacing:-.02em}
-#policy svg{display:block;width:100%;height:auto;margin:6px 0}
-#policy small,#policy p{color:var(--muted);font-size:13px;margin:6px 0 0}
-#policy summary{font-size:14px;cursor:pointer}
-#policy .value{color:var(--violet)}
-#policy .retest{border-top:1px solid var(--rule);margin-top:16px;padding-top:14px}
-#policy .retest td:first-child{text-align:left;white-space:normal;min-width:165px}
-#policy .retest th:first-child{text-align:left}
-@media(max-width:700px){#policy .policy-grid{grid-template-columns:1fr;gap:18px}#policy{padding:14px}}
+.meter .drivingsdk{background:#cf811d}
+#charts .sdk-label{color:#92550c}
+#delta{display:flex;flex-wrap:wrap;gap:6px 24px;margin:13px 0 8px}
+#delta:empty{display:none}
+#delta span{font-size:13px}
+#delta b{font-weight:600}
+#accuracy .sdk-accuracy{margin-top:6px;padding-top:6px;border-top:1px solid #dbd8f7}
+#accuracy .sdk-accuracy b{color:#8a4b03}
+#rounds .revision{font-size:12px;color:var(--muted);margin:8px 0 0}
+@media(max-width:630px){#delta{display:grid;gap:6px}#delta b{display:block}}
 </style></head><body><header><div class="wrap"><nav><b>Embodied<span>Bench</span> / Training</b><div class="flex"><a href="#results">结果对比</a><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">GitHub ↗</a></div></nav></div></header>
-<main><div class="hero"><div><div class="kicker">EMBODIED AI　/　TRAINING SYSTEMS</div><h1>Training <span>Benchmark</span></h1><p>对齐开源实现与 WorldTrainer 的训练精度，比较同配方吞吐和显存。动作策略另做双端闭环验证。</p></div><svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
+<main><div class="hero"><div><div class="kicker">EMBODIED AI　/　TRAINING SYSTEMS</div><h1>Training <span>Benchmark</span></h1><p>对比开源参考实现、DrivingSDK 补丁版和 WorldTrainer 的训练吞吐、步时与峰值显存。</p></div><svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
 <section id="results">
   <div class="flex">
     <div class="model" id="models" aria-label="模型"></div>
@@ -99,8 +89,6 @@ h1{letter-spacing:-.045em}nav b{letter-spacing:-.025em}
   <details class="card" id="detail"><summary>逐轮实测数据</summary><div class="scroll" id="rounds"></div></details>
   <div id="accuracy" class="callout"></div>
   <p id="scope"></p>
-  <section class="card" id="driving" hidden></section>
-  <div id="policy" class="card" hidden></div>
 </section>
 <footer class="flex"><span id="source"></span><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training/README.md">实测记录 ↗</a></footer>
 </main>
@@ -880,1155 +868,29 @@ const driving = {
   }
 };
 
-function renderDriving(active, trackKey) {
-  const card = q('#driving'), item = driving[ids[model]];
-  card.hidden = true;
-  card.innerHTML = '';
-  if (!active || !item || item.track !== trackKey || active.source !== item.source ||
-      JSON.stringify(active.runs) !== JSON.stringify(item.baseline)) return;
-  const sdk = stats(item.runs), wt = stats(active.runs.worldtrainer);
-  const change = 100 * (wt.rate / sdk.rate - 1);
-  const note = ids[model] === 'cosmos3_edge' ? '沿用 OpenWAM 补丁测试 Edge 联合训练，未测 NVIDIA 纯视频任务。'
-    : ids[model] === 'cosmos3_nano' ? '沿用 Cosmos3 补丁测试 DROID，前两步核对八卡输入。'
-    : ids[model] === 'fastwam' ? '沿用 v3 读取器，提示词在线编码。'
-    : item.track === 'official' ? '共用模型输入，终点更新抽样有差异。' : '使用相同的 Spatial 窗口与有效监督量。';
-  const drift = item.first_diff === null ? '60 步损失一致，未核验梯度和参数等价。'
-    : '第 ' + item.first_diff + ' 步出现差异，60 步最大绝对损失差 ' + item.max_abs.toPrecision(4) + '。';
-  card.innerHTML = '<h2>DrivingSDK 补丁版 · 性能观察</h2><div class="metrics">' +
-    '<span><b>' + sdk.rate.toFixed(3) + '</b>样本/秒</span><span><b>' + sdk.ms.toFixed(1) + '</b>ms/步</span>' +
-    '<span><b>' + sdk.gib.toFixed(3) + '</b>GiB/卡</span><span>WorldTrainer 相对补丁版 <b>' +
-    (change > 0 ? '+' : '') + change.toFixed(1) + '%</b></span></div>' +
-    '<p>' + drift + note + ' 上方精度结论仅适用于原参考端和 WorldTrainer。</p>' +
-    '<details><summary>三轮实测 · DrivingSDK 7a93fc02 · 上游 ' + item.commit.slice(0,8) + '</summary>' +
-    '<div class="scroll"><table><thead><tr><th>轮次</th><th>计时（秒）</th><th>样本/秒</th><th>ms/步</th>' +
-    '<th>GiB/卡</th></tr></thead><tbody>' + item.runs.map((row, i) => {
-      const v = metrics(row);
-      return '<tr><td>' + (i+1) + '</td><td>' + row[0].toFixed(3) + '</td><td>' + v.rate.toFixed(3) +
-        '</td><td>' + v.ms.toFixed(1) + '</td><td>' + v.gib.toFixed(3) + '</td></tr>';
-    }).join('') + '</tbody></table></div></details>';
-  card.hidden = false;
+function matchedDriving(active, trackKey) {
+  const item = driving[ids[model]];
+  if (!active || !item || item.track !== trackKey || active.source !== item.source) return null;
+  return ['reference', 'worldtrainer'].every(key =>
+    JSON.stringify(active.runs[key]) === JSON.stringify(item.baseline[key])) ? item : null;
 }
 
-const policies = {
-  "cosmos3_edge": {
-    "final": {
-      "ci95": [
-        0,
-        0.03699349820698566
-      ],
-      "episodes": 100,
-      "per_task": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      "successes": 0
-    },
-    "gained": 0,
-    "global_batch": 4,
-    "horizon": 32,
-    "initial": {
-      "ci95": [
-        0,
-        0.03699349820698566
-      ],
-      "episodes": 100,
-      "per_task": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      "successes": 0
-    },
-    "lost": 0,
-    "model": "cosmos3_edge",
-    "steps": 1000,
-    "training": {
-      "loss": {
-        "change": -0.23932027351856228,
-        "first_mean": 0.6490033802986145,
-        "last_mean": 0.4096831067800522,
-        "maximum": 2.326819658279419,
-        "mean": 0.47116103041172025,
-        "minimum": 0.1392771601676941,
-        "steps": 1000
-      },
-      "loss_action": {
-        "change": -0.21706370782852172,
-        "first_mean": 0.44558182460069656,
-        "last_mean": 0.22851811677217485,
-        "maximum": 2.134335517883301,
-        "mean": 0.2844573660204187,
-        "minimum": 0.012141291983425617,
-        "steps": 1000
-      },
-      "loss_video": {
-        "change": -0.022256568610668187,
-        "first_mean": 0.20342156001925468,
-        "last_mean": 0.1811649914085865,
-        "maximum": 0.5265292525291443,
-        "mean": 0.18670366536825894,
-        "minimum": 0.0658770501613617,
-        "steps": 1000
-      }
-    },
-    "validation": [
-      {
-        "loss": 1.8823402591049672,
-        "loss_action": 1.5786984320031479,
-        "loss_video": 0.30364183224737645,
-        "step": 0
-      },
-      {
-        "loss": 0.639623086899519,
-        "loss_action": 0.444458165980177,
-        "loss_video": 0.19516492038965225,
-        "step": 100
-      },
-      {
-        "loss": 0.5309142533689737,
-        "loss_action": 0.3442451219947543,
-        "loss_video": 0.18666913397610188,
-        "step": 200
-      },
-      {
-        "loss": 0.545119010657072,
-        "loss_action": 0.3448455237230519,
-        "loss_video": 0.20027348287403585,
-        "step": 300
-      },
-      {
-        "loss": 0.49587704464793203,
-        "loss_action": 0.3137706556444755,
-        "loss_video": 0.18210638891905545,
-        "step": 400
-      },
-      {
-        "loss": 0.47230254486203194,
-        "loss_action": 0.2898005560506135,
-        "loss_video": 0.1825019884854555,
-        "step": 500
-      },
-      {
-        "loss": 0.4737142402678728,
-        "loss_action": 0.2949106191314058,
-        "loss_video": 0.17880361750721932,
-        "step": 600
-      },
-      {
-        "loss": 0.4760837949812412,
-        "loss_action": 0.29176545310765506,
-        "loss_video": 0.18431834131479263,
-        "step": 700
-      },
-      {
-        "loss": 0.47132006362080575,
-        "loss_action": 0.29654171974398197,
-        "loss_video": 0.1747783448547125,
-        "step": 800
-      },
-      {
-        "loss": 0.447322404012084,
-        "loss_action": 0.26869721175171435,
-        "loss_video": 0.17862519174814223,
-        "step": 900
-      },
-      {
-        "loss": 0.46320762410759925,
-        "loss_action": 0.28569456040568186,
-        "loss_video": 0.17751306407153605,
-        "step": 1000
-      }
-    ]
-  },
-  "cosmos3_nano": {
-    "final": {
-      "ci95": [
-        0,
-        0.03699349820698566
-      ],
-      "episodes": 100,
-      "per_task": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      "successes": 0
-    },
-    "global_batch": 4,
-    "horizon": 16,
-    "model": "cosmos3_nano",
-    "steps": 1000,
-    "training": {
-      "loss": {
-        "change": -13.043277585983276,
-        "first_mean": 17.63122551345825,
-        "last_mean": 4.587947927474976,
-        "maximum": 26.497779846191406,
-        "mean": 9.46304879951477,
-        "minimum": 2.668522357940674,
-        "steps": 1000
-      },
-      "loss_action": {
-        "change": -1.0023971885144711,
-        "first_mean": 1.2245791215896606,
-        "last_mean": 0.2221819330751896,
-        "maximum": 1.577269434928894,
-        "mean": 0.6060743255987764,
-        "minimum": 0.08295363187789917,
-        "steps": 1000
-      },
-      "loss_video": {
-        "change": -0.30193056833744053,
-        "first_mean": 0.5385434271097184,
-        "last_mean": 0.23661285877227783,
-        "maximum": 1.3233435153961182,
-        "mean": 0.34023055209219455,
-        "minimum": 0.17372877895832062,
-        "steps": 1000
-      }
-    },
-    "validation": [
-      {
-        "loss": 23.722173929214478,
-        "loss_action": 1.480015143752098,
-        "loss_video": 0.8922022521495819,
-        "step": 0
-      },
-      {
-        "loss": 16.632943654060362,
-        "loss_action": 1.1680729746818543,
-        "loss_video": 0.49522138610482214,
-        "step": 100
-      },
-      {
-        "loss": 15.306359004974365,
-        "loss_action": 1.1385844096541404,
-        "loss_video": 0.392051500082016,
-        "step": 200
-      },
-      {
-        "loss": 16.640165734291077,
-        "loss_action": 1.279056316614151,
-        "loss_video": 0.3849602401256561,
-        "step": 300
-      },
-      {
-        "loss": 6.923301410675049,
-        "loss_action": 0.4257707349956036,
-        "loss_video": 0.2665594037622213,
-        "step": 400
-      },
-      {
-        "loss": 7.555758076906204,
-        "loss_action": 0.381224294565618,
-        "loss_video": 0.3743515104055405,
-        "step": 500
-      },
-      {
-        "loss": 6.076780873537063,
-        "loss_action": 0.3271367589011788,
-        "loss_video": 0.2805413205176592,
-        "step": 600
-      },
-      {
-        "loss": 6.363973373174668,
-        "loss_action": 0.3350218694657087,
-        "loss_video": 0.30137546733021736,
-        "step": 700
-      },
-      {
-        "loss": 5.106187015771866,
-        "loss_action": 0.25234048552811145,
-        "loss_video": 0.2582782104611397,
-        "step": 800
-      },
-      {
-        "loss": 4.026925426721573,
-        "loss_action": 0.1829526956193149,
-        "loss_video": 0.21973984725773335,
-        "step": 900
-      },
-      {
-        "loss": 3.36147962808609,
-        "loss_action": 0.13967217337340115,
-        "loss_video": 0.19647578857839107,
-        "step": 1000
-      }
-    ]
-  },
-  "fastwam": {
-    "final": {
-      "ci95": [
-        0.7111708344068413,
-        0.8666330666689674
-      ],
-      "episodes": 100,
-      "per_task": [
-        6,
-        10,
-        9,
-        9,
-        5,
-        7,
-        8,
-        10,
-        9,
-        7
-      ],
-      "successes": 80
-    },
-    "gained": 2,
-    "global_batch": 4,
-    "horizon": 10,
-    "initial": {
-      "ci95": [
-        0.9016292856411208,
-        0.9843366960084523
-      ],
-      "episodes": 100,
-      "per_task": [
-        10,
-        9,
-        10,
-        10,
-        8,
-        10,
-        10,
-        10,
-        9,
-        10
-      ],
-      "successes": 96
-    },
-    "lost": 18,
-    "model": "fastwam",
-    "steps": 1000,
-    "training": {
-      "loss": {
-        "change": -0.013715026497840871,
-        "first_mean": 0.251887961179018,
-        "last_mean": 0.23817293468117715,
-        "maximum": 1.0413569211959839,
-        "mean": 0.24421314284577966,
-        "minimum": 0.057685378938913345,
-        "steps": 1000
-      },
-      "loss_action": {
-        "change": -0.01106332029029726,
-        "first_mean": 0.0893413392342627,
-        "last_mean": 0.07827801894396544,
-        "maximum": 0.6631494164466858,
-        "mean": 0.0819201628267765,
-        "minimum": 0.004512828774750233,
-        "steps": 1000
-      },
-      "loss_video": {
-        "change": -0.0026517073288559734,
-        "first_mean": 0.16254662234336137,
-        "last_mean": 0.1598949150145054,
-        "maximum": 0.5049436092376709,
-        "mean": 0.16229298010654747,
-        "minimum": 0.0180092453956604,
-        "steps": 1000
-      }
-    },
-    "validation": [
-      {
-        "loss": 0.2341154221445322,
-        "loss_action": 0.05900377418656717,
-        "loss_video": 0.1751116488245316,
-        "step": 0
-      },
-      {
-        "loss": 0.24591754633001983,
-        "loss_action": 0.0796187080530217,
-        "loss_video": 0.16629883990390226,
-        "step": 100
-      },
-      {
-        "loss": 0.23586575351655484,
-        "loss_action": 0.07022964510833844,
-        "loss_video": 0.16563611054443755,
-        "step": 200
-      },
-      {
-        "loss": 0.23816393236629665,
-        "loss_action": 0.07218693121976685,
-        "loss_video": 0.1659770003752783,
-        "step": 300
-      },
-      {
-        "loss": 0.25777653222903607,
-        "loss_action": 0.0757756639039144,
-        "loss_video": 0.18200086733559145,
-        "step": 400
-      },
-      {
-        "loss": 0.23791458699852228,
-        "loss_action": 0.07295167527045124,
-        "loss_video": 0.16496291097719223,
-        "step": 500
-      },
-      {
-        "loss": 0.2237087448593229,
-        "loss_action": 0.06402014257037081,
-        "loss_video": 0.15968860312714242,
-        "step": 600
-      },
-      {
-        "loss": 0.24701072033494711,
-        "loss_action": 0.08079131879785564,
-        "loss_video": 0.1662193995551206,
-        "step": 700
-      },
-      {
-        "loss": 0.2260160803794861,
-        "loss_action": 0.06600632781046442,
-        "loss_video": 0.16000975304632448,
-        "step": 800
-      },
-      {
-        "loss": 0.22996421121060848,
-        "loss_action": 0.06500560190179386,
-        "loss_video": 0.1649586073879618,
-        "step": 900
-      },
-      {
-        "loss": 0.22538904673419893,
-        "loss_action": 0.062153710756683724,
-        "loss_video": 0.16323533526156098,
-        "step": 1000
-      }
-    ]
-  },
-  "openwam_alpha": {
-    "final": {
-      "ci95": [
-        0.02154367915436798,
-        0.11175046923191911
-      ],
-      "episodes": 100,
-      "per_task": [
-        0,
-        1,
-        0,
-        0,
-        0,
-        2,
-        0,
-        0,
-        2,
-        0
-      ],
-      "successes": 5
-    },
-    "gained": 5,
-    "global_batch": 4,
-    "horizon": 32,
-    "initial": {
-      "ci95": [
-        0,
-        0.03699349820698566
-      ],
-      "episodes": 100,
-      "per_task": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      "successes": 0
-    },
-    "lost": 0,
-    "model": "openwam_alpha",
-    "steps": 1000,
-    "training": {
-      "loss": {
-        "change": -0.07230687180161477,
-        "first_mean": 0.2842111818790436,
-        "last_mean": 0.21190431007742883,
-        "maximum": 1.3955004215240479,
-        "mean": 0.23462628165632488,
-        "minimum": 0.057790517807006836,
-        "steps": 1000
-      },
-      "loss_action": {
-        "change": -0.03990812103077769,
-        "first_mean": 0.10763645879924297,
-        "last_mean": 0.06772833776846528,
-        "maximum": 0.8804289102554321,
-        "mean": 0.07893254044372588,
-        "minimum": 0.004872133024036884,
-        "steps": 1000
-      },
-      "loss_video": {
-        "change": -0.03239875121414662,
-        "first_mean": 0.17657472345232963,
-        "last_mean": 0.14417597223818301,
-        "maximum": 0.5150715112686157,
-        "mean": 0.15569374144263565,
-        "minimum": 0.017855819314718246,
-        "steps": 1000
-      }
-    },
-    "validation": [
-      {
-        "loss": 1.1977288423106074,
-        "loss_action": 1.01439897014061,
-        "loss_video": 0.1833298686426133,
-        "step": 0
-      },
-      {
-        "loss": 0.27172465515322985,
-        "loss_action": 0.11371328003006057,
-        "loss_video": 0.15801137465750797,
-        "step": 100
-      },
-      {
-        "loss": 0.2605524814687669,
-        "loss_action": 0.10966480445640628,
-        "loss_video": 0.15088767709385137,
-        "step": 200
-      },
-      {
-        "loss": 0.2556814176030457,
-        "loss_action": 0.10465547275089193,
-        "loss_video": 0.15102594391501042,
-        "step": 300
-      },
-      {
-        "loss": 0.2568602134939283,
-        "loss_action": 0.1123966075341741,
-        "loss_video": 0.1444636058615288,
-        "step": 400
-      },
-      {
-        "loss": 0.23664480936713517,
-        "loss_action": 0.0934416233896627,
-        "loss_video": 0.14320318611571564,
-        "step": 500
-      },
-      {
-        "loss": 0.21727947969920933,
-        "loss_action": 0.0777328701573424,
-        "loss_video": 0.1395466093264986,
-        "step": 600
-      },
-      {
-        "loss": 0.23138766502961516,
-        "loss_action": 0.09194522001962468,
-        "loss_video": 0.13944244550075383,
-        "step": 700
-      },
-      {
-        "loss": 0.22823027190752326,
-        "loss_action": 0.08561686937755439,
-        "loss_video": 0.1426134024048224,
-        "step": 800
-      },
-      {
-        "loss": 0.2153793611098081,
-        "loss_action": 0.07766572691034526,
-        "loss_video": 0.13771363619016483,
-        "step": 900
-      },
-      {
-        "loss": 0.22132579036988317,
-        "loss_action": 0.0825526045904553,
-        "loss_video": 0.13877318732847926,
-        "step": 1000
-      }
-    ]
-  },
-  "pi05": {
-    "final": {
-      "ci95": [
-        0.8625048526092651,
-        0.9656807389327273
-      ],
-      "episodes": 100,
-      "per_task": [
-        9,
-        10,
-        10,
-        8,
-        10,
-        9,
-        10,
-        10,
-        9,
-        8
-      ],
-      "successes": 93
-    },
-    "gained": 92,
-    "global_batch": 4,
-    "horizon": 10,
-    "initial": {
-      "ci95": [
-        0.0017674320641406435,
-        0.054486196178705294
-      ],
-      "episodes": 100,
-      "per_task": [
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      "successes": 1
-    },
-    "lost": 0,
-    "model": "pi05",
-    "steps": 1000,
-    "training": {
-      "loss": {
-        "change": -0.14190139041900635,
-        "first_mean": 0.2520933559608459,
-        "last_mean": 0.11019196554183959,
-        "maximum": 1.410518798828125,
-        "mean": 0.1525114088654518,
-        "minimum": 0.0242724609375,
-        "steps": 1000
-      }
-    },
-    "validation": [
-      {
-        "loss": 0.8806270085275173,
-        "step": 0
-      },
-      {
-        "loss": 0.24926967369392514,
-        "step": 100
-      },
-      {
-        "loss": 0.1935630592517555,
-        "step": 200
-      },
-      {
-        "loss": 0.1578909623902291,
-        "step": 300
-      },
-      {
-        "loss": 0.131994496146217,
-        "step": 400
-      },
-      {
-        "loss": 0.13186785015277563,
-        "step": 500
-      },
-      {
-        "loss": 0.13532662936486303,
-        "step": 600
-      },
-      {
-        "loss": 0.12773525919765233,
-        "step": 700
-      },
-      {
-        "loss": 0.12496636630967259,
-        "step": 800
-      },
-      {
-        "loss": 0.10761074991896749,
-        "step": 900
-      },
-      {
-        "loss": 0.10804976015351712,
-        "step": 1000
-      }
-    ]
-  }
-};
-const policyRetests = {
-  "groot_n17": [
-    {
-      "label": "原权重，执行 8 步",
-      "before": 18,
-      "after": 14,
-      "gained": 11,
-      "lost": 15,
-      "tasks": [
-        3,
-        1,
-        2,
-        2,
-        0,
-        2,
-        1,
-        0,
-        2,
-        1
-      ]
-    },
-    {
-      "label": "追加 2,000 步，监督和执行各 16 步",
-      "before": 18,
-      "after": 44,
-      "gained": 34,
-      "lost": 8,
-      "tasks": [
-        5,
-        5,
-        3,
-        2,
-        3,
-        7,
-        5,
-        6,
-        5,
-        3
-      ]
-    }
-  ],
-  "openwam_alpha": [
-    {
-      "label": "原权重，每 10 步重规划",
-      "before": 5,
-      "after": 14,
-      "gained": 12,
-      "lost": 3,
-      "tasks": [
-        3,
-        1,
-        0,
-        1,
-        0,
-        1,
-        0,
-        2,
-        6,
-        0
-      ]
-    }
-  ],
-  "fastwam": [
-    {
-      "label": "1,000 步，峰值 1e-5，余弦衰减",
-      "before": 80,
-      "after": 96,
-      "gained": 17,
-      "lost": 1,
-      "tasks": [
-        10,
-        9,
-        10,
-        9,
-        8,
-        10,
-        10,
-        10,
-        10,
-        10
-      ]
-    }
-  ],
-  "cosmos3_edge": [
-    {
-      "label": "累计 2,000 步，逐步控制夹爪",
-      "before": 0,
-      "after": 2,
-      "gained": 2,
-      "lost": 0,
-      "tasks": [
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 2,000 步，按段控制夹爪",
-      "before": 0,
-      "after": 2,
-      "gained": 2,
-      "lost": 0,
-      "tasks": [
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 2,000 步，动作位置编码，逐步控制夹爪",
-      "before": 0,
-      "after": 2,
-      "gained": 2,
-      "lost": 0,
-      "tasks": [
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，逐步控制夹爪",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，按段控制夹爪",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，动作位置编码，逐步控制夹爪",
-      "before": 0,
-      "after": 4,
-      "gained": 4,
-      "lost": 0,
-      "tasks": [
-        2,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，FP32 主权重，按段控制夹爪",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，按原 32 步重规划",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，动作位置编码，按原 32 步重规划",
-      "before": 0,
-      "after": 8,
-      "gained": 8,
-      "lost": 0,
-      "tasks": [
-        4,
-        1,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        2,
-        0
-      ]
-    }
-  ],
-  "cosmos3_nano": [
-    {
-      "label": "累计 3,000 步，修正提示词，夹爪二值化",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 3,000 步，修正提示词，按段控制夹爪",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 5,000 步，增加纯噪声训练样本，夹爪二值化",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "累计 5,000 步，恢复训练侧位置与时间编码",
-      "before": 0,
-      "after": 19,
-      "gained": 19,
-      "lost": 0,
-      "tasks": [
-        5,
-        0,
-        1,
-        0,
-        0,
-        6,
-        2,
-        0,
-        5,
-        0
-      ]
-    },
-    {
-      "label": "从基座重训 1,000 步，原生初始化与频率核验",
-      "before": 0,
-      "after": 0,
-      "gained": 0,
-      "lost": 0,
-      "tasks": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
-    },
-    {
-      "label": "原生初始化，累计 2,000 步，核验训练与评测频率",
-      "before": 0,
-      "after": 10,
-      "gained": 10,
-      "lost": 0,
-      "tasks": [
-        8,
-        0,
-        0,
-        0,
-        0,
-        2,
-        0,
-        0,
-        0,
-        0
-      ]
-    }
-  ]
-};
-const policyNotes = {
-  groot_n17: '追加训练只复测了 WorldTrainer，同时调整监督长度、全局批量和学习率。两端等价结论仍限于上方历史配方。',
-  fastwam: '与训练前的 LIBERO 微调权重同为 96/100。两者逐回合对照，新增成功 2 次，另有 2 次转为失败。',
-  openwam_alpha: '原权重仍预测 32 步，每 10 步读取新观测。原终点每 32 步才重新规划。',
-  cosmos3_edge: '未标注的复测每 10 步重规划。相同 3,000 步训练下，加入动作位置编码后，10 步重规划从 0/100 提升至 4/100，32 步重规划从 0/100 提升至 8/100。后者在 4 项任务上成功，配对检验 p = 0.0078。',
-  cosmos3_nano: '保持 5,000 步权重、观测和控制器不变，恢复训练时的位置及扩散时间编码后，从 0/100 提升至 19/100。成功分布在 5 项任务。历史零成功组存在编码不一致。完整初始化后从基座重训，1,000 步为 0/100，累计 2,000 步为 10/100。'
-};
-function retestTable(id) {
-  const results = policyRetests[id];
-  if (!results?.length) return '';
-  const rows = results.map(r => '<tr><td>'+r.label+'</td><td>'+r.before+'/100</td>'+
-    '<td><b>'+r.after+'/100</b></td><td>'+r.gained+'</td><td>'+r.lost+'</td>'+
-    '<td>'+(r.after>r.before?'+':'')+(r.after-r.before)+'</td></tr>').join('');
-  return '<details class="retest"><summary>单侧策略复测 · 12 月 28 日 · 不计入跨框架基线</summary><div class="flex"><p>仅比较 WorldTrainer 的不同配方或控制设置。</p>'+
-    '<small>LIBERO Spatial · 每组 100 对相同初态</small></div>'+
-    '<div class="scroll"><table><thead><tr><th>复测设置</th><th>原终点</th><th>复测成功</th>'+
-    '<th>新增成功</th><th>转为失败</th><th>变化（百分点）</th></tr></thead><tbody>'+rows+
-    '</tbody></table></div><details><summary>复测成功数（任务 0–9，每项 10 回合）</summary>'+
-    results.map(r => '<p>'+r.label+'　'+r.tasks.join(' · ')+'</p>').join('')+'</details>'+
-    '<p>'+policyNotes[id]+'</p><small>原终点取自 12 月 26 日。单训练种子，部分配置经过小样本筛选。</small></details>';
+function drivingAccuracy(item) {
+  const drift = item.first_diff === null ? '60 步损失一致，尚未核验梯度和参数更新。'
+    : '第 ' + item.first_diff + ' 步出现差异，60 步最大绝对损失差为 ' + Number(item.max_abs.toPrecision(4)) + '。';
+  return '<div class="sdk-accuracy"><b>DrivingSDK · 性能参考</b>　' + drift + '</div>';
 }
-function renderPolicy() {
-  const panel = q('#policy'), run = policies[ids[model]];
-  if (ids[model] === 'groot_n17') {
-    panel.hidden = false;
-    panel.innerHTML = '<div class="flex"><h2>LIBERO Spatial · GR00T 双端 DDP 基线</h2>'+
-      '<small>历史实验 · 全局 Batch 16 · 1,500 次更新</small></div>'+
-      '<div class="policy-grid"><div><h3>加权训练损失 · 首尾各 375 步</h3>'+
-      '<strong>0.7927 → <span class="value">0.1758</span></strong>'+
-      '<p>LeRobot 和 WorldTrainer 的逐步损失一致。40 个留出窗口各采样两次，终点损失均为 0.1551。</p></div>'+
-      '<div><h3>终点成功率 · 两端各 100 回合</h3><strong>18/100</strong>'+
-      '<p>两端逐回合成功判定一致。任务 0–9 各 10 回合，成功数为 2 · 2 · 2 · 0 · 1 · 3 · 1 · 3 · 3 · 1。</p></div></div>'+
-      '<p>此对照固定使用 8 卡 DDP，每 16 步重新规划。上方性能模式切换不影响这组历史记录。</p>'+
-      retestTable(ids[model]);
-    return;
-  }
-  panel.hidden = !run;
-  if (!run) return;
-  const key = run.validation[0].loss_action == null ? 'loss' : 'loss_action';
-  const curve = run.validation.map(p => p[key]);
-  const max = Math.max(...curve, 1e-9);
-  const px = i => 22 + i * 40, py = v => 104 - 88 * v / max;
-  const points = curve.map((v,i) => px(i)+','+py(v)).join(' ');
-  const svg = body => '<svg viewBox="0 0 444 133" aria-hidden="true" font-size="12" fill="#58657e">' +
-    '<path d="M10 104H434 M10 60H434 M10 16H434" fill="none" stroke="#e6e9f1"/>' + body + '</svg>';
-  const line = svg('<polyline points="'+points+'" fill="none" stroke="#5044de" stroke-width="2.5"/>' +
-    curve.map((v,i) => '<circle cx="'+px(i)+'" cy="'+py(v)+'" r="3.5" fill="#5044de"><title>'+
-      (i*100)+' 步 · '+v.toFixed(5)+'</title></circle>' +
-      (i%2 ? '' : '<text x="'+px(i)+'" y="124" text-anchor="middle">'+(i*100)+'</text>')).join(''));
-  const end = run.final, start = run.initial;
-  const interval = end.ci95.map(v => (100*v).toFixed(1)+'%').join(' – ');
-  const bars = svg(end.per_task.map((n,i) => {
-    const x = 32 + i*42, y = 104 - 8*n;
-    return '<rect x="'+(x-13)+'" y="'+y+'" width="26" height="'+(104-y)+'" rx="3" fill="#21877e"/>'+
-      '<text text-anchor="middle" x="'+x+'" y="'+(y-5)+'" fill="#131b34">'+n+'</text>'+
-      '<text text-anchor="middle" x="'+x+'" y="124">'+i+'</text>';
-  }).join(''));
-  const rows = run.validation.map(r => '<tr><td>'+r.step+'</td><td>'+r.loss.toFixed(5)+'</td><td>'+
-    (r.loss_action?.toFixed(5) ?? '—')+'</td><td>'+(r.loss_video?.toFixed(5) ?? '—')+'</td></tr>').join('');
-  const base = start ? '同初态起点 '+start.successes+'/100，新增成功 '+run.gained+' 回合，转为失败 '+run.lost+' 回合。' :
-    '未进行完整的初始权重配对评测。';
-  const train = run.training.loss;
-  panel.innerHTML = '<div class="flex"><h2>LIBERO Spatial · WorldTrainer 单侧诊断</h2>'+
-    '<small>WorldTrainer · 全局 Batch 4 · 1,000 次更新</small></div>'+
-    '<p>缺少开源端同配方长程训练和闭环对照，以下成功率仅供诊断。'+
-    (run.model==='cosmos3_nano' ? '此处评估动作微调后的机械臂控制。纯视频预测不适用策略成功率。' : '')+'</p>'+
-    '<div class="policy-grid"><div><h3>留出'+(key==='loss'?'损失':'动作损失')+' · 每 100 步</h3>'+
-    '<strong>'+curve[0].toFixed(4)+' → <span class="value">'+curve.at(-1).toFixed(4)+'</span></strong>'+line+
-    '<small>每个任务留出一条完整演示，固定 40 个验证位置。训练总损失首尾各 250 步均值为 '+
-    train.first_mean.toFixed(4)+' 和 '+train.last_mean.toFixed(4)+'。</small></div>'+
-    '<div><h3>终点成功率 · 任务 0–9 各 10 回合</h3><strong>'+end.successes+'/100</strong>'+
-    ' <small>95% Wilson 区间 '+interval+'</small>'+bars+'<small>'+base+'</small></div></div>'+
-    '<details><summary>逐次验证与各任务成功数</summary><div class="scroll"><table><thead><tr>'+
-    '<th>更新步</th><th>总损失</th><th>动作损失</th><th>视频损失</th></tr></thead><tbody>'+rows+
-    '</tbody></table></div><p>终点成功数（任务 0–9）　'+end.per_task.join(' · ')+'</p>'+
-    (start ? '<p>起点成功数（任务 0–9）　'+start.per_task.join(' · ')+'</p>' : '')+'</details>'+
-    '<p>静置 10 步，每回合最多 280 步，每执行 '+run.horizon+' 个动作重新规划。以模拟器 is_success 为准。'+
-    (run.model==='cosmos3_nano' ? '此处为 12 月 26 日历史记录，扩散时间随训练步数变化，且推理编码与训练不一致。请参见下方复测。性能区使用 DROID。' :
-      '起点和终点均使用当前配方，仅比较本模型训练前后的变化。')+'</p>'+retestTable(ids[model]);
+
+function drivingScope(item) {
+  const note = ids[model] === 'cosmos3_edge' ? 'Edge 使用打过补丁的 OpenWAM 单系统配方。'
+    : ids[model] === 'cosmos3_nano' ? 'Cosmos3 补丁用于 DROID 联合训练，前两步已核对八卡输入。'
+    : ids[model] === 'fastwam' ? 'Fast-WAM 使用 v3 读取器，在线编码提示词。'
+    : item.track === 'official' ? '回放相同的模型输入，终点更新抽样存在差异。'
+    : '使用相同的 Spatial 窗口与有效监督量。';
+  return '<p class="revision">DrivingSDK 7a93fc02 · 上游 ' + item.commit.slice(0,8) + '　' + note + '</p>';
 }
+
 function render() {
-  renderPolicy();
   const groot = model === 0;
   const nano = ids[model] === 'cosmos3_nano';
   const single = mode === 'single';
@@ -2046,7 +908,7 @@ function render() {
   const replay = groot ? mode === 'official' : track === 'official';
   const legacy = groot && !replay;
   const active = tracks[groot ? mode : track];
-  renderDriving(active, groot ? mode : track);
+  const sdk = legacy ? null : matchedDriving(active, groot ? mode : track);
   q('[data-mode="official"]').hidden = !measured.groot_n17?.official;
   const shared = track === 'reference';
   const label = replay ? '模型输入回放' : nano ? '共享执行器 · 训练步骤' : shared ? '共享输入 · 上游训练步骤' : '独立训练管线';
@@ -2057,9 +919,13 @@ function render() {
     b.setAttribute('aria-pressed', b.dataset.track === track);
   });
   const reference = ['reference', replay ? official[model] : upstream[model], label];
-  const pair = legacy ? implementations : [reference, implementations[1]];
-  const data = legacy ? runs[mode] : active?.runs || {};
-  const timed = Object.keys(data).length === 2;
+  const entries = legacy ? [...implementations] : [reference, implementations[1]];
+  const data = legacy ? runs[mode] : {...active?.runs};
+  if (sdk) {
+    entries.splice(1, 0, ['drivingsdk', 'DrivingSDK', '补丁版 · 性能参考']);
+    data.drivingsdk = sdk.runs;
+  }
+  const timed = entries.every(([key]) => Array.isArray(data[key]) && data[key].length === 3);
   const values = Object.fromEntries(Object.entries(data).map(([key,rows]) => [key,stats(rows)]));
   const maxRate = Math.max(...Object.values(values).map(v => v.rate));
   q('#summary').textContent = legacy
@@ -2068,9 +934,10 @@ function render() {
     : active ? 'Ascend 910  /  ' + (model === 2 || model === 4 ? 'OpenWAM-LIBERO' : 'LIBERO Spatial') +
       '  /  单卡 · Batch 1  /  ' + label : names[model] + ' 尚无相同配置下的性能实测。';
   q('#charts').innerHTML = '<table aria-label="'+names[model]+' 训练性能"><thead><tr><th>训练实现</th><th>全局吞吐 ↑（样本/秒）</th><th>三轮吞吐范围</th><th>平均步时 ↓（ms）</th><th>峰值显存 ↓（GiB/卡）</th></tr></thead><tbody>' +
-    pair.map(([key,name,role]) => {
+    entries.map(([key,name,role]) => {
       const v = values[key];
-      const label = '<tr class="'+(v ? 'measured' : 'empty')+'"><td>'+name+'<small>'+role+'</small></td>';
+      const label = '<tr data-role="'+key+'" class="'+(v ? 'measured' : 'empty')+'"><td>'+name+
+        '<small class="'+(key === 'drivingsdk' ? 'sdk-label' : '')+'">'+role+'</small></td>';
       if (!v) return label + '<td>—</td>'.repeat(4) + '</tr>';
       return label + '<td><div class="meter"><span><i class="'+key+'" style="width:'+100*v.rate/maxRate+'%"></i></span><b>'+v.rate.toFixed(3)+'</b></div></td>' +
         '<td>'+v.low.toFixed(3)+' – '+v.high.toFixed(3)+'</td><td>'+v.ms.toFixed(1)+'</td><td>'+v.gib.toFixed(3)+'</td></tr>';
@@ -2078,31 +945,34 @@ function render() {
   const headers = Array.from(q('#charts').querySelectorAll('th'), cell => cell.textContent);
   q('#charts').querySelectorAll('tbody td').forEach(cell => {cell.dataset.label = headers[cell.cellIndex];});
   q('#detail').hidden = !timed;
-  const base = values[pair[0][0]], wt = values.worldtrainer;
+  const wt = values.worldtrainer;
   const signed = (value, digits) => {
     const rounded = Number(value.toFixed(digits));
     return (rounded > 0 ? '+' : '') + rounded.toFixed(digits);
   };
-  q('#delta').textContent = timed && !legacy
-    ? 'WorldTrainer 相对 ' + pair[0][1] + '　吞吐 ' + signed((wt.rate/base.rate-1)*100,1) +
-      '%　·　峰值显存差 ' + signed(wt.gib-base.gib,3) + ' GiB/卡' : '';
+  q('#delta').innerHTML = timed && !legacy ? entries.filter(([key]) => key !== 'worldtrainer').map(([key,name]) => {
+    const base = values[key];
+    return '<span><b>WorldTrainer 相对 ' + name + '</b>　吞吐 ' + signed((wt.rate/base.rate-1)*100,2) +
+      '%　·　显存差 ' + signed(wt.gib-base.gib,3) + ' GiB/卡</span>';
+  }).join('') : '';
   q('#accuracy').hidden = groot ? mode === 'local' : !active;
   q('#rounds').innerHTML = timed ? '<table><thead><tr><th>实现 / 轮次</th><th>计时窗口（秒）</th><th>全局吞吐（样本/秒）</th><th>平均步时（ms）</th><th>峰值显存（GiB/卡）</th></tr></thead><tbody>' +
-    [0,1,2].map(i => pair.map(([key,name]) => {
+    [0,1,2].map(i => entries.map(([key,name]) => {
       const row = data[key][i], m = metrics(row);
       return '<tr><td>'+name+' / '+(i+1)+'</td><td>'+row[0].toFixed(3)+'</td><td>'+m.rate.toFixed(3)+'</td><td>'+m.ms.toFixed(1)+'</td><td>'+m.gib.toFixed(3)+'</td></tr>';
-    }).join('')).join('') + '</tbody></table>' : '';
+    }).join('')).join('') + '</tbody></table>' + (sdk ? drivingScope(sdk) : '') : '';
   if (!legacy) {
-    q('#accuracy').textContent = active ? label + '　' + active.steps +
-      ' 步零容差抽检通过，覆盖损失、梯度、参数更新和优化器状态。短程精度对照不包含策略等价性验证。' : '';
+    q('#accuracy').textContent = active ? reference[1] + ' 与 WorldTrainer　' + active.steps +
+      ' 步零容差抽检通过，覆盖损失、梯度、参数更新和优化器状态。' : '';
+    if (sdk) q('#accuracy').insertAdjacentHTML('beforeend', drivingAccuracy(sdk));
     q('#scope').textContent = !active ? '' : replay
-      ? official[model] + ' ' + active.commit.slice(0,8) + ' · 两端使用相同的预处理结果，计入主机到 NPU 的传输、前反向和优化器更新。排除读盘、解码与预处理。' +
-        (groot ? '训练使用 Isaac 数值配方。下方闭环记录来自 LeRobot 对照。' : '按 32 维动作目标计算均值，与 LeRobot 的 7 维配方分开比较。')
+      ? official[model] + ' ' + active.commit.slice(0,8) + ' · 各实现使用相同的预处理结果，计入主机到 NPU 的传输、前反向和优化器更新。排除读盘、解码与预处理。' +
+        (groot ? '训练使用 Isaac 数值配方。' : '按 32 维动作目标计算均值，与 LeRobot 的 7 维配方分开比较。')
       : nano
-      ? 'DROID 动作微调 · 两端共用 NVIDIA Cosmos Framework 执行器。已复核 NPU 初始化与各卡训练窗口。按最慢卡计时，未覆盖纯视频训练。'
+      ? 'DROID 动作微调 · 原参考端和 WorldTrainer 共用 NVIDIA Cosmos Framework 执行器。已复核 NPU 初始化与各卡训练窗口。按最慢卡计时，未覆盖纯视频训练。'
       : shared
       ? '历史记录 · 两侧共用数据处理和模型构造。参考侧执行上游训练步骤，结果仅用于比较更新路径。'
-      : '两侧独立加载数据并训练，包含在线取数。' + (model === 1 ? 'LeRobot 转换权重，按 7 维动作目标计算均值。'
+      : '各实现独立加载数据并训练，计时包含在线取数。' + (model === 1 ? 'LeRobot 转换权重，按 7 维动作目标计算均值。'
         : model === 4 ? '参考端为 OpenWAM 单系统配方，联合训练视频与动作。'
         : '上游训练脚本使用单卡 Ascend 适配与 Accelerate，未使用 DeepSpeed。');
     q('#source').textContent = active ? active.source : 'EmbodiedBench / Training';

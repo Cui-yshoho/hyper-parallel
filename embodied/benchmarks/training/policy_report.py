@@ -164,7 +164,7 @@ def add_to_panel(path, data):
     source = path.read_text(encoding="utf-8")
     match = re.search(r"^const policies = (.*?);$", source, re.MULTILINE | re.DOTALL)
     if not match:
-        raise ValueError("Missing policy table in benchmark panel")
+        raise ValueError("--panel requires a legacy policy table. Use --output alone for current reports.")
     results = json.loads(match.group(1))
     results[data["model"]] = data
     payload = json.dumps(results, indent=2, sort_keys=True, allow_nan=False).replace("<", r"\u003c")
@@ -178,7 +178,7 @@ def main():
     parser.add_argument("--final", type=Path, required=True)
     parser.add_argument("--initial", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--panel", type=Path, help="Also update this copy of EmbodiedBench.html in place")
+    parser.add_argument("--panel", type=Path, help="Update a legacy template containing a policy table")
     args = parser.parse_args()
     data = report(args.root, args.final, args.initial)
     with args.output.open("x", encoding="utf-8") as stream:

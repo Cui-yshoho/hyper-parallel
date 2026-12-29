@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。查看[最新训练性能](#training-performance-1228)和每轮原始数据。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，展开查看[三轮实测数据](#training-performance-1228)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -89,7 +89,7 @@ Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 
 
 ### DrivingSDK 补丁版对照
 
-[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)单独列出第三种实现。面板仅在匹配的训练配方下显示补丁版结果。原参考端和 WorldTrainer 通过的精度检查范围保持不变。
+[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。主表和逐轮明细仅在配方和原始计时记录匹配时显示补丁版结果。原参考端和 WorldTrainer 通过的精度检查范围保持不变。
 
 ### 复跑与更新面板
 
@@ -188,10 +188,9 @@ for step in 0 1000; do
   python -m benchmarks.training.policy_libero pi05 --policy-dir "outputs/pi05-long/step-$step/export" \
     --output "outputs/pi05-eval-$step" --skip-unused-rgb
 done
-cp benchmarks/training/EmbodiedBench.html outputs/bench.html
 python -m benchmarks.training.policy_report outputs/pi05-long \
   --initial outputs/pi05-eval-0 --final outputs/pi05-eval-1000 \
-  --output outputs/pi05-policy.json --panel outputs/bench.html
+  --output outputs/pi05-policy.json
 ```
 
 - 每回合静置 10 步后最多执行 280 次控制，以环境的 `is_success` 为准。每个任务使用种子 42–51。每回合保存初始指令、双相机和机器人状态的联合摘要、成功判定、奖励、步数和耗时。评测中断时保留已结束回合的记录，重试整个任务前先移走该任务的不完整文件。
@@ -245,7 +244,7 @@ python -m benchmarks.training.policy_report outputs/nano-long \
 
 下表配对的是 WorldTrainer 不同训练或控制设置下的相同仿真初态。没有同步更改和重训开源参考端，全部结果单列，不更新跨框架基线。
 
-共完成 19 组完整复测，每组采用 10 项任务、每项 10 个回合，沿用旧实验的指令、种子、初始画面和机器人状态。每回合最多 280 步，按环境的 `is_success` 统计。新增和转败仅在表中指定的两组间统计。完整分任务计数和其他试验见 [EmbodiedBench 面板](EmbodiedBench.html)的策略复测区。单个训练种子，部分配置经过小样本筛选。
+共完成 19 组完整复测，每组采用 10 项任务、每项 10 个回合，沿用旧实验的指令、种子、初始画面和机器人状态。每回合最多 280 步，按环境的 `is_success` 统计。新增和转败仅在表中指定的两组间统计。完整分任务计数和其他试验保存在[历史版本的策略复测区](https://github.com/Cui-yshoho/hyper-parallel/blob/19de598fea8532726fbe629f7b4d437c8a08133f/embodied/benchmarks/training/EmbodiedBench.html)。单个训练种子，部分配置经过小样本筛选。
 
 | 模型 | 配对设置 | 成功回合 | 新增 | 转败 |
 | --- | --- | ---: | ---: | ---: |
@@ -304,7 +303,7 @@ torchrun --standalone --nproc-per-node=4 -m benchmarks.training.nano_spatial \
 - Edge 和 OpenWAM-α 可选 `--fp32-master`，在本地分片上以 FP32 保存 AdamW 主权重和动量，再写回 BF16 计算权重。此实验选项仅支持策略导出，不能搭配 `--resume` 或 `--save-every`。
 - `--horizon` 控制每次实际执行的动作数，`--denoise-steps` 控制扩散采样步数。OpenWAM-α、Edge 和 Nano 可用 `--gripper-vote` 将实际执行段内的连续夹爪指令取平均，再用符号决定整段开合。其余六维保持原预测。仿真只读取策略观测，轨迹记录不用于生成动作。
 - GR00T 的 `model_args.chunk_size` 默认 40。设为 16 时按 16 步读取监督，处理器仍输出 40 × 132 的张量，超出窗口和演示尾部的部分不参与损失。评测已导出策略时可独立设置 `--horizon 16`。
-- `policy_report` 继续检查原始 1,000 步标准协议。诊断对照应单独核对模型、导出目录、重规划间隔、夹爪模式、任务和初态。面板把这些复测与原始训练结果分开列出。
+- `policy_report` 继续检查原始 1,000 步标准协议。诊断对照应单独核对模型、导出目录、重规划间隔、夹爪模式、任务和初态。单侧结果单独保存在 JSON 报告中，训练性能面板仅保留双端闭环对照。
 
 <a id="nano-droid"></a>
 
