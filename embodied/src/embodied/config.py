@@ -25,6 +25,9 @@ import yaml
 from .models.registry import MODELS
 
 
+REASONERS = ("cosmos3_reasoner_edge", "cosmos3_reasoner_nano")
+
+
 DEFAULTS = {
     "training": {"steps": 1, "seed": 42, "micro_batch": 1, "accumulation": 1, "max_grad_norm": 1.0,
                  "save_every": 0, "export": False, "shuffle": False},
@@ -79,11 +82,12 @@ def load_config(source: str, overrides: list[str]) -> dict:
             cfg[key] = {**default, **value}
         else:
             cfg.setdefault(key, default)
-    model_defaults = {"cosmos3_reasoner_edge": {"lr": 1e-6, "schedule_steps": 50}, "smoke": {},
+    model_defaults = {**dict.fromkeys(REASONERS, {"lr": 1e-6, "schedule_steps": 50}), "smoke": {},
                       "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
                                                 "chunk_size": 40, "numerics": "lerobot"},
                       "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"},
                       "fastwam": {"wan_path": "", "adam_beta2": 0.95},
+                      "cosmos3_generator_edge": {"frames": 9, "height": 192, "width": 320, "lr": 1e-5},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
@@ -108,7 +112,17 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
-    if model == "cosmos3_reasoner_edge":
+    if model == "cosmos3_generator_edge":
+        args = cfg["model_args"]
+        if train["micro_batch"] != 1:
+            raise ValueError("Generator requires training.micro_batch=1")
+        if type(args["frames"]) is not int or args["frames"] < 5 or args["frames"] % 4 != 1:
+            raise ValueError("Expected at least 5 frames of the form 4k+1")
+        if any(type(args[k]) is not int or args[k] < 32 or args[k] % 32 for k in ("height", "width")):
+            raise ValueError("Video height and width must be positive multiples of 32")
+        if type(args["lr"]) not in (int, float) or not 0 < args["lr"] < float("inf"):
+            raise ValueError("Expected positive finite model_args.lr")
+    if model in REASONERS:
         if train["micro_batch"] != 1:
             raise ValueError("VideoPhy-2 requires training.micro_batch=1. Use accumulation for larger batches.")
         horizon, lr = cfg["model_args"]["schedule_steps"], cfg["model_args"]["lr"]
@@ -168,8 +182,23 @@ def check_assets(cfg: dict) -> None:
         if not value or not Path(value).is_dir():
             continue
         root = Path(value)
-        if cfg["model"] == "cosmos3_reasoner_edge":
-            files = ["meta.json"] if key == "data.path" else _reasoner_files(root)
+        if cfg["model"] in REASONERS:
+            files = ["meta.json"] if key == "data.path" else _reasoner_files(root, cfg["model"])
+        elif cfg["model"] == "cosmos3_generator_edge":
+            if key == "data.path":
+                files = ["metadata.jsonl"]
+            else:
+                files = ["model_index.json", "transformer/config.json", "scheduler/scheduler_config.json",
+                         "vae/config.json", "vae/diffusion_pytorch_model.safetensors", "text_tokenizer/tokenizer.json",
+                         "text_tokenizer/tokenizer_config.json", "text_tokenizer/chat_template.jinja"]
+                index = root / "transformer/diffusion_pytorch_model.safetensors.index.json"
+                if index.is_file():
+                    weights = json.loads(index.read_text()).get("weight_map")
+                    if not isinstance(weights, dict) or not weights:
+                        raise ValueError("Empty Cosmos3 generator weight index")
+                    files.extend(f"transformer/{name}" for name in sorted(set(weights.values())))
+                else:
+                    files.append("transformer/diffusion_pytorch_model.safetensors")
         elif key == "data.path":
             files = ["meta/info.json"]
             if cfg["model"] in ("openwam_alpha", "cosmos3_edge"):
@@ -201,17 +230,25 @@ def check_assets(cfg: dict) -> None:
         raise FileNotFoundError("Set ASSET_ROOT or override missing directories: " + ", ".join(missing))
 
 
-def _reasoner_files(root: Path) -> list[str]:
+def _reasoner_files(root: Path, model: str) -> list[str]:
     """Validate the native VLM snapshot, whose root index references shared shards."""
+    edge = model == "cosmos3_reasoner_edge"
     files = ["config.json", "model.safetensors.index.json", "tokenizer.json", "tokenizer_config.json",
-             "preprocessor_config.json", "video_preprocessor_config.json", "chat_template.jinja"]
+             "preprocessor_config.json", "video_preprocessor_config.json"]
+    if edge or not (root / "chat_template.json").is_file():
+        files.append("chat_template.jinja")
     config = root / "config.json"
-    if config.is_file() and json.loads(config.read_text()).get("model_type") != "cosmos3_edge":
-        raise ValueError("Expected a native Cosmos3-Edge Reasoner snapshot")
+    expected = "cosmos3_edge" if edge else "qwen3_vl"
+    if config.is_file() and json.loads(config.read_text()).get("model_type") != expected:
+        raise ValueError(f"Expected {expected} metadata for {model}")
     index = root / "model.safetensors.index.json"
     if index.is_file():
         mapping = json.loads(index.read_text()).get("weight_map")
-        if not isinstance(mapping, dict) or not mapping or "vision_encoder/model.safetensors" not in mapping.values():
+        if not isinstance(mapping, dict) or not mapping:
+            raise ValueError("Empty Reasoner weight index")
+        if edge and "vision_encoder/model.safetensors" not in mapping.values():
             raise ValueError("Incomplete Cosmos3-Edge Reasoner weight index")
+        if not edge and not {"model.visual.patch_embed.proj.weight", "lm_head.weight"} <= mapping.keys():
+            raise ValueError("Incomplete Cosmos3-Nano Reasoner weight index")
         files.extend(sorted(set(mapping.values())))
     return files

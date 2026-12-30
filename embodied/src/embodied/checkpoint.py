@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .config import DEFAULTS
+from .config import DEFAULTS, REASONERS
 from .distributed.backend import Backend, local
 
 
@@ -40,12 +40,19 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
-    if cfg["model"] == "cosmos3_reasoner_edge":
+    if cfg["model"] in REASONERS:
         for name in ("tokenizer.json", "tokenizer_config.json", "preprocessor_config.json",
-                     "video_preprocessor_config.json", "chat_template.jinja"):
-            descriptors[name] = hashlib.sha256((Path(cfg["pretrained"]) / name).read_bytes()).hexdigest()
+                     "video_preprocessor_config.json", "chat_template.jinja", "chat_template.json"):
+            path = Path(cfg["pretrained"]) / name
+            if path.is_file():
+                descriptors[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         descriptors["meta.json"] = hashlib.sha256((Path(cfg["data"]["path"]) / "meta.json").read_bytes()).hexdigest()
-    if cfg["model"] == "cosmos3_edge" and cfg["pretrained"]:
+    if cfg["model"] == "cosmos3_generator_edge":
+        manifest = Path(cfg["data"]["path"]) / "metadata.jsonl"
+        descriptors["metadata.jsonl"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        for name in ("model_index.json", "text_tokenizer/chat_template.jinja", "scheduler/scheduler_config.json"):
+            descriptors[name] = hashlib.sha256((Path(cfg["pretrained"]) / name).read_bytes()).hexdigest()
+    if cfg["model"] in ("cosmos3_edge", "cosmos3_generator_edge") and cfg["pretrained"]:
         for name in ("transformer/config.json", "transformer/diffusion_pytorch_model.safetensors.index.json",
                      "vae/config.json", "text_tokenizer/tokenizer.json", "text_tokenizer/tokenizer_config.json"):
             path = Path(cfg["pretrained"]) / name

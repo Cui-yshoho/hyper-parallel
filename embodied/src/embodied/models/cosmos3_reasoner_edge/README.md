@@ -26,4 +26,4 @@ embodied-train cosmos3_reasoner_edge --steps 2 --export --output-dir outputs/rea
 - [官方启动配置](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/examples/toml/sft_config/videophy2_sft_edge.toml)给出 AdamW 参数与学习率计划。默认累积 8 个微批，共 50 次更新，前 5 次预热，峰值学习率为 1e-6。短跑保留 50 步计划。延长训练时同步设置 `--steps 100 --set model_args.schedule_steps=100`。续训沿用原计划和原始快照，传入 `--resume` 和新的输出目录。
 - `metrics.jsonl` 记录每步实际学习率、有效回答 token 数、损失和梯度范数。`--export` 输出可由 NVIDIA 的 `Cosmos3EdgeForConditionalGeneration.from_pretrained` 加载的 Hugging Face 权重与处理器文件。生成简短评分时，原生处理器的 `apply_chat_template` 使用 `add_generation_prompt=True` 和 `enable_thinking=False`，让前缀与训练对话一致。
 
-单卡 NPU 已用 16 条真实训练视频完成两次更新、导出和重载。16 条回答标签均与标注相符，抽查两条训练视频可生成数字评分。这个检查未覆盖留出集准确率、官方训练轨迹对齐、多卡吞吐或长期收敛。
+单卡 NPU 已用 16 条真实训练视频完成两次更新、导出和重载。16 条回答标签均与标注相符，抽查两条训练视频可生成数字评分。另在全局 batch 1 下完成 [NVIDIA、DrivingSDK 和 WorldTrainer 三方对照](../../../../benchmarks/training/REASONER.md)。WorldTrainer 的 100 步复测与 NVIDIA 一致，首次偏差尚未定位。未验证留出集准确率、多卡吞吐或长期收敛。

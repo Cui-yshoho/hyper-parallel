@@ -25,8 +25,10 @@ def shard(model, device: str, size: int) -> None:
     """Wrap the root with FSDP2."""
     frozen = {p for p in model.parameters() if not p.requires_grad}
     mesh = init_device_mesh(device, (size,))
+    reshard = getattr(model, "reshard_units_after_forward", False)
     for unit in getattr(model, "fsdp_units", tuple)():
-        fully_shard(unit, mesh=mesh, ignored_params=frozen.intersection(unit.parameters()), reshard_after_forward=False)
+        fully_shard(unit, mesh=mesh, ignored_params=frozen.intersection(unit.parameters()),
+                    reshard_after_forward=reshard)
     fully_shard(model, mesh=mesh, ignored_params=frozen, reshard_after_forward=False)
 
 

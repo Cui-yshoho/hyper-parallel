@@ -1,0 +1,8 @@
+model: cosmos3_reasoner_nano
+model_args: {lr: 1.0e-6, schedule_steps: 50}
+pretrained: ${ASSET_ROOT}/hf_weights/Cosmos3-Nano-Reasoner
+data:
+  path: ${ASSET_ROOT}/data/VideoPhy2/videophy2_train
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 50, micro_batch: 1, accumulation: 1, seed: 1993, shuffle: true}
+output_dir: outputs/cosmos3_reasoner_nano

@@ -53,7 +53,7 @@ td:nth-child(2){text-align:right}td small{margin:0}td[data-title]:before{display
 <div id="grid" aria-live="polite"></div>
 <p id="sdk-note" hidden>“另测”数据与当前行配置不同，仅供参考。损失差按标注配置对应的参考实现计算。</p></main>
 <script>
-const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano'];
+const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano', 'Cosmos3-Edge Reasoner'];
 const official = ['Isaac-GR00T', 'OpenPI'];
 const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
@@ -463,10 +463,46 @@ const measured = {
         ]
       }
     }
+  },
+  "cosmos3_reasoner_edge": {
+    "reference": {
+      "source": "2026-12-30 · VideoPhy-2",
+      "runs": {
+        "reference": [
+          [
+            71.22487470880151,
+            37156237312
+          ],
+          [
+            74.4837846904993,
+            37156237312
+          ],
+          [
+            71.46266253199428,
+            37156237312
+          ]
+        ],
+        "worldtrainer": [
+          [
+            73.94229011703283,
+            37156236800
+          ],
+          [
+            72.51364434231073,
+            37156236800
+          ],
+          [
+            72.20077470317483,
+            37156236800
+          ]
+        ]
+      },
+      "steps": 100
+    }
   }
 };
-const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano'];
-const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework'];
+const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano', 'cosmos3_reasoner_edge'];
+const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
 const driving = {
   "groot_n17": {
     "track": "official",
@@ -786,6 +822,58 @@ const driving = {
     "first_diff": 1,
     "probe_match": null,
     "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+  },
+  "cosmos3_reasoner_edge": {
+    "source": "2026-12-30 · VideoPhy-2",
+    "baseline": {
+      "reference": [
+        [
+          71.22487470880151,
+          37156237312
+        ],
+        [
+          74.4837846904993,
+          37156237312
+        ],
+        [
+          71.46266253199428,
+          37156237312
+        ]
+      ],
+      "worldtrainer": [
+        [
+          73.94229011703283,
+          37156236800
+        ],
+        [
+          72.51364434231073,
+          37156236800
+        ],
+        [
+          72.20077470317483,
+          37156236800
+        ]
+      ]
+    },
+    "track": "reference",
+    "commit": "7a93fc026bce5949a2263d1cc341968486dcfa61",
+    "runs": [
+      [
+        68.61845599580556,
+        37117660672
+      ],
+      [
+        68.46987166535109,
+        37117660672
+      ],
+      [
+        70.20323110092431,
+        37117660672
+      ]
+    ],
+    "max_abs": 0.12460827827453613,
+    "first_diff": 1,
+    "mean_signed": 0.004370094320135346
   }
 };
 
@@ -820,6 +908,7 @@ function render(){
     const item=measured[id]?.[key],sdk=matchedDriving(id);
     const ref=old?'LeRobot':key==='official'?official[i]:upstream[i];
     const types={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:nano?'8 卡 FSDP2 · 共享执行器':'单卡 · 共享输入',ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
+    if(id==='cosmos3_reasoner_edge')types.reference='单卡 · VideoPhy-2 SFT';
     const extra=variants(id);
     if(id==='fastwam' && item?.tuning?.resident_encoders?.includes('text_encoder') && item.tuning.loader?.num_workers>0)
       types.native='单卡 · 常驻 + 预取';
@@ -837,7 +926,7 @@ function render(){
     const sdkLabel=sdk && sdk.track!==key
       ? (sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
     return {name:names[i],pick,ref,base,wt,patch,sdkLabel,diff:base&&wt?100*(wt/base-1):null,
-      checks:[ddp?'1,500':old?'100':item?.steps??'—',sdk?Number(sdk.max_abs.toPrecision(4)):'—',item||old?'一致':'—',ddp?'18 / 100':old?'0 / 100':'—']};
+      checks:[ddp?'1,500':old?'100':item?.steps??'—',sdk?Number(sdk.max_abs.toPrecision(4)):'—',id==='cosmos3_reasoner_edge'&&item?'复测一致':item||old?'一致':'—',ddp?'18 / 100':old?'0 / 100':'—']};
   });
   const fmt=x=>x==null?'—':x.toFixed([3,1,3][metric]);
   q('#grid').innerHTML='<table><thead><tr>'+headings.map((h,i)=>'<th class="'+(i===4?'wt':'')+'">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>{

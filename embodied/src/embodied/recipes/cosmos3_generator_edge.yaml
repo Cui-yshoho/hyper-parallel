@@ -1,0 +1,8 @@
+model: cosmos3_generator_edge
+pretrained: ${ASSET_ROOT}/hf_weights/Cosmos3-Edge
+model_args: {frames: 9, height: 192, width: 320, lr: 1.0e-5}
+data:
+  path: ${ASSET_ROOT}/data/captioned_videos
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 2, micro_batch: 1, accumulation: 1, seed: 42, max_grad_norm: 0.1}
+output_dir: outputs/cosmos3_generator_edge

@@ -39,7 +39,7 @@ def provenance(cfg: dict) -> dict:
     """Identify actual imports and the data and model descriptors used by this process."""
     packages = {}
     for name in ("torch", "torch_npu", "hyper_parallel", "lerobot", "openwam", "fastwam", "embodied",
-                 "cosmos_framework", "transformers"):
+                 "cosmos_framework", "transformers", "diffusers"):
         module = sys.modules.get(name)
         if not module or not module.__file__:
             continue
@@ -48,9 +48,11 @@ def provenance(cfg: dict) -> dict:
             version = metadata.version(package)
         except metadata.PackageNotFoundError:
             version = None
+        if name == "diffusers":
+            version = getattr(module, "__version__", version)
         location = Path(module.__file__).resolve()
         packages[name] = dict(version=version, path=str(location))
-        if name in ("embodied", "hyper_parallel", "lerobot", "openwam", "fastwam", "cosmos_framework"):
+        if name in ("embodied", "hyper_parallel", "lerobot", "openwam", "fastwam", "cosmos_framework", "diffusers"):
             try:
                 git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=location.parent,
                                      capture_output=True, text=True, check=False, timeout=5)

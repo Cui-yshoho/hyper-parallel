@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
 | π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 1,000 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
+| [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | WorldTrainer 两次复测与 NVIDIA 一致，首次偏差待定位。DrivingSDK 仅供性能参考 |
 | Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 已按修正后的初始化重测三轮 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
@@ -91,7 +92,7 @@ Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 
 
 ### DrivingSDK 补丁版对照
 
-[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。六个模型的默认配置均有 DrivingSDK 实测。切换到不同的对照方式时，DrivingSDK 列保留已验证配置的测量值并标注“另测”。例如 GR00T 切换到 8 卡 DDP 后，该列仍按 Isaac 单卡输入回放的全局 batch 1 计算。损失差始终相对补丁对应的参考实现，不能据此判定其他配方的精度。
+[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。这六个模型的默认配置及单独的 [Edge Reasoner](REASONER.md) 均有 DrivingSDK 实测。切换到不同的对照方式时，DrivingSDK 列保留已验证配置的测量值并标注“另测”。例如 GR00T 切换到 8 卡 DDP 后，该列仍按 Isaac 单卡输入回放的全局 batch 1 计算。损失差始终相对补丁对应的参考实现，不能据此判定其他配方的精度。
 
 ### 复跑与更新面板
 
