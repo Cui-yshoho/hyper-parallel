@@ -77,7 +77,7 @@
 <tr>
 <td><strong>视频理解</strong></td>
 <td><a href="../benchmarks/training/REASONER.md">Edge / Nano Reasoner</a> · VideoPhy-2</td>
-<td><strong>已接入</strong>　复用问答处理，分开加载主干。对齐预热和余弦曲线后移除上游训练调度依赖，复查 Edge 首次偏差。</td>
+<td><strong>Edge 独立训练已验证</strong>　Edge 的 100 步对照、三轮计时、续训和导出重载均通过。Nano 与 Edge 均已独立准备数据和调度，每个模型的 100 条输入分别与 NVIDIA 一致。Nano 还需八卡独立训练验收。</td>
 </tr>
 <tr>
 <td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>

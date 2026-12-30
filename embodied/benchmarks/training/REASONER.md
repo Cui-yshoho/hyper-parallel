@@ -4,7 +4,21 @@
 
 Reasoner 根据视频和问题生成文本，在 VideoPhy-2 上学习物理合理性评分。Generator 根据文本生成视频。两个任务均无需动作标签、机械臂或仿真器。以下三方结果仅适用于 Edge Reasoner。
 
-## 2026-12-30 单卡实测
+## 2026-12-30 独立训练复测
+
+WorldTrainer 的候选环境只使用本项目、Transformers 4.57.1 等组件和本地资产，无法导入 `cosmos_framework`。HF SigLIP2 和 Qwen3-VL 提供视觉、视频处理与位置编码组件，仓内负责 Edge 参数映射、投影、交替解码层和监督掩码。数据脚本读取原始 CSV 与 ZIP，使用 [NVIDIA 的物理常识评分模板](videophy2_pc.txt)及其[许可](LICENSE.Cosmos)。新生成的 100 条对话、视频和清单逐文件复核一致。
+
+本次重新运行候选端，使用下方已归档的 NVIDIA 与 DrivingSDK 同配方对照。NVIDIA 100 步基准与候选端的输入摘要、有效标签数、学习率、损失、梯度范数、投影层和首层归一化的梯度与更新逐步完全一致。三轮各 60 步的这些指标也完全一致。新候选端在每一步检查两处张量，汇总时验证安装的训练代码摘要，历史结果仍按上游提交和补丁校验。
+
+| 单卡 | 样本/秒 | 毫秒/步 | 峰值 GiB | 100 步最大绝对损失差 |
+|---|---:|---:|---:|---:|
+| NVIDIA | 0.700 | 1429.3 | 34.604 | 参考 |
+| WorldTrainer 独立版 | 0.767 | 1303.7 | 34.633 | 0 |
+| DrivingSDK | 0.729 | 1372.4 | 34.569 | 0.104793 |
+
+独立版各轮预热 10 步，后 50 步分别用时 65.290、65.183、65.095 秒。候选端吞吐比归档 NVIDIA 中位数高 9.6%，两次计时未同时运行。普通入口另用全局 batch 1、顺序取样、50 步计划和确定性算法复核第 1 步中断后恢复到第 2 步，670 个模型张量、699 个优化器张量、参数组与随机状态一致。导出后在独立环境核对所有权重和对话处理。该结果限于当前训练轨迹，保留早期偏差记录。
+
+## 2026-12-30 原适配器单卡实测
 
 | 实现 | 样本/秒 | 毫秒/步 | 峰值 GiB | 100 步最大绝对损失差 | 60 步最大绝对损失差 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -37,15 +51,14 @@ OUT=$(realpath "$OUT")
 base=245d2b934c1a0a164d55193b90f724cc99760473
 git -C "$COSMOS" worktree add --detach "$OUT/nvidia" "$base"
 git -C "$COSMOS" worktree add --detach "$OUT/drivingsdk" "$base"
-git -C "$COSMOS" worktree add --detach "$OUT/world" b52271d822c7559a255a7874011e6a2e115735fc
 git -C "$OUT/drivingsdk" apply "$(realpath "$DRIVING/model_examples/Cosmos3/cosmos3.patch")"
 for n in 60 100; do
-    PYTHONPATH="$OUT/world:$PYTHONPATH" python -m benchmarks.training.prepare_videophy2 \
+    python -m benchmarks.training.prepare_videophy2 \
         "$RAW" "$OUT/data$n" --limit "$n"
 done
 ```
 
-按 CSV 顺序取压缩包中能匹配到的前 60 或 100 条，末条 ID 分别为 `conversation_0065` 和 `conversation_0108`。使用 NVIDIA 默认 `pc` 回答模板。指定一张空闲 NPU，每次启动独立进程。按以下命令复跑时，WorldTrainer 一旦损失或梯度范数偏离已完成的 NVIDIA 轨迹即停止。
+按 CSV 顺序取压缩包中能匹配到的前 60 或 100 条，末条 ID 分别为 `conversation_0065` 和 `conversation_0108`。使用 NVIDIA 默认 `pc` 回答模板。指定一张空闲 NPU，每次启动独立进程。按以下命令复跑时，仅参考端需要上游框架和依赖，`REF_PYTHON` 指向参考环境的 Python。WorldTrainer 一旦损失、梯度范数或逐步探针偏离已完成的 NVIDIA 轨迹即停止。
 
 ```bash
 set -e
@@ -56,7 +69,11 @@ for run in accuracy run1 run2 run3; do
     for impl in nvidia world drivingsdk; do
         ref=()
         if [ "$impl" != nvidia ]; then ref=(--reference "$OUT/$run/nvidia"); fi
-        PYTHONPATH="$OUT/$impl:$PYTHONPATH" python -m benchmarks.training.reasoner "$impl" \
+        runner=(python)
+        if [ "$impl" != world ]; then
+            runner=(env PYTHONPATH="$OUT/$impl:${PYTHONPATH:-}" "$REF_PYTHON")
+        fi
+        "${runner[@]}" -m benchmarks.training.reasoner "$impl" \
             --pretrained "$ASSET_ROOT/hf_weights/Cosmos3-Edge" --data "$OUT/data$steps" \
             --steps "$steps" --output "$OUT/$run/$impl" "${ref[@]}"
     done

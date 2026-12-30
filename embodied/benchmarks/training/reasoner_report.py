@@ -25,7 +25,7 @@ import statistics
 
 import torch
 
-from .reasoner import NVIDIA, SDK_DIFF, WORLD_BASE
+from .reasoner import NVIDIA, SDK_DIFF, WORLD_BASE, world_source
 from .suite import PUBLISH_STEPS
 
 
@@ -42,9 +42,12 @@ def read_run(path: Path, role: str, steps: int) -> tuple[dict, list]:
     source = manifest["source"]
     expected = WORLD_BASE if role == "world" else NVIDIA
     patch = SDK_DIFF if role == "drivingsdk" else hashlib.sha256(b"").hexdigest()
+    known = source.get("commit") == expected and source.get("diff_sha256") == patch
+    if role == "world" and source.get("implementation") == "embodied":
+        known = source.get("sha256") == world_source()["sha256"]
     cfg = manifest["config"]
     train = cfg["training"]
-    if (manifest["implementation"] != role or source["commit"] != expected or source["diff_sha256"] != patch
+    if (manifest["implementation"] != role or not known
             or not manifest["deterministic"] or not manifest["assets"].get("meta.json")
             or not manifest["assets"].get("model.safetensors.index.json") or manifest["warmup"] != 10
             or cfg["model"] != MODEL or train["steps"] != steps or len(rows) != steps

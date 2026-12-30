@@ -246,7 +246,9 @@ def _reasoner_files(root: Path, model: str) -> list[str]:
         mapping = json.loads(index.read_text()).get("weight_map")
         if not isinstance(mapping, dict) or not mapping:
             raise ValueError("Empty Reasoner weight index")
-        if edge and "vision_encoder/model.safetensors" not in mapping.values():
+        exported = {"model.visual.embeddings.patch_embedding.weight", "model.projector.norm.weight",
+                    "model.language_model.embeddings.weight", "lm_head.weight"} <= mapping.keys()
+        if edge and "vision_encoder/model.safetensors" not in mapping.values() and not exported:
             raise ValueError("Incomplete Cosmos3-Edge Reasoner weight index")
         if not edge and not {"model.visual.patch_embed.proj.weight", "lm_head.weight"} <= mapping.keys():
             raise ValueError("Incomplete Cosmos3-Nano Reasoner weight index")

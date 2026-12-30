@@ -18,6 +18,7 @@
 import shutil
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -50,43 +51,29 @@ class Recipe:
     objective = Reasoner
 
     def __init__(self, cfg: dict, device: torch.device):
-        from cosmos_framework.configs.base.reasoner.experiment.videophy2_dataflow_roles import VideoPhy2Processor
-        from cosmos_framework.data.reasoner.processors.factory import build_processor
-        from cosmos_framework.trainer.optimization.lr_scheduler import LambdaWarmUpCosineScheduler
+        from .processor import load_processor
 
         self.device = device
         self.dataset = VideoDialogs(Path(cfg["data"]["path"]))
         self.root = Path(cfg["pretrained"])
-        self.processor = VideoPhy2Processor(build_processor(str(self.root), config_variant="hf"))
+        self.processor = load_processor(self.root)
         backbone = self.load_backbone()
-        backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         self.model = self.objective(backbone).to(device)
         self.lr = cfg["model_args"]["lr"]
-        self.schedule = LambdaWarmUpCosineScheduler(
-            warm_up_steps=[5], cycle_lengths=[cfg["model_args"]["schedule_steps"]], f_start=[0.05],
-            f_min=[0.1], f_max=[1.0],
-        )
+        self.horizon = cfg["model_args"]["schedule_steps"]
 
     def load_backbone(self) -> nn.Module:
-        """Load the indexed native snapshot with NVIDIA's strict key mapping."""
-        from cosmos_framework.checkpoint.formats.huggingface import load_vlm_model
-        from cosmos_framework.model.reasoner.edge import Cosmos3EdgeConfig, Cosmos3EdgeForConditionalGeneration
-        from transformers.modeling_utils import no_init_weights
+        """Restore the native snapshot or an exported Edge model without Cosmos Framework."""
+        from .backbone import load_edge
 
-        config = Cosmos3EdgeConfig.from_pretrained(self.root, local_files_only=True)
-        # The nested text config otherwise silently creates BF16 master parameters.
-        config.text_config.dtype = torch.float32
-        with no_init_weights():
-            backbone = Cosmos3EdgeForConditionalGeneration._from_config(
-                config, dtype=torch.float32, attn_implementation="sdpa",
-            )
-        load_vlm_model(backbone, str(self.root), credential_path=None, parallel_dims=None)
-        return backbone
+        return load_edge(self.root)
 
     def host_batch(self, samples: list) -> tuple[dict, int]:
         """Keep the full answer and count its labels after the causal shift."""
+        from .processor import process
+
         sample, = samples
-        features = self.processor.process(sample)
+        features = process(self.processor, sample)
         ids, labels = features["input_ids"], features["labels"]
         if ids.numel() > 16000:
             raise ValueError("VideoPhy-2 dialog exceeds 16000 tokens")
@@ -104,7 +91,10 @@ class Recipe:
 
     def learning_rate(self, step: int) -> float:
         """Evaluate the NVIDIA VideoPhy-2 schedule at the number of completed updates."""
-        return float(self.lr * self.schedule(step))
+        if step < 5:
+            return self.lr * (0.19 * step + 0.05)
+        phase = min((step - 5) / (self.horizon - 5), 1.)
+        return float(self.lr * (0.1 + 0.45 * (1 + np.cos(phase * np.pi))))
 
     def optimizer(self, model: nn.Module) -> torch.optim.Optimizer:
         """Use the VideoPhy-2 launch TOML settings for the projector and language model."""

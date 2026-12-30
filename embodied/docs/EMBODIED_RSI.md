@@ -399,7 +399,7 @@ flowchart TD
 | [π0.5](../src/embodied/models/pi05/model.py) · VLA | 直接使用 LeRobotDataset、PI05Policy 和处理器，配方构建 AdamW | 先保留策略和处理器，分开记录 LeRobot 与 OpenPI 的归约口径。若联合注意力限制分片，再局部替换，继续复用成熟主干 |
 | [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | α 使用[仓内双专家](../src/embodied/models/openwam_alpha/alpha.py)和 [Wan 编码器](../src/embodied/models/wan/encoders.py)。两者共享组批和按动作、视频、其他模块排序的参数分组。Edge 用 [Diffusers 组件和仓内动作投影](../src/embodied/models/cosmos3_edge/backbone.py)，两者的训练与重载均无需 OpenWAM | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
 | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | Diffusers 加载组件，组批调用私有视频编码、文本与位置构造方法 | 固定视频与文本样例，核对 latent、位置、噪声和有效监督量。优先采用稳定组件接口 |
-| [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Nano 使用 Transformers 的 Qwen3-VL，继承 Edge 初始化后仍依赖 NVIDIA 的 VideoPhy-2 处理器和学习率调度器 | 共享视频问答处理，分开加载主干。先对齐逐步学习率，再移除对上游 Trainer 调度工具的依赖 |
+| [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Edge 复用 HF SigLIP2，Nano 复用 Qwen3-VL。两者共享仓内 VideoPhy-2 输入处理与学习率计划，均无需 NVIDIA 训练框架 | 共享视频问答处理，分开加载主干。先对齐逐步学习率，再移除对上游 Trainer 调度工具的依赖 |
 | [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | [专用入口](../benchmarks/training/cosmos3_nano.py)复用 NVIDIA 数据、执行器、分片、优化器和裁剪，未走普通注册入口 | 保留共享执行器对照。独立核对一次完整更新及续训状态后，再逐项接管调度和分片 |
 | Cosmos-Predict2.5 · 动作条件 WM | Bridge 使用已知动作预测视频，待接入 | 与无动作输入的文生视频分开评测 |
 

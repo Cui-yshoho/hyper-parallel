@@ -1,6 +1,6 @@
 # Cosmos3-Nano Reasoner 视频问答 SFT
 
-[独立配方](../../recipes/cosmos3_reasoner_nano.yaml)读取视频和问题，训练模型自回归生成文本回答。沿用 [Edge 的 VideoPhy-2 数据与环境](../cosmos3_reasoner_edge/README.md)，使用 Transformers 4.57.1 和 NVIDIA Cosmos Framework `b52271d8`。冻结视觉主干，训练 merger、深层视觉投影、语言模型及输出头。八卡 FSDP2 在前向后重新分片词嵌入、各解码层和输出头，控制 FP32 主权重的显存开销。
+[独立配方](../../recipes/cosmos3_reasoner_nano.yaml)读取视频和问题，训练模型自回归生成文本回答。沿用 [Edge 的 VideoPhy-2 数据与环境](../cosmos3_reasoner_edge/README.md)，使用 Transformers 4.57.1 的 Qwen3-VL 及仓内预处理与学习率调度。冻结视觉主干，训练 merger、深层视觉投影、语言模型及输出头。八卡 FSDP2 在前向后重新分片词嵌入、各解码层和输出头，控制 FP32 主权重的显存开销。
 
 ## 权重
 

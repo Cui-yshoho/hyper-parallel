@@ -92,14 +92,16 @@ class TestReasoner(unittest.TestCase):
         recipe.processor = Mock()
         features = dict(input_ids=torch.arange(4), attention_mask=torch.ones(4), labels=torch.tensor([0, -100, 2, 3]),
                         video_grid_thw=torch.ones(1, 3), pixel_values_videos=torch.ones(8, 4))
-        recipe.processor.process.return_value = features
-        data, count = recipe.host_batch([{}])
-        self.assertEqual(count, 2)
-        self.assertEqual(data["labels"].shape, (1, 4))
-        self.assertEqual(data["video_grid_thw"].shape, (1, 3))
-        features["labels"][1:] = -100
-        with self.assertRaisesRegex(ValueError, "No supervised"):
-            recipe.host_batch([{}])
+        processor = Mock()
+        processor.process.return_value = features
+        with patch.dict("sys.modules", {"embodied.models.cosmos3_reasoner_edge.processor": processor}):
+            data, count = recipe.host_batch([{}])
+            self.assertEqual(count, 2)
+            self.assertEqual(data["labels"].shape, (1, 4))
+            self.assertEqual(data["video_grid_thw"].shape, (1, 3))
+            features["labels"][1:] = -100
+            with self.assertRaisesRegex(ValueError, "No supervised"):
+                recipe.host_batch([{}])
         backbone = torch.nn.Module()
         backbone.visual = torch.nn.Linear(3, 4)
         backbone.projector = torch.nn.Linear(4, 2)
@@ -107,6 +109,12 @@ class TestReasoner(unittest.TestCase):
         group = recipe.optimizer(Reasoner(backbone)).param_groups[0]
         self.assertEqual(group["betas"], (0.9, 0.95))
         self.assertEqual(set(group["params"]), set(backbone.projector.parameters()))
+
+    def test_independent_schedule(self):
+        recipe = Recipe.__new__(Recipe)
+        recipe.lr, recipe.horizon = 1e-6, 100
+        for step, factor in ((0, 0.05), (1, 0.24), (5, 1.), (100, 0.1)):
+            self.assertAlmostEqual(recipe.learning_rate(step) / recipe.lr, factor)
 
     def test_schedule_uses_completed_updates(self):
         cfg = load_config("smoke", ["training.accumulation=2"])
@@ -119,3 +127,33 @@ class TestReasoner(unittest.TestCase):
         recipe.learning_rate.assert_called_once_with(1)
         self.assertEqual(row["lr"], 2.4e-7)
         self.assertEqual(trainer.optimizer.param_groups[0]["lr"], row["lr"])
+
+
+class TestStandaloneVideoQA(unittest.TestCase):
+    """Preparation and source guards are available without model or NVIDIA packages."""
+
+    def test_archive_to_dialog(self):
+        from zipfile import ZipFile
+        from benchmarks.training.prepare_videophy2 import prepare
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "videophy2_training.csv").write_text(
+                "video_url,caption,pc\nhttps://example.org/a.mp4,first,3\nhttps://example.org/b.mp4,second,4\n"
+            )
+            with ZipFile(root / "videophy2_train.zip", "w") as archive:
+                archive.writestr("videophy2_train/b.mp4", b"clip")
+                archive.writestr("videophy2_train/a.mp4", b"other")
+            prepare(root, root / "dialogs", 1, True)
+            data = VideoDialogs(root / "dialogs")
+            self.assertEqual(data.rows[0]["id"], "conversation_0002")
+            dialog = json.loads((root / "dialogs" / data.rows[0]["conversation"]).read_text())["conversations"]
+            self.assertEqual(dialog[0]["content"][0]["video"], "video_0")
+            self.assertEqual(dialog[1]["content"][0]["text"], "4")
+
+    def test_source_identity(self):
+        from benchmarks.training.reasoner import source_info
+
+        source = source_info("world")
+        self.assertEqual(source["implementation"], "embodied")
+        self.assertRegex(source["sha256"], "^[a-f0-9]{64}$")

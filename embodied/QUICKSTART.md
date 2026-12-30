@@ -23,7 +23,7 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) 使用独立的 VideoPhy-2 视频问答配方。准备完整 Edge 快照和视频对话后，执行 `embodied-train cosmos3_reasoner_edge --check` 检查资产。
 
-[Cosmos3-Nano Reasoner](src/embodied/models/cosmos3_reasoner_nano/README.md) 使用完整 Nano 视觉语言权重和相同的对话格式。可从本地基座 DCP 恢复权重。两个 Reasoner 配方均直接进行文本回答 SFT。
+[Cosmos3-Nano Reasoner](src/embodied/models/cosmos3_reasoner_nano/README.md) 使用完整 Nano 视觉语言权重和相同的对话格式。可从本地基座 DCP 恢复权重。两个 Reasoner 配方均使用 Transformers 4.57.1 进行文本回答 SFT，训练与数据准备无需安装 Cosmos Framework。
 
 [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) 按视频和文本描述训练视频生成分支。使用单独的 Diffusers 环境，可导出并重载生成流水线。三个视频任务均不需要机器人数据。Edge Reasoner 的三方实测见[训练对照](benchmarks/training/REASONER.md)。
 

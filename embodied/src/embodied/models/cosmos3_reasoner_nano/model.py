@@ -53,4 +53,5 @@ class Recipe(VideoRecipe):
         )
         if any(info.values()):
             raise ValueError(f"Incomplete Cosmos3-Nano conversion: {info}")
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         return model.float().train()

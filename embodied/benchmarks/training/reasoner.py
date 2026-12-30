@@ -38,14 +38,30 @@ SDK_DIFF = "9c619bd36afb1cd4ae4c662ba05d8ec3a41c1b0edd98b844ab5169a55188385c"
 WORLD_BASE = "b52271d822c7559a255a7874011e6a2e115735fc"
 
 
+def world_source() -> dict:
+    """Fingerprint the installed WorldTrainer recipe and shared training code."""
+    import embodied
+
+    root = Path(embodied.__file__).resolve().parent
+    digest = hashlib.sha256()
+    for name in ("models/cosmos3_reasoner_edge/model.py", "models/cosmos3_reasoner_edge/backbone.py",
+                 "models/cosmos3_reasoner_edge/data.py", "models/cosmos3_reasoner_edge/processor.py", "trainer.py"):
+        digest.update(name.encode())
+        digest.update((root / name).read_bytes())
+    return dict(path=str(root), implementation="embodied", sha256=digest.hexdigest())
+
+
 def source_info(implementation: str) -> dict:
     """Check the code actually imported by this worker before assigning a result label."""
+    if implementation == "world":
+        return world_source()
+
     import cosmos_framework
 
     path = Path(cosmos_framework.__file__).resolve().parent.parent
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
     diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=path)
-    expected = WORLD_BASE if implementation == "world" else NVIDIA
+    expected = NVIDIA
     fingerprint = hashlib.sha256(diff).hexdigest()
     expected_diff = SDK_DIFF if implementation == "drivingsdk" else hashlib.sha256(b"").hexdigest()
     if commit != expected or fingerprint != expected_diff:
@@ -178,6 +194,11 @@ def run(args: argparse.Namespace) -> None:
                     print(f"Step {step + 1}: loss delta {loss - control['loss']:.8g}", flush=True)
                     if args.implementation == "world":
                         raise ValueError("WorldTrainer diverged from NVIDIA")
+                if args.implementation == "world":
+                    expected = torch.load(args.reference / f"{step + 1}.pt", map_location="cpu", weights_only=True)
+                    for key, probe in (("grad", probes_grad), ("update", probes_update)):
+                        if not torch.equal(expected[key], probe.cpu()):
+                            raise ValueError(f"Step {step + 1}: WorldTrainer {key} differs from NVIDIA")
 
 
 def main() -> None:

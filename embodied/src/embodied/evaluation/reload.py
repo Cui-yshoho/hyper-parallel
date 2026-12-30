@@ -58,6 +58,16 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
             raise ValueError("FastWAM needs --wan-path or ASSET_ROOT for the frozen Wan encoders")
         adapter = import_module("embodied.models.fastwam.model")
         policy, _, _ = adapter.load_export(path, wan_path, torch.device("cpu"))
+    elif model == "cosmos3_reasoner_edge":
+        policy = import_module("embodied.models.cosmos3_reasoner_edge.backbone").load_edge(path)
+    elif model == "cosmos3_reasoner_nano":
+        from transformers import Qwen3VLForConditionalGeneration
+
+        policy, info = Qwen3VLForConditionalGeneration.from_pretrained(
+            path, local_files_only=True, dtype=torch.float32, attn_implementation="sdpa", output_loading_info=True,
+        )
+        if any(info.values()):
+            raise ValueError(f"Incomplete Cosmos3-Nano export: {info}")
     elif model in ("openwam_alpha", "cosmos3_edge"):
         module = "openwam_alpha.checkpoint" if model == "openwam_alpha" else "cosmos3_edge.model"
         loader = import_module(f"embodied.models.{module}")
@@ -70,7 +80,8 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
 def main() -> None:
     """Verify deployment artifacts without initializing a training backend."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha", "cosmos3_edge", "pi05", "fastwam"])
+    parser.add_argument("model", choices=["smoke", "groot_n17", "openwam_alpha", "cosmos3_edge", "pi05", "fastwam",
+                                          "cosmos3_reasoner_edge", "cosmos3_reasoner_nano"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--wan-path", type=Path, help="Local Wan2.2 encoders for FastWAM")
     args = parser.parse_args()

@@ -25,11 +25,10 @@ from zipfile import ZipFile
 
 def prepare(source: Path, output: Path, limit: int, archive_order: bool) -> None:
     """Join media by relative URL and preserve the original one-based CSV row IDs."""
-    from cosmos_framework.scripts.reasoner.prepare_videophy2_from_hf import Args, _conversation_for_row
-
     if limit < 1:
         raise ValueError("Expected a positive number of videos")
-    args = Args(str(output.parent), "train")
+    # NVIDIA Cosmos Framework b52271d8 physical commonsense template (LICENSE.Cosmos).
+    prompt = Path(__file__).with_name("videophy2_pc.txt").read_text(encoding="utf-8")
     with (source / "videophy2_training.csv").open(encoding="utf-8", newline="") as file:
         rows = {"videophy2_train" + unquote(urlsplit(row["video_url"]).path): (i, row)
                 for i, row in enumerate(csv.DictReader(file), 1)}
@@ -48,9 +47,13 @@ def prepare(source: Path, output: Path, limit: int, archive_order: bool) -> None
             uid = f"conversation_{i:04d}"
             video = f"media/video_{i:04d}.mp4"
             text = f"text/{uid}.json"
-            dialog = _conversation_for_row(row, args)
-            if not dialog or not row["caption"].strip():
+            score = row["pc"].strip()
+            if score not in {"1", "2", "3", "4", "5"} or not row["caption"].strip():
                 raise ValueError(f"Missing supervision for {uid}")
+            dialog = {"conversations": [
+                {"role": "user", "content": [{"type": "video", "video": "video_0"}, {"type": "text", "text": prompt}]},
+                {"role": "assistant", "content": [{"type": "text", "text": score}]},
+            ]}
             (output / video).write_bytes(videos.read(key))
             (output / text).write_text(json.dumps(dialog), encoding="utf-8")
             dialogs.append(dict(id=uid, media=video, conversation=text))
