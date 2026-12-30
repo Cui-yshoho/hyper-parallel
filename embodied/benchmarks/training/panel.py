@@ -29,7 +29,7 @@ from .runner import _check_work, support
 from .suite import CONFIGS, PUBLISH_STEPS
 
 TEMPLATE = Path(__file__).with_name("EmbodiedBench.html")
-MODELS = ("pi05", "openwam_alpha", "fastwam", "cosmos3_edge")
+MODELS = ("groot_n17", "pi05", "openwam_alpha", "fastwam", "cosmos3_edge")
 
 
 def _read(path: Path):
@@ -97,7 +97,8 @@ def measure(root: Path) -> tuple:
     if model not in MODELS:
         raise ValueError(f"Unknown single-device panel model {model}")
     track = "reference" if plan["implementations"][0].endswith("_step") else "native"
-    expected = yaml.safe_load((CONFIGS / track / f"{model}.yaml").read_text(encoding="utf-8"))
+    recipe = "groot" if model == "groot_n17" else model
+    expected = yaml.safe_load((CONFIGS / track / f"{recipe}.yaml").read_text(encoding="utf-8"))
     expected["hardware"]["device"] = "npu"
     if track == "native" and plan.get("lr_mode") == "controlled":
         expected["lr_mode"] = "controlled"
@@ -151,7 +152,7 @@ def measure(root: Path) -> tuple:
         if records["plan"] != plan or records["implementation"] != name:
             raise ValueError(f"Archive mismatch for {model} {name}")
         validate_execution(plan, name, records)
-        if track == "native" and model != "pi05" and records["environment"].get("deterministic") is not True:
+        if track == "native" and model not in ("pi05", "groot_n17") and records["environment"].get("deterministic") is not True:
             raise ValueError("Missing deterministic WAM timing evidence")
         if track == "native" and records["effective_config"].get("lr_mode") != check.get("lr_mode"):
             raise ValueError("Accuracy and timing must use the same learning-rate mode")

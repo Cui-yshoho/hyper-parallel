@@ -42,11 +42,11 @@
 <td rowspan="9"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
-<td><strong>已接入</strong>　<a href="../src/embodied/models/groot_n17/model.py">数据集构建</a>依赖 LeRobot 训练配置。保留 Policy 与处理器，独立核对有效动作计数及优化器分组。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/groot_n17/model.py">配方</a>直接构建数据集和 AdamW，保留策略与处理器。通过 LeRobot 独立训练、Isaac 输入回放各 100 步对照和断点续训、导出重载。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
-<td><strong>已接入</strong>　保留<a href="../src/embodied/models/pi05/model.py">策略与处理器</a>。分开回归 LeRobot 的 7 维和 OpenPI 的 32 维损失口径。</td>
+<td><strong>独立训练已验证</strong>　保留<a href="../src/embodied/models/pi05/model.py">策略与处理器</a>。LeRobot 7 维独立训练和 OpenPI 32 维输入回放分别通过 100 步对照。已核对断点、重载和窗口 96 动作预测。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>WM</strong></td>

@@ -103,38 +103,39 @@ const source = {
 const measured = {
   "pi05": {
     "native": {
-      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "source": "2026-12-30 · 独立训练",
       "steps": 100,
       "runs": {
         "reference": [
           [
-            22.333819310180843,
+            23.149084286764264,
             24133722624
           ],
           [
-            22.985899922437966,
+            22.4380291858688,
             24133722624
           ],
           [
-            22.238680766895413,
+            22.351890007965267,
             24133722624
           ]
         ],
         "worldtrainer": [
           [
-            24.226269386708736,
+            22.665902079083025,
             24133722624
           ],
           [
-            23.955163051374257,
+            24.45017246901989,
             24133722624
           ],
           [
-            23.78894187975675,
+            23.310793820768595,
             24133722624
           ]
         ]
-      }
+      },
+      "tuning": {}
     },
     "reference": {
       "source": "2026-12-26 · 2c2c6fe5 + 当轮适配",
@@ -171,35 +172,35 @@ const measured = {
       }
     },
     "official": {
-      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "source": "2026-12-30 · 独立训练",
       "steps": 100,
       "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
       "runs": {
         "reference": [
           [
-            17.2967839948833,
+            17.505784624256194,
             20078895104
           ],
           [
-            18.110682675614953,
+            17.196768785826862,
             20078895104
           ],
           [
-            17.10017623845488,
+            17.687929677776992,
             20078895104
           ]
         ],
         "worldtrainer": [
           [
-            14.078601096756756,
+            14.831753592006862,
             24132143616
           ],
           [
-            14.218542121350765,
+            13.861638662405312,
             24132143616
           ],
           [
-            13.984981737099588,
+            14.102987794205546,
             24132143616
           ]
         ]
@@ -429,39 +430,74 @@ const measured = {
   },
   "groot_n17": {
     "official": {
-      "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
+      "source": "2026-12-30 · 独立训练",
       "steps": 100,
       "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
       "runs": {
         "reference": [
           [
-            18.861823190003633,
+            20.631190325133502,
             33234963456
           ],
           [
-            19.881509074941278,
+            17.56550651974976,
             33234963456
           ],
           [
-            20.64360263105482,
+            19.515819990076125,
             33234963456
           ]
         ],
         "worldtrainer": [
           [
-            21.935390090569854,
+            21.173085284419358,
             33234964480
           ],
           [
-            20.245211770758033,
+            19.823777187615633,
             33234964480
           ],
           [
-            20.24875064380467,
+            19.41466635838151,
             33234964480
           ]
         ]
       }
+    },
+    "native": {
+      "source": "2026-12-30 · 独立训练",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            28.753669291734695,
+            33234994176
+          ],
+          [
+            29.951246640644968,
+            33234994176
+          ],
+          [
+            27.81569294631481,
+            33234994176
+          ]
+        ],
+        "worldtrainer": [
+          [
+            31.553723638877273,
+            33231768576
+          ],
+          [
+            29.410879435949028,
+            33231768576
+          ],
+          [
+            28.93112719245255,
+            33231768576
+          ]
+        ]
+      },
+      "tuning": {}
     }
   },
   "cosmos3_reasoner_edge": {
@@ -502,7 +538,7 @@ const measured = {
   }
 };
 const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano', 'cosmos3_reasoner_edge'];
-const upstream = ['', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
+const upstream = ['LeRobot', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
 const driving = {
   "groot_n17": {
     "track": "official",
@@ -510,29 +546,29 @@ const driving = {
     "baseline": {
       "reference": [
         [
-          18.861823190003633,
+          20.631190325133502,
           33234963456
         ],
         [
-          19.881509074941278,
+          17.56550651974976,
           33234963456
         ],
         [
-          20.64360263105482,
+          19.515819990076125,
           33234963456
         ]
       ],
       "worldtrainer": [
         [
-          21.935390090569854,
+          21.173085284419358,
           33234964480
         ],
         [
-          20.245211770758033,
+          19.823777187615633,
           33234964480
         ],
         [
-          20.24875064380467,
+          19.41466635838151,
           33234964480
         ]
       ]
@@ -555,7 +591,7 @@ const driving = {
     "mean_signed": 0.007669626673062643,
     "first_diff": 1,
     "probe_match": false,
-    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+    "source": "2026-12-30 · 独立训练"
   },
   "pi05": {
     "track": "official",
@@ -563,29 +599,29 @@ const driving = {
     "baseline": {
       "reference": [
         [
-          17.2967839948833,
+          17.505784624256194,
           20078895104
         ],
         [
-          18.110682675614953,
+          17.196768785826862,
           20078895104
         ],
         [
-          17.10017623845488,
+          17.687929677776992,
           20078895104
         ]
       ],
       "worldtrainer": [
         [
-          14.078601096756756,
+          14.831753592006862,
           24132143616
         ],
         [
-          14.218542121350765,
+          13.861638662405312,
           24132143616
         ],
         [
-          13.984981737099588,
+          14.102987794205546,
           24132143616
         ]
       ]
@@ -608,7 +644,7 @@ const driving = {
     "mean_signed": 1.7539908488591512e-09,
     "first_diff": 1,
     "probe_match": false,
-    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+    "source": "2026-12-30 · 独立训练"
   },
   "fastwam": {
     "track": "native",
@@ -913,7 +949,7 @@ function render(){
     if(id==='fastwam' && item?.tuning?.resident_encoders?.includes('text_encoder') && item.tuning.loader?.num_workers>0)
       types.native='单卡 · 常驻 + 预取';
     if(extra.length && sdk?.track==='native')types.native='历史 · 含 DrivingSDK';
-    const options=Object.keys(types).filter(k=>measured[id]?.[k]||(!i&&runs[k])).concat(extra);
+    const options=Object.keys(types).filter(k=>measured[id]?.[k]||(!i&&runs[k]&&!(k==='single'&&measured[id]?.native))).concat(extra);
     const label=k=>types[k]||k.slice('native/'.length);
     const selector=document.createElement('select');
     selector.setAttribute('aria-label',names[i]+' 对照');

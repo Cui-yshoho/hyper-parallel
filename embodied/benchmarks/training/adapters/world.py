@@ -49,8 +49,8 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
         if "resident_encoders" in plan:
             options["resident_encoders"] = plan["resident_encoders"]
         options.update({f"loader.{key}": value for key, value in plan.get("loader", {}).items()})
-    if diagnostic and plan["model"] == "groot_n17":
-        # The independent LeRobot diagnostic uses a sequential sampler.
+    if (diagnostic or trajectory) and plan["model"] == "groot_n17":
+        # The explicit Spatial order already encodes the shuffle.
         options["training.shuffle"] = False
     cfg = load_config(plan["model"], [f"{key}={value}" for key, value in options.items()])
     cfg["output_dir"] = str(output)
@@ -117,7 +117,15 @@ def run(plan: dict, name: str, output: Path, *, diagnostic: bool = False, trajec
             def observe(samples, *args, **kwargs):
                 if method == "prepare_inputs":
                     observed.append(supervision(plan["model"], samples))
-                result = original(samples, *args, **kwargs)
+                if trajectory and plan["model"] == "groot_n17":
+                    from ..native_trace import _seed
+
+                    # Match the diagnostic seeds for the stochastic processor and the flow draws.
+                    _seed(seed + trainer.step)
+                    result = original(samples, *args, **kwargs)
+                    _seed(seed + trainer.step)
+                else:
+                    result = original(samples, *args, **kwargs)
                 if method != "prepare_inputs":
                     observed.append(supervision(plan["model"], result[0]))
                 return result

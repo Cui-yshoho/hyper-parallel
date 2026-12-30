@@ -133,7 +133,7 @@ def main() -> None:
     if args.spatial and args.steps < PUBLISH_STEPS and args.phase == "both":
         parser.error("Use --phase accuracy for short Spatial diagnostics, or run at least 100 steps")
     if args.spatial and (args.track != "native" or args.device != "npu" or args.atol or args.rtol
-                         or not set(args.models) <= {"pi05", "fastwam", "openwam_alpha", "cosmos3_edge"}):
+                         or not set(args.models) <= set(MODELS)):
         parser.error("--spatial requires --device npu and native Spatial models at zero tolerance")
     if args.resident_encoders:
         from embodied.config import validate_residency

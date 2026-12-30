@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -126,6 +126,22 @@ python -m benchmarks.training.cosmos3_nano --accuracy-steps 100 --output outputs
 python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HEAD)" \
   --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
 ```
+
+<a id="vla-standalone"></a>
+### GR00T 和 π0.5 独立训练 · 2026-12-30
+
+在 `9695c2f6` 上共用仓内 [LIBERO 动作窗口](../../src/embodied/data/libero.py)。候选环境复用 LeRobot `b07adcc5` 的数据集、策略与处理器，不含 LeRobot 训练脚本、Isaac-GR00T 或 OpenPI。GR00T 配方直接创建 PyTorch AdamW，沿用策略的衰减分组和图像统计。参考进程使用各自原生环境。复跑见 [GR00T](../../src/embodied/models/groot_n17/README.md#复现训练对照)、[π0.5](../../src/embodied/models/pi05/README.md#复现训练对照) 和上方回放计时命令。
+
+| 任务 | 对照范围 | 样本/秒，参考 / 本项目 | 本项目相对吞吐 | 毫秒/步，参考 / 本项目 | 峰值 GiB，参考 / 本项目 |
+|---|---|---:|---:|---:|---:|
+| GR00T · LeRobot | 独立在线 | 1.739 / 1.700 | −2.2% | 575.1 / 588.2 | 30.953 / 30.949 |
+| GR00T · Isaac-GR00T `83485ee4` | 模型输入回放 | 2.562 / 2.522 | −1.6% | 390.3 / 396.5 | 30.952 / 30.952 |
+| π0.5 · LeRobot，7 维 | 独立在线 | 2.228 / 2.145 | −3.7% | 448.8 / 466.2 | 22.476 / 22.476 |
+| π0.5 · OpenPI `215abfb2`，32 维 | 模型输入回放 | 2.856 / 3.545 | +24.1% | 350.1 / 282.1 | 18.700 / 22.475 |
+
+- 单卡 Ascend 910、全局 batch 1、种子 42、受控学习率。四组均通过 100 步零容差更新抽检和终点全量参数检查。GR00T 独立在线首末步损失 1.351250 和 1.334174，π0.5 为 1.485070 和 0.263913。训练数值一致不代表长期收敛或策略成功率。
+- 各侧独立启动三轮，预热 10 步、计时 50 步，报告中位数与最大已分配显存。独立在线的每轮 60 步损失也与精度轨迹的相应窗口一致。回放只比较已处理输入之后的执行，面板的 DrivingSDK 保留原回放数据，已重新核验输入摘要、权重和采样计划。不同实验可能共享主机和存储。
+- 分别连续训练两步，并从第一步保存的断点恢复到第二步。模型、Adam 两阶矩、参数组和随机状态逐项相同。GR00T 与 π0.5 导出后均严格重载，π0.5 在窗口 96 预测 50 步动作，14 步有效。本次未复测闭环。
 
 <a id="fastwam-standalone"></a>
 ### Fast-WAM 独立训练 · 2026-12-30

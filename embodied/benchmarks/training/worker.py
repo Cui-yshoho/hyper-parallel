@@ -98,7 +98,7 @@ def main() -> None:
         if not native or plan["hardware"]["devices"] != 1:
             raise ValueError("Trajectories require two native single-device runs")
         if not diagnostic and (plan["hardware"]["device"] != "npu" or plan["batch"]["global"] != 1
-                               or plan["model"] not in ("pi05", "openwam_alpha", "fastwam", "cosmos3_edge")):
+                               or plan["model"] not in ("groot_n17", "pi05", "openwam_alpha", "fastwam", "cosmos3_edge")):
             raise ValueError("Expected a single-device Spatial timing plan")
         result = run(plan, name, output, diagnostic=diagnostic, trajectory=True)
         if not diagnostic:

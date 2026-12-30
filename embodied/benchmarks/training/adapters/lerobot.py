@@ -108,6 +108,10 @@ def observe(native, argv: list[str], plan: dict, output: Path, trace=None, *, sp
             if trace:
                 trace.source(batch)
                 trace.seed_preprocessing()
+            elif spatial and plan["model"] == "groot_n17":
+                from ..native_trace import _seed
+
+                _seed(plan["seed"] + len(rows))
             if start is not None:
                 counts.append(len(batch["index"]))
             yield batch
@@ -167,7 +171,6 @@ def run(plan: dict, name: str, output: Path, *, diagnostic=False, trajectory=Fal
 def _pi05_runtime(native, policy_cls, accelerator, spatial=None):
     """Use the same converted weights, host normalization and expert optimizer in both phases."""
     build = native.make_optimizer_and_scheduler
-    prepare = accelerator.prepare
 
     def fixed_expert(cfg, policy):
         backbone = policy.model.paligemma_with_expert
@@ -182,9 +185,20 @@ def _pi05_runtime(native, policy_cls, accelerator, spatial=None):
             group["foreach"] = False
         return optimizer, scheduler
 
+    # LEROBOT_PI05_PATH is already converted. A second OpenPI remap can drop weights.
+    with patch.object(policy_cls, "use_native_pretrained_loader", True), \
+            patch.object(native, "make_optimizer_and_scheduler", fixed_expert), \
+            _host_batches(accelerator, spatial):
+        yield
+
+
+@contextmanager
+def _host_batches(accelerator, spatial):
+    """Keep raw observations on the host until policy preprocessing, as in accuracy runs."""
+    prepare = accelerator.prepare
+
     def host_batches(acc, *args, **kwargs):
         if len(args) >= 3 and isinstance(args[1], torch.optim.Optimizer):
-            # The last π0.5 processor moves normalized inputs to the training device.
             loader = args[2]
             if spatial is not None:
                 from ..trajectory import spatial_order
@@ -195,10 +209,7 @@ def _pi05_runtime(native, policy_cls, accelerator, spatial=None):
             kwargs["device_placement"] = [None, None, False] + [None] * (len(args) - 3)
         return prepare(acc, *args, **kwargs)
 
-    # LEROBOT_PI05_PATH is already converted. A second OpenPI remap can drop weights.
-    with patch.object(policy_cls, "use_native_pretrained_loader", True), \
-            patch.object(native, "make_optimizer_and_scheduler", fixed_expert), \
-            patch.object(accelerator, "prepare", host_batches):
+    with patch.object(accelerator, "prepare", host_batches):
         yield
 
 
@@ -228,6 +239,11 @@ def native_runtime(plan, *, spatial_output=None):
             stack.enter_context(_pi05_runtime(lerobot_train, PI05Policy, Accelerator, spatial))
         if plan["model"] == "groot_n17":
             from lerobot.policies.groot import processor_groot
+
+            if spatial_output is not None:
+                from accelerate import Accelerator
+
+                stack.enter_context(_host_batches(Accelerator, (plan, spatial_output)))
 
             processor = Path(os.environ["ASSET_ROOT"]) / "hf_weights/Cosmos-Reason2-2B-processor"
             if processor.is_dir():

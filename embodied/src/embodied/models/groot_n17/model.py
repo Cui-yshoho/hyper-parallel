@@ -19,10 +19,10 @@ from pathlib import Path
 
 import torch
 from huggingface_hub import save_torch_state_dict
-from lerobot.configs.default import DatasetConfig
-from lerobot.configs.train import TrainPipelineConfig
-from lerobot.datasets.factory import make_dataset
 from lerobot.policies.factory import make_policy, make_policy_config, make_pre_post_processors
+from lerobot.utils.constants import IMAGENET_STATS
+
+from ...data.libero import action_windows
 
 
 class Recipe:
@@ -40,9 +40,12 @@ class Recipe:
             embodiment_tag=cfg["model_args"].get("embodiment_tag", "libero_sim"),
             use_flash_attention=False, optimizer_fused=False,
         )
-        dataset = DatasetConfig(repo_id="nvidia/LIBERO_LeRobot_v3", root=cfg["data"]["path"], video_backend="pyav")
-        self.dataset = make_dataset(TrainPipelineConfig(dataset=dataset, policy=config))
+        self.dataset = action_windows(Path(cfg["data"]["path"]), config, return_uint8=True)
         meta = self.dataset.meta
+        for key in meta.camera_keys:
+            if key not in meta.depth_keys:
+                meta.stats.setdefault(key, {}).update(
+                    {k: torch.tensor(v, dtype=torch.float32) for k, v in IMAGENET_STATS.items()})
         for feature in meta.features.values():
             if feature.get("names") == ["height", "width", "rgb"]:
                 feature["names"][-1] = "channels"
@@ -72,7 +75,10 @@ class Recipe:
 
     def optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
         """Use LeRobot's native decay groups."""
-        return model.config.get_optimizer_preset().build(model.get_optim_params())
+        cfg = model.config
+        return torch.optim.AdamW(model.get_optim_params(), lr=cfg.optimizer_lr, betas=cfg.optimizer_betas,
+                                 eps=cfg.optimizer_eps, weight_decay=cfg.optimizer_weight_decay,
+                                 fused=cfg.optimizer_fused)
 
     def export(self, state: dict, path: Path, step: int) -> None:
         """Export the native LeRobot policy and preprocessing pipelines."""

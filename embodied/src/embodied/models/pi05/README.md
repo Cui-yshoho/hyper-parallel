@@ -4,7 +4,7 @@
 
 ## 环境与资产
 
-训练使用 LeRobot `b07adcc5` 的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。在 `$ASSET_ROOT` 下准备以下内容。
+训练使用 LeRobot `b07adcc5` 的数据集、π0.5 策略和处理器组件、Transformers 5.22.2 和 PaliGemma 分词器。无需 LeRobot 训练脚本或 OpenPI 源码。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/pi05_libero_base/` 放 OpenPI 格式的基座，`hf_weights/pi05-paligemma-tokenizer/` 放分词器。
 - `data/LIBERO_LeRobot_v3/libero_spatial/` 需要双相机数据和 `meta/pi05_stats.json`。用训练集统计状态与动作各维的 q01、q99。腕部相机映射为 `image2`。
@@ -33,7 +33,7 @@ python -m benchmarks.training.official capture --model openpi --steps 100 --outp
 "$OPENPI_PYTHON" -m benchmarks.training.official compare --output "$capture"
 ```
 
-另测 LeRobot 独立在线训练时，先生成参考权重，再将下方命令放在同一终端执行。
+另测 LeRobot 独立在线训练时，先在参考环境中生成参考权重与数据视图。保留原数据集，视图的 `meta/stats.json` 补入与 `pi05_stats.json` 相同的 q01 和 q99。
 
 ```bash
 python -m benchmarks.training.prepare_pi05 --output outputs/pi05/assets
@@ -41,15 +41,15 @@ export ASSET_ROOT="$PWD/outputs/pi05/assets"
 export LEROBOT_PI05_PATH="$ASSET_ROOT/lerobot_pi05"
 ```
 
-在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
+在项目环境中沿用上述资产变量并设置 `LEROBOT_PYTHON` 指向参考环境解释器。在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
 
 ```bash
 (
   set -e
   plan=benchmarks/training/configs/native/pi05.yaml
-  python -m benchmarks.training.accuracy "$plan" --trajectory --steps 100 --timeout 7200 --output outputs/pi05/accuracy
+  python -m benchmarks.training.accuracy "$plan" --reference-python "$LEROBOT_PYTHON" --trajectory --steps 100 --timeout 7200 --output outputs/pi05/accuracy
   python -m benchmarks.training.trajectory_check outputs/pi05/accuracy
-  python -m benchmarks.training.runner "$plan" --spatial --output outputs/pi05/performance
+  python -m benchmarks.training.runner "$plan" --reference-python "$LEROBOT_PYTHON" --spatial --output outputs/pi05/performance
 )
 ```
 

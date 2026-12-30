@@ -65,6 +65,15 @@ class TestRunner(unittest.TestCase):
         _check_work(plan, self.root, results, spatial=False)
         self.assertEqual([results[k]["status"] for k in names], ["inconclusive"] * 2)
 
+    def test_groot_spatial_requires_timing_evidence(self):
+        """The legacy GR00T single-card path cannot stand in for a Spatial timing run."""
+        names = ["lerobot", "torch"]
+        plan = dict(model="groot_n17", implementations=names, hardware=dict(device="npu"),
+                    measurement=dict(warmup=1, updates=1, repeats=3))
+        results = {name: dict(status="measured") for name in names}
+        _check_work(plan, self.root, results, spatial=True)
+        self.assertEqual([results[k]["status"] for k in names], ["inconclusive"] * 2)
+
     def test_spatial_schedule_must_match_archive_and_both_sides(self) -> None:
         """Equal supervision counts alone cannot prove equal windows."""
         names = ["openwam", "torch"]

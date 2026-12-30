@@ -215,7 +215,7 @@ def _check_spatial_losses(plan, root):
 def _check_work(plan, root, results, *, spatial=True):
     """Require evidence for the requested sampling mode, even if both archives omit it."""
     names = plan["implementations"]
-    if (names[0] not in ("lerobot", "openwam", "fastwam") or plan["model"] == "groot_n17"
+    if (names[0] not in ("lerobot", "openwam", "fastwam") or (not spatial and plan["model"] == "groot_n17")
             or plan["hardware"]["device"] != "npu" or len(names) != 2
             or any(results[name]["status"] != "measured" for name in names)):
         return
@@ -265,7 +265,7 @@ def main() -> None:
     plan = yaml.safe_load(source)
     validate_plan(plan)
     if args.spatial and (plan["implementations"] != [REFERENCES.get(plan["model"], "").removesuffix("_step"), "torch"]
-                         or plan["model"] not in ("pi05", "fastwam", "openwam_alpha", "cosmos3_edge")
+                         or plan["model"] not in ("groot_n17", "pi05", "fastwam", "openwam_alpha", "cosmos3_edge")
                          or plan["hardware"]["device"] != "npu" or plan["batch"]["global"] != 1):
         parser.error("--spatial requires a native LIBERO single-NPU plan with batch 1")
     if args.timeout <= 0 or any(k in os.environ for k in ("RANK", "WORLD_SIZE", "LOCAL_RANK")):

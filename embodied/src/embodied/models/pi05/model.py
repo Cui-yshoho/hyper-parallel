@@ -21,12 +21,13 @@ from pathlib import Path
 
 import torch
 from lerobot.configs.policies import PreTrainedConfig
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.policies.pi05.modeling_pi05 import PI05Policy
 from lerobot.processor.rename_processor import RenameObservationsProcessorStep
 from safetensors.torch import load_file, save_file
 from transformers.initialization import no_init_weights
+
+from ...data.libero import action_windows as build_data
 
 
 def load_policy(path: Path, tokenizer: str | None = None) -> PI05Policy:
@@ -46,14 +47,6 @@ def load_policy(path: Path, tokenizer: str | None = None) -> PI05Policy:
         weights = policy._convert_openpi_state_dict(weights)
     policy.load_state_dict(weights, strict=True)
     return policy
-
-
-def build_data(root: Path, config):
-    """Read the action horizon specified by the policy."""
-    fps = json.loads((root / "meta/info.json").read_text())["fps"]
-    times = {"action": [i / fps for i in config.action_delta_indices]}
-    return LeRobotDataset("nvidia/LIBERO_LeRobot_v3", root=root, delta_timestamps=times,
-                          video_backend="pyav", return_uint8=False)
 
 
 class Objective(torch.nn.Module):
