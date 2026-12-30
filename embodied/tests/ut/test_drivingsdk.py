@@ -16,6 +16,8 @@
 """Regression checks for the separately reported DrivingSDK timings."""
 
 import json
+import math
+import re
 import shutil
 import tempfile
 import unittest
@@ -23,6 +25,32 @@ from pathlib import Path
 from unittest.mock import patch
 
 from benchmarks.training.drivingsdk import COMMITS, report
+from benchmarks.training.panel import TEMPLATE
+
+
+class TestDrivingPanel(unittest.TestCase):
+    """Prevent an updated two-way baseline from silently dropping a model's SDK column."""
+
+    def test_default_tracks_have_verified_sdk_runs(self) -> None:
+        """Require every published default to have its own matching pair and three SDK measurements."""
+        html = TEMPLATE.read_text(encoding="utf-8")
+
+        def table(name):
+            return json.loads(re.search(rf"^const {name} = (.*?);$", html, re.MULTILINE | re.DOTALL).group(1))
+
+        measured, driving = table("measured"), table("driving")
+        self.assertEqual(set(measured), set(driving))
+        for model, tracks in measured.items():
+            with self.subTest(model=model):
+                key = next(name for name in ("official", "native", "reference") if name in tracks)
+                sdk = driving[model]
+                self.assertEqual(sdk["track"], key)
+                self.assertEqual(sdk["source"], tracks[key]["source"])
+                self.assertEqual(sdk["baseline"], tracks[key]["runs"])
+                self.assertEqual(len(sdk["runs"]), 3)
+                for elapsed, peak in sdk["runs"]:
+                    self.assertTrue(math.isfinite(elapsed) and elapsed > 0 and peak > 0)
+                self.assertTrue(math.isfinite(sdk["max_abs"]) and sdk["max_abs"] >= 0)
 
 
 class TestDrivingSDK(unittest.TestCase):

@@ -91,7 +91,7 @@ Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 
 
 ### DrivingSDK 补丁版对照
 
-[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。主表仅在配方和原始计时记录匹配时显示补丁版结果。原参考端和 WorldTrainer 通过的精度检查范围保持不变。
+[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。六个模型的默认配置均有 DrivingSDK 实测。切换到不同的对照方式时，DrivingSDK 列保留已验证配置的测量值并标注“另测”。例如 GR00T 切换到 8 卡 DDP 后，该列仍按 Isaac 单卡输入回放的全局 batch 1 计算。损失差始终相对补丁对应的参考实现，不能据此判定其他配方的精度。
 
 ### 复跑与更新面板
 
@@ -161,7 +161,7 @@ python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HE
 python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/resident.html outputs/text/fastwam outputs/both/openwam_alpha
 ```
 
-`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。主面板只展示 Fast-WAM 吞吐最高的已验证配置，其他配置保留在[实测表](#fastwam-performance)中。更新时使用 `--merge` 覆盖原生结果。需要在本地比较多组配置时可另加 `--variant` 命名。DrivingSDK 只与来源和三轮数据均匹配的结果同列显示。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
+`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。主面板只展示 Fast-WAM 吞吐最高的已验证配置，其他配置保留在[实测表](#fastwam-performance)中。更新时使用 `--merge` 覆盖原生结果。需要在本地比较多组配置时可另加 `--variant` 命名。更新基线后，DrivingSDK 记录需要与对应配方的来源及三轮数据匹配。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
 
 普通两步自测只用于排查。新发布的单卡原生结果要求 Spatial 轨迹，其他面板路径也至少验证 100 步。零学习率步骤允许权重不变，整个验证窗口仍须有真实更新。工作量或资产不匹配、缺失更新和证据不足均阻止发布。热路径的主机计时包含异步等待，不可直接相加。驻留时对应的迁入、迁出字段应消失，`conditioning_host_ms` 仍保留。
 

@@ -36,6 +36,8 @@ tbody tr:hover{background:#f6f7fb}
 .rel{display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:14px}
 .rel b{width:66px}
 #grid{overflow:auto;margin-bottom:32px}
+.sdk-scope{color:#825416;white-space:normal}
+#sdk-note{margin:-16px 0 24px;color:var(--muted);font-size:13px}
 @media(max-width:960px){th,td{padding:12px 8px}td{font-size:14px}.hero svg{height:auto}}
 @media(max-width:760px){
 nav{height:49px;font-size:17px}.hero{padding:22px 0}h1{font-size:clamp(23px,6vw,38px);margin-bottom:0}.unit{font-size:11px}.tabs{gap:15px}button{font-size:14px}
@@ -48,7 +50,8 @@ td:nth-child(2){text-align:right}td small{margin:0}td[data-title]:before{display
 <header><nav><b>Embodied<span>Bench</span></b><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training">GitHub ↗</a></nav></header>
 <main><div class="hero"><div><h1>Training <span>Benchmark</span></h1></div><svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
 <div class="bar"><div class="tabs"><button>吞吐量</button><button>步时</button><button>显存</button><button>精度</button></div><div class="unit"></div></div>
-<div id="grid" aria-live="polite"></div></main>
+<div id="grid" aria-live="polite"></div>
+<p id="sdk-note" hidden>“另测”数据与当前行配置不同，仅供参考。损失差按标注配置对应的参考实现计算。</p></main>
 <script>
 const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano'];
 const official = ['Isaac-GR00T', 'OpenPI'];
@@ -577,44 +580,44 @@ const driving = {
     "baseline": {
       "reference": [
         [
-          94.81172414217144,
+          95.17942712828517,
           61169105920
         ],
         [
-          97.07640184648335,
+          96.084632887505,
           61169105920
         ],
         [
-          96.75323247816414,
+          95.80933307297528,
           61169105920
         ]
       ],
       "worldtrainer": [
         [
-          155.0268159462139,
-          49808179200
+          99.94389357604086,
+          61170123776
         ],
         [
-          173.03160936385393,
-          49808179200
+          96.00454566627741,
+          61170123776
         ],
         [
-          157.46395713463426,
-          49808179200
+          100.76947034988552,
+          61170123776
         ]
       ]
     },
     "runs": [
       [
-        73.72858857363462,
+        71.29060418531299,
         61167005696
       ],
       [
-        68.7629022449255,
+        63.68993830308318,
         61167005696
       ],
       [
-        73.42624283581972,
+        73.72815654613078,
         61167005696
       ]
     ],
@@ -622,7 +625,8 @@ const driving = {
     "mean_signed": -0.08928947976479927,
     "first_diff": 1,
     "probe_match": null,
-    "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配"
+    "source": "2026-12-29 · 2366e622 + Fast-WAM 文本编码优化",
+    "measured_at": "2026-12-30"
   },
   "openwam_alpha": {
     "track": "native",
@@ -785,15 +789,16 @@ const driving = {
   }
 };
 
-function matchedDriving(active, trackKey) {
-  const item = driving[ids[model]];
-  if (!active || !item || item.track !== trackKey || active.source !== item.source) return null;
+// Validate each SDK measurement against its own paired runs, even when viewing another track.
+function matchedDriving(id) {
+  const item = driving[id], active = measured[id]?.[item?.track];
+  if (!item || !active || active.source !== item.source) return null;
   return ['reference', 'worldtrainer'].every(key =>
     JSON.stringify(active.runs[key]) === JSON.stringify(item.baseline[key])) ? item : null;
 }
 
 
-let model=0,metric=0;
+let metric=0;
 const variants=id=>Object.keys(measured[id]||{}).filter(k=>k.startsWith('native/'));
 const chosen=ids.map(id=>{
   const tracks=measured[id]||{},extra=variants(id);
@@ -811,15 +816,14 @@ function render(){
   const accuracy=metric===3;
   const headings=['模型','参考实现',...(accuracy?['更新抽检步数','DrivingSDK · 60 步最大 |ΔLoss|','WorldTrainer · 更新抽检','LIBERO · 双方各']:['参考值','DrivingSDK','WorldTrainer','相对参考值'])];
   const rows=ids.map((id,i)=>{
-    model=i;
     const key=chosen[i],nano=i===5,ddp=key==='ddp',old=ddp||key==='single';
-    const item=measured[id]?.[key],sdk=matchedDriving(item,key);
+    const item=measured[id]?.[key],sdk=matchedDriving(id);
     const ref=old?'LeRobot':key==='official'?official[i]:upstream[i];
     const types={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:nano?'8 卡 FSDP2 · 共享执行器':'单卡 · 共享输入',ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
     const extra=variants(id);
     if(id==='fastwam' && item?.tuning?.resident_encoders?.includes('text_encoder') && item.tuning.loader?.num_workers>0)
       types.native='单卡 · 常驻 + 预取';
-    if(extra.length && matchedDriving(measured[id].native,'native'))types.native='历史 · 含 DrivingSDK';
+    if(extra.length && sdk?.track==='native')types.native='历史 · 含 DrivingSDK';
     const options=Object.keys(types).filter(k=>measured[id]?.[k]||(!i&&runs[k])).concat(extra);
     const label=k=>types[k]||k.slice('native/'.length);
     const selector=document.createElement('select');
@@ -829,8 +833,10 @@ function render(){
     const pick=options.length>1||extra.length?selector.outerHTML:types[key]||'—';
     const data=old?runs[key]:item?.runs;
     const batch=ddp?16:nano?8:1;
-    const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,batch);
-    return {name:names[i],pick,ref,base,wt,patch,diff:base&&wt?100*(wt/base-1):null,
+    const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,nano?8:1);
+    const sdkLabel=sdk && sdk.track!==key
+      ? (sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
+    return {name:names[i],pick,ref,base,wt,patch,sdkLabel,diff:base&&wt?100*(wt/base-1):null,
       checks:[ddp?'1,500':old?'100':item?.steps??'—',sdk?Number(sdk.max_abs.toPrecision(4)):'—',item||old?'一致':'—',ddp?'18 / 100':old?'0 / 100':'—']};
   });
   const fmt=x=>x==null?'—':x.toFixed([3,1,3][metric]);
@@ -838,8 +844,10 @@ function render(){
     const d=r.diff;
     const delta=d===null?'—':'<div class="rel"><b>'+(Math.abs(d)<0.005?'0.00':(d>0?'+':'')+d.toFixed(2))+'%</b></div>';
     const fields=accuracy?r.checks:[fmt(r.base),fmt(r.patch),fmt(r.wt),delta];
+    if(r.sdkLabel)fields[1]+='<small class="sdk-scope">'+r.sdkLabel+'</small>';
     return '<tr><td>'+r.name+'</td><td>'+r.ref+'<small>'+r.pick+'</small></td>'+fields.map((v,i)=>'<td data-title="'+headings[i+2]+'" class="'+(i===2?'wt':'')+'">'+v+'</td>').join('')+'</tr>';
   }).join('')+'</tbody></table>';
+  q('#sdk-note').hidden=!rows.some(r=>r.sdkLabel);
 }
 q('#grid').onchange=e=>{chosen[+e.target.dataset.index]=e.target.value;render();q('[data-index="'+e.target.dataset.index+'"]')?.focus()};
 document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{metric=i;render()});

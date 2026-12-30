@@ -4,6 +4,16 @@
 
 本轮以 [DrivingSDK 7a93fc02](https://gitcode.com/Ascend/DrivingSDK/tree/7a93fc026bce5949a2263d1cc341968486dcfa61/model_examples) 的补丁为第三种实现，复用 EmbodiedBench 的数据、权重和计时方法。原参考端和 WorldTrainer 沿用[同日通过 100 步精度对照的记录](../README.md#training-performance-1228)。补丁版单独记录，未替换正式基线。
 
+## 2026-12-30 Fast-WAM 补测
+
+主面板的 Fast-WAM 行采用这次补测，其余五行沿用下方 12 月 28 日的实测。切换其他对照方式时，标注“另测”的数字保留 DrivingSDK 自己的设备数、全局 batch 和计时范围。GR00T 对应 Isaac 单卡回放，π0.5 对应 OpenPI 单卡 32 维回放，OpenWAM-α 和 Edge 对应单卡端到端训练。
+
+| 模型 | 原参考 | WorldTrainer | DrivingSDK | WT 相对补丁版 | 补丁版毫秒/步 | 补丁版峰值 GiB | 最大绝对差 | 有符号均值 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast-WAM | 0.522 | 0.500 | 0.701 | -28.67% | 1425.8 | 56.966 | 1.431 | -0.08929 |
+
+复用 [12 月 29 日常驻加预取的双端基线](../README.md#fastwam-performance)，本次只重跑 DrivingSDK。三个独立单卡进程使用相同的训练计划、资产和采样窗口，各预热 10 步、计时 50 步。常驻和预取选项只作用于 WorldTrainer。补丁版的三轮计时分别为 71.291、63.690 和 73.728 秒。三轮损失可重复，与原参考从第 1 步起存在差异，仅作性能参考。
+
 ## 2026-12-28 实测
 
 | 模型 | 原参考 | WorldTrainer | 补丁版 | WT 相对补丁版 | 补丁版步时 | 补丁版峰值 | 最大绝对差 | 有符号均值 |
@@ -127,4 +137,4 @@ export PYTHONPATH="$COSMOS_ROOT:$PYTHONPATH"
 python -m benchmarks.training.drivingsdk.report "$BASE" "$OUT" > "$OUT/report.json"
 ```
 
-[对照程序](report.py)会重新验证双端基线、各轮计时和对应的工作量。补丁端三轮损失必须可重复。每轮 `runs` 保存窗口秒数与峰值分配字节数。`first_diff` 从 1 开始，`null` 表示这 60 步损失相同。`probe_match` 仅记录回放模型的终点抽样，其他路径为 `null`。记录不会被当成精度通过证明。更新面板的双端结果后，只有原配方、数据来源和两端计时仍与快照相符时才会展示本次补丁结果。
+[对照程序](report.py)会重新验证双端基线、各轮计时和对应的工作量。补丁端三轮损失必须可重复。每轮 `runs` 保存窗口秒数与峰值分配字节数。`first_diff` 从 1 开始，`null` 表示这 60 步损失相同。`probe_match` 仅记录回放模型的终点抽样，其他路径为 `null`。记录不会被当成精度通过证明。更新面板时须核对补丁对应的原配方、数据来源和两端三轮计时。快照失配时重新运行并核对补丁结果。
