@@ -1,16 +1,18 @@
 # 具身模型与世界模型预训练、监督微调基准测试方案
 
-2026-12-25 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
+2026-12-30 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
 
-同一个模型在相同硬件和训练工作量下，换训练框架能节省多少时间和显存？收益来自取数、模型计算，还是分布式执行？先用同一份实验配置复跑不同实现，再逐项替换优化，保存可以重现的基线。
+**按任务确定评测范围，再选择对照对象与指标。** 端到端训练从原始样本开始，固定输入对照从指定的张量边界开始。两者均可评价精度、耗时和显存。后端、算子、重计算和数据预取作为实验变量。
 
 训练适配和性能优化覆盖具身模型与世界模型的 PT、SFT。每条基线绑定具体任务和配方。先与开源实现对齐训练精度，再核对该任务的效果，分开记录吞吐、步时和显存。纯视频预测核对固定条件下的预测损失和生成质量。输出动作的策略另做双端闭环评测。单侧调参和控制器试验用于排障，单独保存，不替换跨框架基线。
 
-[现有入口与基线状态](../benchmarks/training/README.md)列出各模型已完成的对照。以 Cosmos3-Nano 为例，DROID 训练、LIBERO 动作微调和纯视觉生成分别登记。LIBERO 的成功率只属于动作微调。另有 [WorldTrainer 多卡对照](../benchmarks/training/README.md#多卡梯度断点与收敛对照)，核对梯度规约、断点重放和训练曲线。
+[现有入口与基线状态](../benchmarks/training/README.md)按配方保存记录。Cosmos3-Nano 的 DROID 对照共用 NVIDIA 执行器，LIBERO 动作微调单独登记。Cosmos3-Edge 的文生视频、OpenWAM 联合训练与视频问答分别建立基线。
 
 **先检查评测本身。** 手工给出双相机窗口的帧序、补齐、动作槽位和归一化预期。正例包含只更新少量位置和参数改名，负例包含梯度翻转、冻结参数改写、非有限值和计时期漏更新。每次改动判定规则后，先跑[回归用例](../tests/ut/test_benchmark_integrity.py)，再用实际训练记录复核影响。日常诊断结果不能直接作为 Agent 的正式成绩。
 
 ## 一、模型与训练实现
+
+下表包含已有对照与候选参考。是否已跑通以[实测记录](../benchmarks/training/README.md)为准。
 
 | 训练负载 | 模型 | 外部参考 | 优先核对 |
 | --- | --- | --- | --- |
@@ -19,7 +21,10 @@
 | VLA | π0.5 | [OpenPI](https://github.com/Physical-Intelligence/openpi)、[LeRobot](https://huggingface.co/docs/lerobot/pi05)、[DrivingSDK](https://github.com/Ascend/DrivingSDK/tree/master/model_examples/Pi-0.5)、LoongForge | 冻结骨干、动作专家和投影层、动作窗口归约 |
 | WAM | FastWAM | [官方实现](https://github.com/yuantianyuan01/FastWAM)、[LeRobot](https://huggingface.co/docs/lerobot/fastwam)、LoongForge | 视频采样、双相机拼图、VAE 与文本编码缓存 |
 | 多模态大脑 | [Qwen3-Omni-30B-A3B](https://github.com/QwenLM/Qwen3-Omni) | [ms-swift LoRA SFT](https://github.com/modelscope/ms-swift/blob/main/examples/models/qwen3_omni/transformers.sh) | 训练子模块、音视频采样、有效 token、MoE 负载和长序列 |
-| 世界模型 | [Cosmos Predict](https://github.com/nvidia-cosmos/cosmos-predict2.5)、Cosmos3 世界预测任务 | 官方配方，按模型核对 LoongForge 支持 | 视频长度、分辨率、预测目标和时空并行 |
+| 纯视频 WM | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/README.md) | [NVIDIA Vision SFT](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/configs/base/experiment/sft/vision_sft_edge.py) 的 T2V 子任务，待对齐 | 文本、帧序、归一化、时空位置、噪声、视频目标 |
+| WAM | Cosmos3-Edge、Nano | Edge 对照 OpenWAM，Nano 对照 NVIDIA DROID | 各自核对视频和动作分项损失，标明共享执行器 |
+| 视频理解 | [Edge / Nano Reasoner](../benchmarks/training/REASONER.md) | 按主干分别核对 VideoPhy-2 配方 | 文本标签、掩码、有效 token、学习率 |
+| 动作条件 WM | Cosmos-Predict2.5 Bridge | NVIDIA 官方配方，候选 | 已知动作只作条件，核对视频预测 |
 
 每个模型分别登记预训练（PT）、继续预训练、全参 SFT、部分参数 SFT 和 LoRA SFT。逐项核对模型版本、训练入口和实际设备支持。公开的微调示例只能证明相应微调路径。后续按配方覆盖情况评估 VeOmni、NeMo Automodel、Dexbotic，以及 OpenVLA、xVLA、DreamZero 和 LingBot-VA。
 
@@ -29,24 +34,21 @@
 
 ## 二、一份配置如何跨框架复跑
 
-基准工具放在项目的 `benchmarks/` 下，复用[作业接口](EMBODIED_RSI.md#job-contract)和单步反馈格式。项目内 Torch 与 Hyper 后端共享模型配方，Torch 可独立运行。外部实现通过独立进程调用原生训练入口，保留各自依赖环境。适配器只检查支持范围、生成原生配置、构造命令和读取指标。公共执行器管理设备、超时、日志、失败状态和报告。
+**统一使用训练脚本。** 每个实现提供版本、环境、启动命令、配置与结果路径。官方和开源参考从各自仓库启动，保留原始入口和数据流程。WorldTrainer 使用项目入口。Agent 提交按相同要求在干净环境复跑。无需把上游完整训练工程复制进基准目录。
 
-以下为 π0.5 双卡部分参数微调的配置示意。正式运行前需要补齐权重、数据、统计文件的版本及实际可训练参数清单。
+**当前实现。** [Runner](../benchmarks/training/runner.py) 启动独立的 [Worker](../benchmarks/training/worker.py)。[WAM 适配代码](../benchmarks/training/adapters/wan_native.py) 运行上游 `scripts/train.py`，[LeRobot 适配代码](../benchmarks/training/adapters/lerobot.py) 调用原生训练入口。Adapter 负责配置转换、必要补丁和观测，用户只需选择训练实现。当前 Runner 与 Worker 仍限定部分实现组合，接入任意外部脚本需要扩展。
 
-```yaml
-model: pi05
-stage: sft
-finetune: expert_only
-dataset: libero_spatial
-seed: 42
-hardware: {device: npu, devices: 2}
-batch: {global: 2, micro: 1, accumulation: 1}
-precision: {compute: fp32, reduce: fp32}
-optimizer: {name: adamw, lr: 0.000025, betas: [0.9, 0.95], weight_decay: 0.01}
-parallel: {strategy: ddp, data_parallel_size: 2}
-measurement: {mode: end_to_end_online, warmup: 10, updates: 50, repeats: 3}
-implementations: [torch, hyper, lerobot, driving_sdk_lerobot]
-```
+| 现有入口 | 对照范围 | 示例 |
+| --- | --- | --- |
+| `--track native` | 端到端，各自从原始数据构造样本 | [Fast-WAM 配置](../benchmarks/training/configs/native/fastwam.yaml)中的 `fastwam` 与 `torch` 分别指上游脚本和 WorldTrainer 的 Torch 后端 |
+| `--track reference` | 共用处理后输入，定位模型更新差异 | 复用相同预处理时，只能检查该边界之后的计算 |
+| `--track backends` | 已有的后端特性对照，按实际输入边界归类 | 固定训练配方检查 Torch 与 Hyper 的梯度累积和断点恢复 |
+
+**后续接入。** 先让 Runner 从实验配置读取入口和结果路径，保留现有采集逻辑。用一套外部脚本验证无需导入 WorldTrainer 即可复跑。设备补丁、随机控制和采集代码分别记录。改变损失、精度或更新规则的版本另列配方。只拿到吞吐日志时可展示原始性能，精度标为证据不足，不计算已验收加速比。
+
+**独立性检查。** 独立进程仍可能调用同一处理器、损失函数或执行器。报告列出共享部分。对共用处理器手工核对双相机帧号、动作起点和补齐位，对共用损失用小样本核对分母。缺少独立依据时缩小结论范围。
+
+**优先建立纯视频基线。** 两端从相同文本与原始视频各自解码。将 NVIDIA 参考限定为仅以文本为条件的 T2V，记录相对官方混合配方的调整。先确认初始权重映射、可训练参数、裁剪与帧率一致，再固定噪声和扩散时间核对视频损失、梯度及更新。计时恢复在线编码，报告有效视频帧每秒、步时和峰值显存。生成质量另用留出提示词和固定采样设置评估。当前短程导出与采样仅证明链路可用。
 
 运行前生成逐项差异表。核对全局 batch 等于单个数据并行副本的 micro-batch × 数据并行度 × 累积步数。张量并行卡数不计入样本数。逐项检查权重、归一化统计、样本顺序、数据增强、窗口、可训练参数、损失归约、精度、裁剪、学习率调度、并行策略、重计算和编译选项。配置不支持时记录原因，缺少关键证据的结果不计算对齐加速比。
 
@@ -73,4 +75,4 @@ implementations: [torch, hyper, lerobot, driving_sdk_lerobot]
 
 每次运行保存项目与 Hyper 提交、实际导入路径、外部实现版本、补丁、软硬件环境、权重与数据清单、原始及生效配置、复跑命令、训练日志、逐步 `metrics.jsonl`、汇总 `summary.json` 和对比报告。失败、超时、显存不足和未支持分别记录。按模型、训练阶段、硬件、工作量和协议版本查找历史基线。先通过重复实验标定波动，再制定回退阈值，复核后更新基线。
 
-日常报告可用于定位差距。正式 RSI 验收沿用[独立验收协议](reference/ACCEPTANCE.md)，由评测端先核对官方语义 B0 和独立训练 B1，再用新项目通过验收的未优化实现冻结 B2。按 B2、候选、B2 顺序独立复测，质量达标后才计算端到端吞吐加速比。对输出动作的配方，开源参考端和 WorldTrainer 使用相同训练配置、观测处理、控制器与仿真初态，按预先约定的判据验收策略等价性。纯视频训练无需 LIBERO。强化学习、在线交互训练及真机部署不在本方案范围内。
+日常报告用于定位差距。Embodied Infra Bench 的[独立验收](reference/ACCEPTANCE.md)先核对训练语义，再冻结已通过检查的基线。按基线、候选、基线顺序独立复测，质量达标后计算端到端加速比。动作策略使用相同控制器与仿真初态配对评测。纯视频训练单独评价生成质量。

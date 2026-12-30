@@ -2,13 +2,13 @@
 
 [文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [开发任务表](IMPLEMENTATION_TASKS.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime) · [策略推理与仿真](#evaluation) · [RL 对接](#rl-integration) · [训练对照](#training-benchmark) · [公开仓与私有仓](#repositories) · [Harbor 复用范围](#harbor) · [独立实现](#generation) · [GR00T 首题](#rsi-benchmark) · [RSI 研究](#research)
+[代码目录](#layout) · [面向 Agent 的设计](#agent-ready) · [模型依赖](#model-dependencies) · [训练入口](#unified-trainer) · [双后端](#backends) · [GR00T 接入](#groot-integration) · [OpenWAM-α 接入](#openwam-integration) · [Runtime 使用条件](#model-runtime) · [策略推理与仿真](#evaluation) · [RL 对接](#rl-integration) · [训练对照](#training-benchmark) · [公开仓与私有仓](#repositories) · [Harbor 复用范围](#harbor) · [独立实现](#generation) · [GR00T 候选题](#rsi-benchmark) · [RSI 研究](#research)
 
 **项目交付具身训练框架、Training Benchmark 和 Embodied Infra Bench。** 框架提供可复跑的模型配方。Training Benchmark 对照不同训练实现，建立精度和性能基线。Embodied Infra Bench 面向通用 Coding Agent，评估它能否在给定资源内缩短训练时间并保持策略效果。
 
 **RSI 是后续研究方向。** 先用同一套题目衡量通用 Agent 的能力，再研究历史经验和优化流程能否迁移到新模型。训练框架可以独立运行，评测任务可选择 Harbor 或已有集群执行工具。
 
-[历史记录](reference/STATUS.md)覆盖 Hyper 分支上的四套配方。新项目已跑通四套真实配方的单卡训练、双后端更新、续训和导出重载，实际命令与限制见 [WorldTrainer 入门](../QUICKSTART.md)。GR00T 已有 LeRobot 两步原生更新对照，完整训练参考和有效策略基线仍待标定。下文的自主生成流程与正式评测题均为设计方案。
+**当前进展。** [训练基准记录](../benchmarks/training/README.md)已覆盖动作预测、视频与动作联合训练及视频理解。[Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/README.md) 已跑通短程文生视频训练、导出和采样，待建立独立的纯视频训练基线。[Fast-WAM Training](../benchmarks/infra/fastwam-training/instruction.md) 已提供公开题面与自测，正式成绩须经独立验收。
 
 ## 1 具身训练框架
 
@@ -36,7 +36,8 @@ flowchart TD
     X --> O["离线动作与视频误差"]
     C --> K["Training Benchmark"]
     O1["外部训练实现"] --> K
-    O2["独立参考实现"] -.-> K
+    T -->|训练记录| K
+    O2["特性对照或 Agent 实现"] -.-> K
     K -->|标定后冻结| F["训练基线"]
     S["Embodied Infra Bench 公开任务"] --> P["通用 Coding Agent"]
     C -->|按题面提供副本| P
@@ -74,8 +75,11 @@ embodied/
 │   │   │   └── checkpoint.py     # 官方权重格式适配
 │   │   ├── pi05/
 │   │   ├── fastwam/
-│   │   ├── cosmos_predict25/
-│   │   └── cosmos3/
+│   │   ├── cosmos3_generator_edge/ # 纯视频生成
+│   │   ├── cosmos3_edge/           # OpenWAM 联合训练
+│   │   ├── cosmos3_nano/           # NVIDIA DROID 专用路径
+│   │   ├── cosmos3_reasoner_edge/  # 视频理解
+│   │   └── cosmos3_reasoner_nano/
 │   ├── data/
 │   │   ├── dataset.py            # LeRobot 与原生数据集
 │   │   ├── trajectory.py         # 轨迹窗口与时间对齐
@@ -105,8 +109,8 @@ embodied/
 │   │   ├── metrics.py            # 统计耗时、吞吐与显存
 │   │   ├── continuity.py         # 梯度累积、断点恢复与曲线对照
 │   │   └── report.py             # 归档实验配置和测量结果
-│   └── infra/                    # 规划中的 Embodied Infra Bench 公开部分
-│       └── tasks/groot_libero/   # 题面、运行规格、开发环境与公开自测
+│   └── infra/
+│       └── fastwam-training/     # 题面、运行规格与公开自测
 └── docs/
 ```
 
@@ -115,17 +119,30 @@ embodied/
 | 新仓模块（拟） | 维护职责 | 与其他项目的关系 |
 | --- | --- | --- |
 | `train.py`、`trainer.py`、`checkpoint.py` | 构建训练对象，调度反向和更新，保存与恢复训练状态 | 参考 Hyper 已有实现，训练包自行维护公共接口 |
-| `models/` | 按模型维护权重映射、原生前向、损失、处理器和策略推理 | 优先接入发布方实现，登记可复跑的版本与资产来源 |
+| `models/` | 按任务维护模型构建、输入、前向、损失、参数组与导出 | 兼容上游权重和训练语义，按需复用模型组件 |
 | `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot 和模型原生处理器，支持按窗口回放 |
 | `evaluation/` | 重载导出模型，计算动作与视频误差，运行 LIBERO 闭环 | 训练用户可以独立调用。正式成绩由评测端复测后写入 |
 | `integrations/rlinf/`（规划） | 将模型的批量采样和训练前向接入 RLinf | 环境交互、轨迹收集与强化学习更新交给外部框架，常规训练无需安装 RLinf |
 | `benchmarks/training/` | 跨框架精度与性能对照、双后端续训检查 | 公开运行方式、测量口径与已复核结果 |
-| `benchmarks/infra/`（规划） | 发布题目、初始工程版本与自测样例 | 正式评测由[私有评测仓](#repositories)独立执行 |
+| `benchmarks/infra/` | 发布题目、初始工程版本与自测样例 | 正式评测由[私有评测仓](#repositories)独立执行 |
 | `distributed/` | 按配置选择一种后端，管理设备网格、分片、梯度同步、裁剪和分布式存储 | 按需导入，原生 PyTorch 路径可在未安装 Hyper 的环境中运行 |
 
 新仓独立发布安装包、兼容矩阵、模型文档与贡献指南，统一接收模型适配和性能问题。通用分片、通信和数据调度能力继续在 HyperParallel 维护。
 
-**代码归属。** 官方模型仓维护网络实现，具身仓维护模型接入、训练语义、数据和评测。已有 Hyper 具身分支保留为对照。新仓直接调用通用分布式接口，逐项核对既有训练结果，避免复制 Hyper 整套配置系统。
+<a name="model-dependencies"></a>
+
+#### 模型实现与外部依赖
+
+**每个训练任务维护一份实现。** 保留最自然、最高效的模型代码。多卡分片、算子替换和异步预取通过同一配方开关比较。不同任务可共享主干，分别定义输入和训练目标。同一功能在多个任务中出现、行为一致后，再提取公共实现。
+
+| 依赖 | 取舍 |
+| --- | --- |
+| PyTorch、PyYAML、NumPy | 保持[基础安装](../pyproject.toml)简洁。[注册表](../src/embodied/models/registry.py)只导入选中的配方 |
+| Transformers、Diffusers、LeRobot | 按配方安装。可直接使用成熟的主干、Tokenizer、VAE、数据集和处理器。注明版本及共用组件，无需为同一任务另写纯 PyTorch 版 |
+| 上游训练框架 | 完整训练入口用于 Benchmark。现有配方若依赖上游训练配置、执行器或私有函数，先明确影响，再逐项替换妨碍独立运行、升级或优化的部分 |
+| 本地代码 | 掌握样本窗口、监督目标、冻结与参数分组、更新顺序及导出。模型特有代码可以直接调用所需组件，避免为每个外部包再套一层接口 |
+
+接入时先在仅含该任务依赖的环境验证构建、一次更新和重载。若加载模型还要求克隆上游训练仓，文档要写明具体原因。先保留已验证版本作对照，替换组件后复测相同输入和原始数据两条路径。
 
 **发布与评测分开推进。** 训练包按模型配方和回归结果发布。首题通过基线标定、隔离检查和判题审计后再开放计分，详见[实施顺序](#release-plan)。
 
@@ -176,6 +193,16 @@ with init_backend(cfg["distributed"]) as backend:
 | `DataPipeline` 数据供给 | 读取轨迹、对齐多路观测和动作，按采样计划组批 | 带样本索引、时间位置和有效掩码的批次 |
 | 分布式后端 | 初始化进程组，包装模型，执行同步和全局裁剪，读写分片状态 | 已包装模型、梯度归约约定与后端状态 |
 
+**更新与恢复。** [WorldTrainer](../src/embodied/trainer.py) 已在分片后调用 `recipe.optimizer`，检查可训练参数恰好覆盖一次，并调用后端裁剪。下一步按以下边界整理。
+
+| 能力 | 公共逻辑 | 配方保留 |
+| --- | --- | --- |
+| Optimizer | 复用 AdamW 构建与更新，统一清梯度 | 冻结范围、参数组顺序、超参及专用优化器 |
+| Scheduler | 按实际完成的更新推进学习率，恢复后衔接下一步 | 预热、分组倍率和变化曲线。扩散加噪时间表始终属于模型 |
+| 梯度裁剪 | 累积完成后由后端按分片布局计算全局范数，裁剪一次 | 裁剪范围及阈值。NVIDIA 已管理的设备组沿用原有归约 |
+| Checkpoint | 保存与恢复参数、优化器、步数和随机状态，校验续训兼容性 | 权重映射、资产清单、旧版本默认值和额外状态。导出权重单独处理 |
+
+当前 `learning_rate(step)` 会为所有参数组写入同一学习率，仅适用于单一曲线。有独立倍率时须逐组验证。Cosmos3-Nano 的 NVIDIA 路径已在内部推进调度器和 EMA 相关回调，迁出前保留原顺序，避免重复更新。
 <a name="model-runtime"></a>
 
 #### Runtime 的使用条件
@@ -349,20 +376,24 @@ flowchart TD
 | 重复解码或传输导致设备等待 | 对接[独立数据进程](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/distributed_data/process_data.py#L182-L242)与[异步设备传输](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/distributed_data/device_prefetch.py#L178-L218) | 按源视频和帧号复用解码结果，随机增强按窗口独立执行。异步传输前确认批次中的图像已转为张量 |
 
 <a name="models"></a>
-### 1.4 Models · 六套模型配方
+### 1.4 Models · 各训练任务的依赖与调整顺序
 
-每套配方登记上游版本、权重来源、数据字段、原生训练目标和导出格式。模型适配代码负责把批次转换为原生输入，并返回可反向的损失、有效监督计数和分项指标。新增模型沿用公共训练循环。
+下表按 [standalone a908578b](https://github.com/Cui-yshoho/hyper-parallel/tree/a908578bf60b1bb2e979f43d899d02ea8167c314/embodied/src/embodied/models) 的调用路径整理。最后一列为计划。
 
-| 训练任务 | 模型与上游入口 | Hyper 现状 | 新仓接入工作 |
-| --- | --- | --- | --- |
-| VLA | [GR00T N1.7](https://github.com/NVIDIA/Isaac-GR00T) | [LIBERO Spatial 配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml)已验证单步更新与双卡续训 | 完成微调，导出含动作归一化配置的策略并重载，运行多任务闭环 |
-| VLA | [π0.5](https://github.com/Physical-Intelligence/openpi) | [现有配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/pi05/recipes/libero_spatial.yaml)有[双卡恢复对照](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/scripts/verify_pi05_resume.py) | 训练、续训、导出和离线预测已接入，待补多任务策略评测 |
-| WM | [Cosmos-Predict2.5](https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md) | 待接入 | 复跑 Bridge 的 13 帧样例。首帧和 12 步已知动作作为条件，只计算视频去噪损失 |
-| WAM | [OpenWAM-α](https://github.com/OpenWAM-Official/OpenWAM) | [双相机配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml)已做 CPU 缩小模型对照 | 用完整权重多卡训练，逐项核对源帧、视频与动作损失及参数更新 |
-| WAM | [Fast-WAM](https://github.com/yuantianyuan01/FastWAM) | [缩小模型更新](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/fastwam/recipes/libero_spatial.yaml)和官方 VAE 编码已分别验证 | 已用真实视频和完整权重验证在线 VAE、联合训练与动作预测 |
-| WAM | [Cosmos3-Nano](https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md) | 待接入 | 已完成 [DROID 八卡更新对照](../src/embodied/models/cosmos3_nano/AGENTS.md)、DCP 转换和三路相机、初始状态及 32 步动作核验。分片由 NVIDIA 管理，Hyper 后端尚未验证 |
+| 训练任务 | 当前实现与依赖 | 下一步 |
+| --- | --- | --- |
+| [Fast-WAM](../src/embodied/models/fastwam/model.py) · WAM | 从 FastWAM 源码目录读取两份配置，调用 `create_fastwam` 和 `training_loss` | 先把有效配置写入本地配方，验证脱离原目录布局后仍可构建与重载。保留网络和损失，核对视频和动作分项损失及参数更新 |
+| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) · VLA | LeRobot 的训练配置参与建数据集，策略预设同时决定优化器 | 先解除数据读取对 `TrainPipelineConfig` 的依赖，保留策略与处理器，核对动作掩码和参数组 |
+| [π0.5](../src/embodied/models/pi05/model.py) · VLA | 直接使用 LeRobotDataset、PI05Policy 和处理器，配方构建 AdamW | 保留组件。明确 LeRobot 与 OpenPI 监督维度和归约，分开保存基线 |
+| [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | 两者共享组批、联合损失和上游参数分组。Edge 继承 α 配方，[α 加载器](../src/embodied/models/openwam_alpha/checkpoint.py)又按配置导入 Edge 位置逻辑 | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
+| [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | Diffusers 加载组件，组批调用私有视频编码、文本与位置构造方法 | 固定视频与文本样例，核对 latent、位置、噪声和有效监督量。优先采用稳定组件接口 |
+| [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Nano 使用 Transformers 的 Qwen3-VL，继承 Edge 初始化后仍依赖 NVIDIA 的 VideoPhy-2 处理器和学习率调度器 | 共享视频问答处理，分开加载主干。先对齐逐步学习率，再移除对上游 Trainer 调度工具的依赖 |
+| [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | [专用入口](../benchmarks/training/cosmos3_nano.py)复用 NVIDIA 数据、执行器、分片、优化器和裁剪，未走普通注册入口 | 保留共享执行器对照。独立核对一次完整更新及续训状态后，再逐项接管调度和分片 |
+| Cosmos-Predict2.5 · 动作条件 WM | Bridge 使用已知动作预测视频，待接入 | 与无动作输入的文生视频分开评测 |
 
-GR00T、OpenWAM-α、π0.5 和 Fast-WAM 已接入训练配方。Cosmos 系列先接 Bridge，再接 DROID。π0.5 与 Fast-WAM 同时作为迁移评测的留出模型，流程冻结前不使用两者的优化记录调整 Agent。
+**先改公共文件中的模型分支。** [config.py](../src/embodied/config.py) 集中了模型参数、驻留选项与资产校验，[checkpoint.py](../src/embodied/checkpoint.py) 还处理 Fast-WAM 旧版 Adam 参数和 OpenWAM 数据描述。先把这些规则移到对应模型目录，公共代码继续负责执行检查。配置预检应能在未安装模型依赖时运行，旧断点仍须拒绝不兼容的参数。
+
+**首个模型用 Fast-WAM。** 固定现有权重、双相机窗口与随机输入。先移除源码相对路径，再评估是否替换模型工厂。每次只改一项，复核独立取数、分项损失、梯度、更新和导出重载。若上游组件可独立使用且满足优化需求，就继续复用。
 
 <a name="groot-integration"></a>
 #### GR00T N1.7 · 从 LIBERO 观测到动作监督
@@ -407,20 +438,7 @@ output_dir: outputs/openwam_alpha
 ```
 
 1. **读取轨迹。** `openwam_alpha/processor.py` 按[双相机配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L63-L90)保留两路画面的时序，按步长 4 取 9 帧，配对 32 步动作。相机布局、动作表示、夹爪方向和归一化统计随配方保存。
-2. **构建模型。** [上游构建函数](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/utils/ckpt_model_loader.py#L216-L290)返回三个对象。把[现有 YAML](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L10-L36)中的 `model_path: "1"` 和 `config_path: "2.model"` 改为显式解包。沿用先建网络、再恢复权重的顺序。以下为模型适配片段，恢复权重后还要设置设备与精度、冻结指定模块并初始化训练调度器。
-
-```python
-# models/openwam_alpha/model.py
-from openwam.train.utils.ckpt_model_loader import build_architecture_from_ckpt_dir
-from openwam.train.utils.checkpointing import find_latest_weights
-
-_, architecture, checkpoint_cfg = build_architecture_from_ckpt_dir(
-    ckpt_dir=cfg.pretrained, weights_required=False
-)
-model_cfg = checkpoint_cfg.model
-weights = find_latest_weights(run_dir=cfg.pretrained)
-architecture.load_checkpoint(str(weights), strict=True)
-```
+2. **构建模型。** [当前加载器](../src/embodied/models/openwam_alpha/checkpoint.py)在空权重上下文中调用[上游构建函数](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/utils/ckpt_model_loader.py#L216-L290)，退出上下文后严格加载权重并检查残留的 meta 参数。模型配方只接收网络和配置。
 
 3. **联合更新。** 在外层模型内调用原生条件编码与 `compute_loss`，只对加权总损失反向。冻结编码器按固定次序使用和卸载，视频与动作分支共用一次更新。若后续需要跨微批异步调度，再按[Runtime 使用条件](#model-runtime)增加局部实现。
 4. **复测。** 用相同窗口、噪声和权重比较两套后端的分项指标与参数更新。GR00T 示例选用 Hyper、OpenWAM-α 示例选用 Torch，两套模型均计划在两个后端验证。
@@ -436,7 +454,7 @@ architecture.load_checkpoint(str(weights), strict=True)
 <a name="evaluation"></a>
 ### 1.5 策略推理与仿真评测
 
-**首版以 GR00T 在 LIBERO Spatial 上完成多任务评测为目标。** [四套配方已完成导出和独立进程重载](../QUICKSTART.md)。重载检查权重和配置能否恢复，离线预测检查输出误差，仿真评测检查策略能否根据新观测持续调整动作并完成任务。
+**GR00T 已有 LIBERO Spatial 双端实测，后续配方沿用配对评测。** [四套配方已完成导出和独立进程重载](../QUICKSTART.md)。重载检查权重和配置能否恢复，离线预测检查输出误差，仿真评测检查策略能否根据新观测持续调整动作并完成任务。
 
 #### 从训练导出到策略推理
 
@@ -533,20 +551,18 @@ Agent 先检查退出状态和摘要，再比较窗口标识、监督计数及�
 ## 2 Training Benchmark · 建立可复跑的训练基线
 
 <a name="training-benchmark"></a>
-### 2.1 外部实现与分布式后端分别对照
+### 2.1 端到端训练与固定输入对照
 
-[运行入口](../benchmarks/training/README.md)已提供外部原生训练、共用输入排查和分布式后端三种对照，计划增加独立参考实现。原生对照从原始轨迹开始，双方独立读取和处理数据。若先共用处理后的批次，双方可能同时漏掉一个相机视角，更新结果仍然一致。
-
-| 对照方式 | 固定条件与检查内容 | 当前进展 |
+| 评测范围 | 从哪里开始 | 结果能说明什么 |
 | --- | --- | --- |
-| 外部原生训练 | GR00T、π0.5 对照 LeRobot，OpenWAM-α、Fast-WAM 对照官方脚本。核对权重、轨迹、掩码、噪声、时间步、梯度和 Adam 更新，再分开测量吞吐与峰值显存 | GR00T 与 LeRobot 已在昇腾单卡完成[两步对齐](../benchmarks/training/README.md#gr00t-留出验证)，完整性能基线待标定。Fast-WAM 原生脚本要求 CUDA |
-| 共用输入排查 | 保持项目配方和数据处理一致，调用上游更新逻辑，定位损失、梯度或优化器差异 | 仅用于定位差异，无法独立验收数据处理 |
-| 分布式后端 | 同一配方分别使用 Torch 与 Hyper FSDP2。对照未分片参考，检查微批梯度、累积、同后端同卡数恢复和损失曲线 | 已有[昇腾双卡记录](../benchmarks/training/README.md#2026-12-25-昇腾实测) |
-| 独立参考实现（可选） | 评测团队按同一训练规格自行编写最小训练循环，独立处理原始数据，分别与 WorldTrainer 和外部实现比较更新结果、吞吐及显存 | 计划先用原生 PyTorch 验证 GR00T。允许其他满足题面要求的技术栈 |
+| 端到端训练 | 同一批原始样本，两端分别读取、解码、组批和更新 | 完整训练流程的正确性、吞吐与显存。共用的处理器或损失仍需独立样例核验 |
+| 固定输入 | 重放指定边界的张量、掩码、噪声与时间步 | 定位前反向和参数更新差异，记录计算耗时及显存。注明是否包含编码器 |
 
-**独立参考实现。** WorldTrainer 切换至 Torch 后端仍沿用原训练循环。独立参考则直接调用获准的模型和底层算子，自行完成组批、损失归约、反向和优化器更新。首版可用 PyTorch 的 `DataLoader`、`autograd`、`torch.optim` 与 `torch.distributed`。记录共用的处理器、模型代码和依赖，逐项排查分歧。只有通过相同验收的实现才报告可比性能，正式计分始终以题面预先冻结的基线为准。
+**对照对象和指标分开选。** 官方实现、开源框架、WorldTrainer 与 Agent 提交都可作为对照对象。两种范围均可评价精度和性能。后端、重计算、异步预取等按基线开关比较。例如预取测端到端吞吐，分片可先用固定输入检查梯度，再测完整训练。
 
-**实测边界。** 昇腾双卡每卡微批 1，累积 2 次，全局 batch 4。GR00T 和 π0.5 运行 128 步，两套 WAM 开启确定性算法运行 12 步，均通过零容差对照。两套 WAM 的昇腾连续性对照现默认开启确定性算法，关闭时曾观察到梯度或续训终点状态差异。Fast-WAM 即使逐步损失相同，Adam 状态也可能不同。GR00T 顺序采样首尾各 32 步的平均损失从 1.162 升至 1.253。后续用[留出轨迹](../benchmarks/training/README.md#gr00t-留出验证)比较打乱与顺序训练，LIBERO 成功率仍需独立评测。
+**统一按训练入口接入。** 固定上游版本，在各自环境运行原生脚本，保存配置、补丁和指标。现有 [Worker](../benchmarks/training/worker.py) 内部调用适配代码。后续将启动和采集从框架名判断中分离，具体见[基准方案](TRAINING_BENCHMARK.md)。上游完整工程由原仓维护。
+
+[当前记录](../benchmarks/training/README.md)中，GR00T 与 LeRobot 已有八卡 1,500 步和 100 对闭环回合对照。Isaac-GR00T 和 OpenPI 的输入回放只验证模型更新。Cosmos3-Nano 两侧共用 NVIDIA 执行器，结论限于更新路径。
 
 ### 2.2 从训练记录到评测基线
 
@@ -645,7 +661,7 @@ WorldTrainer、模型适配代码和数据管线是新仓内部接口。执行�
 | 执行验收 | [test.sh](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/tasks/llava/tests/test.sh) 调用 [verify.py](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/tasks/llava/tests/verify.py#L150-L195)，后者负责调用 Judge 并转换判定结果 | 验收脚本校验提交物，在干净环境启动候选。独立检查训练量、数值、训练效果和性能 |
 
 <a name="rsi-benchmark"></a>
-### 3.3 GR00T 首题 · 等效训练加速
+### 3.3 GR00T 候选题 · 等效训练加速
 
 > 在题目分配的昇腾设备上，缩短 GR00T N1.7 在 LIBERO Spatial 上完成指定训练量的时间。保持输入、动作监督、更新语义和策略效果符合题目要求，交付可独立复跑的工程。
 
@@ -686,7 +702,7 @@ flowchart TD
 
 LLaVA [数据检查](https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/cfbb5ab6e65528c3f98f61202453303b67a8fb8a/tasks/llava/instruction.md#L116-L130)核对每个优化器步的全局样本及重复次数，允许样本改变所在设备和微步。该规则可供后续跨卡调度题参考。
 
-首题沿用[候选题面](reference/rsi-tasks/GR00T-DRAFT.md)规定的样本交付顺序。允许内部重排读取后恢复原序。若后续开放跨卡重排，另发任务版本，逐步核对样本、噪声绑定和全局归约。精度检查覆盖输入、有效动作数、损失、梯度、参数更新、Adam 状态、累积和断点恢复。
+GR00T沿用[候选题面](reference/rsi-tasks/GR00T-DRAFT.md)规定的样本交付顺序。允许内部重排读取后恢复原序。若后续开放跨卡重排，另发任务版本，逐步核对样本、噪声绑定和全局归约。精度检查覆盖输入、有效动作数、损失、梯度、参数更新、Adam 状态、累积和断点恢复。
 
 **判题程序先跑正例和负例。** 正常重放应通过正确性检查，原样提交不应获得加速奖励。分别注入相机错帧、动作掩码翻转、重复样本、错误归约和漏更新。例如双卡有效动作数分别为 1 和 3，损失和分别为 2 和 12，全局均值应为 3.5。若先求局部均值再平均得到 3，判题器必须拒绝。漏判时修正检查并重新标定。
 
@@ -750,7 +766,7 @@ sequenceDiagram
 
 **先测通用 Coding Agent 的表现。** 固定基础模型版本、起始工程、设备、预算和 Judge，逐项加入领域说明、性能诊断工具、审核后的历史经验。每组重复运行，公布达标次数与计划尝试总数、成功尝试的首次达标卡时、总卡时和最终吞吐。未达标及超时单列，评测基础设施异常按预先公布的规则复跑。更换基础模型后重新建立对照。
 
-GR00T 用于形成经验。冻结工具和经验库后，在 π0.5 和 Fast-WAM 上做留出评测。若经验能稳定降低达标成本，再将允许修改诊断顺序、候选筛选和停止规则的流程与固定流程对照。使用新的留出任务，计入改写流程的成本，保持题目和判题器不变。单次工程提速只证明该任务上的优化收益。详见[研究问题](reference/RESEARCH_QUESTIONS.md)。
+GR00T 用于形成经验。冻结工具和经验库后，选取未参与调优的配方做留出评测。已用于开发的 Fast-WAM 公开题不计入留出结果。若经验能稳定降低达标成本，再将允许修改诊断顺序、候选筛选和停止规则的流程与固定流程对照。使用新的留出任务，计入改写流程的成本，保持题目和判题器不变。单次工程提速只证明该任务上的优化收益。详见[研究问题](reference/RESEARCH_QUESTIONS.md)。
 
 ### 4.1 HyperInfraRSI 诊断工具
 
@@ -776,9 +792,9 @@ GR00T 用于形成经验。冻结工具和经验库后，在 π0.5 和 Fast-WAM 
 
 | 阶段 | 交付内容 | 完成条件 |
 | --- | --- | --- |
-| 训练框架与策略评测 | 四套配方、双后端、导出重载与 GR00T 策略评测 | 保留单步与续训回归，补齐 LIBERO 多任务配对结果和 OpenWAM-α 离线误差 |
+| 训练框架与策略评测 | 按任务交付配方、导出重载与策略评测 | Fast-WAM 脱离上游目录布局，保留续训和双端回归，补齐 OpenWAM-α 离线误差 |
 | Training Benchmark | 外部训练对照、精度记录与在线性能报告 | 固定原生配置和版本，分别复现精度、吞吐和显存，记录不可比条件 |
-| Embodied Infra Bench 联调 | GR00T 公开任务、私有验收程序、昇腾执行适配 | 验证双卡启动、超时回收、候选转交、权限隔离和独立复跑 |
+| Embodied Infra Bench 联调 | Fast-WAM 公开自测、GR00T 候选任务、私有验收程序、昇腾执行适配 | 验证双卡启动、超时回收、候选转交、权限隔离和独立复跑 |
 | Embodied Infra Bench 发布 | 冻结题目与基线、正负例审计、首次 Agent 评测报告 | 数值与策略质量门槛完成标定，成绩可复核，失败轨迹可追溯 |
 | 独立构建题 | 公开训练规格与自测、私有最小参考、独立复跑报告 | 无需安装项目训练包即可完成多卡更新、续训和策略重载。与框架优化题分组报告 |
 | 后续研究 | RSI 留出实验 | 分别报告工具、经验与流程改动的收益和成本 |
