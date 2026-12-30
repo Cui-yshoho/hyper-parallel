@@ -10,7 +10,7 @@
 | 各卡专家负载相对均衡 | 使用 MegaMoE，关闭 HotReplica | Qwen3.5-35B-A3B 图文视频训练中，两种 FSDP 配置下关闭 HotReplica 都更快 |
 | 请求持续集中在少数专家，其他卡等待时间较长 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **21.97%** |
 
-**精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 的 200 步确定性训练中，开启与关闭 HotReplica 的 Loss 和 Grad Norm 逐步对齐。
+**精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步确定性训练中未触发专家复制，Loss 和 Grad Norm 逐步对齐。
 
 ## 2. 启用方式
 
@@ -164,7 +164,9 @@ export NPU_DETERMINISTIC=1
 
 ### 5.3 Qwen3.5-35B-A3B 整模训练
 
-Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对齐**。200 步共 3,200 对记录，两个指标的最大绝对差均为 0。本组未创建专家副本。第 5.4 节的偏载测试单独验证了实际创建副本时的输出和梯度。
+在 Hyper FSDP 下，两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步确定性训练中，**Loss 和 Grad Norm 逐步对齐**，最大绝对差均为 0。
+
+本次整模训练未触发专家复制。启用 HotReplica 并实际创建副本时的输出和梯度对比见第 5.4 节。
 
 ![Qwen3.5-35B-A3B 的 200 步 Loss、Grad Norm 及逐步最大绝对差](assets/megakernels/results/precision.png)
 
