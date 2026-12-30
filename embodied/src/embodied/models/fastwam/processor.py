@@ -20,8 +20,7 @@ import json
 from pathlib import Path
 
 import torch
-from fastwam.datasets.lerobot.utils.normalizer import load_dataset_stats_from_json
-from hydra.utils import instantiate
+from torchvision.transforms import Resize
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 from ...data.camera import CameraCanvas
@@ -39,31 +38,67 @@ def build_dataset(root: Path, config):
                           video_backend="pyav", return_uint8=True)
 
 
+class MinMax:
+    """LIBERO global statistics, with the upstream near-constant range fallback."""
+
+    def __init__(self, values, width):
+        low, high = (torch.tensor(values["default"]["global_" + k], dtype=torch.float32) for k in ("min", "max"))
+        if (low.shape != (width,) or high.shape != low.shape
+                or not torch.all(torch.isfinite(high - low) & (high >= low))):
+            raise ValueError("Invalid FastWAM normalization statistics")
+        span = high - low
+        self.scale = 2.0 / span.masked_fill(span < 1e-4, 2.0)
+        self.offset = torch.where(span < 1e-4, -low, -1.0 - self.scale * low)
+
+    def __call__(self, x):
+        return (x * self.scale + self.offset).clamp(-5.0, 5.0)
+
+    def backward(self, x):
+        return (x - self.offset) / self.scale
+
+
+def unit_float(x):
+    """Convert uint8 LeRobot observations before the antialiased resize."""
+    if x.dtype != torch.uint8:
+        raise ValueError("FastWAM expects uint8 camera frames")
+    return x.float() / 255.0
+
+
+class Processor:
+    """The two-camera recipe uses the same deterministic transforms at train and evaluation time."""
+
+    def __init__(self, stats):
+        self.action = MinMax(stats["action"], 7)
+        self.state = MinMax(stats["state"], 8)
+        self.train_transforms = (unit_float, Resize((224, 224)))
+        self.canvas = CameraCanvas(448, 224, [[0, 0, 224, 224], [224, 0, 224, 224]])
+
+    def view(self, images):
+        for transform in self.train_transforms:
+            images = transform(images)
+        return images
+
+
 def load_processor(config, stats: Path, *, training=True):
-    """Rebuild the matching native preprocessor for training or exported policies."""
-    processor = instantiate(config.processor, num_image_steps=9)
-    processor = processor.train() if training else processor.eval()
-    processor.set_normalizer_from_stats(load_dataset_stats_from_json(str(stats)))
-    return processor
+    """Validate the observation contract of old and current LIBERO exports."""
+    if (config.processor.action_output_dim, config.processor.proprio_output_dim) != (7, 8):
+        raise ValueError("Expected seven actions and eight state coordinates")
+    return Processor(json.loads(stats.read_text(encoding="utf-8")))
 
 
 def prepare(sample: dict, processor) -> dict:
-    """Preserve native delta padding, normalization, camera order and text template."""
+    """Preserve camera order and the absolute gripper coordinate on padded rows."""
     mask = sample["observation.images.image_is_pad"]
     if not torch.equal(mask, sample["observation.images.wrist_image_is_pad"]):
         raise ValueError("FastWAM camera padding differs")
-    item = processor.preprocess({
-        "task": sample["task"], "idx": int(sample["index"]),
-        "images": {name: sample[f"observation.images.{name}"] for name in ("image", "wrist_image")},
-        "action": {"default": sample["action"].clone()}, "state": {"default": sample["observation.state"]},
-        "action_is_pad": sample["action_is_pad"], "state_is_pad": sample["observation.state_is_pad"],
-        "image_is_pad": mask,
-    })
-    canvas = CameraCanvas(448, 224, [[0, 0, 224, 224], [224, 0, 224, 224]])
-    frames = canvas.compose_tensor_views(item["pixel_values"])
+    views = [processor.view(sample[f"observation.images.{k}"]) for k in ("image", "wrist_image")]
+    frames = processor.canvas.compose_tensor_views(torch.stack(views))
+    action = sample["action"].clone()
+    action[sample["action_is_pad"], :6] = 0.0
     return {
-        "video": frames.permute(1, 0, 2, 3).mul(2).sub(1), "action": item["action"],
-        "proprio": item["proprio"][:-1], "action_is_pad": item["action_is_pad"], "image_is_pad": mask,
+        "video": frames.permute(1, 0, 2, 3).mul(2).sub(1), "action": processor.action(action),
+        "proprio": processor.state(sample["observation.state"])[:-1], "action_is_pad": sample["action_is_pad"],
+        "image_is_pad": mask,
         "prompt": "A video recorded from a robot's point of view executing the following instruction: "
-                  + item["instruction"],
+                  + sample["task"].split("@", 1)[-1],
     }

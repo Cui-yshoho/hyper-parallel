@@ -53,7 +53,7 @@ def predict_fastwam(path, root, device, index, wan, seed):
     item = prepare(sample, processor)
     output = policy.infer_action(prompt=item["prompt"], input_image=item["video"][:, 0],
                                  proprio=item["proprio"][0], action_horizon=32, seed=seed)
-    normalizer = processor.normalizer.normalizers["action"]["default"]
+    normalizer = processor.action
     return normalizer.backward(output["action"].unsqueeze(0)), sample
 
 

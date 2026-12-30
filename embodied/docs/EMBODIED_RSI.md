@@ -405,9 +405,7 @@ flowchart TD
 
 **先改公共文件中的模型分支。** [config.py](../src/embodied/config.py) 集中了模型参数、驻留选项与资产校验，[checkpoint.py](../src/embodied/checkpoint.py) 还处理 Fast-WAM 旧版 Adam 参数和 OpenWAM 数据描述。先把这些规则移到对应模型目录，公共代码继续负责执行检查。配置预检应能在未安装模型依赖时运行，旧断点仍须拒绝不兼容的参数。
 
-**Fast-WAM 先解决配置依赖。** 当前 `settings()` 从上游源码位置查找两份 YAML，`Objective.forward()` 调用上游 `training_loss`。先将生效配置移入项目配方，保留模型工厂、冻结编码器和原损失。检查更换上游安装位置后能否加载相同权重、完成训练和导出重载。
-
-若联合注意力限制分片或算子替换，再固定视频与动作输入，用本地 PyTorch 实现该段计算。保持 VAE、文本编码器和优化器不变，分别核对视频与动作分项损失、梯度和参数变化。配置迁移与计算替换分开提交，便于定位首次差异。
+**Fast-WAM 实施进展。** `84b7635d` 先将配置移入项目。要在不安装 FastWAM 的环境中运行，还需替换依赖上游模型工厂的联合注意力、流匹配和 UMT5 前向。当前[独立实现](../src/embodied/models/fastwam/README.md)复用 Transformers 分词器、Diffusers Wan VAE 与 LeRobot Dataset。训练保留原权重与双专家目标，[实测记录](../benchmarks/training/README.md#fastwam-standalone)单列独立版本。
 
 <a name="groot-integration"></a>
 #### GR00T N1.7 · 从 LIBERO 观测到动作监督

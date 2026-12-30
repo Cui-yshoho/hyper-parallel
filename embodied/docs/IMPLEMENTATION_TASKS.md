@@ -64,7 +64,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
-<td><strong>优先整理</strong>　移除<a href="../src/embodied/models/fastwam/model.py">上游 YAML 路径依赖</a>，保留编码器和原损失，复测更新与重载。联合注意力限制分片时再单独替换。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/fastwam/README.md">仓内双专家和 UMT5</a>复用 Diffusers VAE，已跑通训练、续训和导出重载。<a href="../benchmarks/training/README.md#fastwam-standalone">100 步官方对照</a>逐步损失差为 0，三轮单卡吞吐中位数为 0.518 样本/秒。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">Cosmos3-Nano</a> · DROID 策略训练</td>

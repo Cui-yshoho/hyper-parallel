@@ -4,7 +4,7 @@
 
 ## 环境与资产
 
-使用 FastWAM `7faa7110`、LeRobot v3、PyAV、Hydra 和 Accelerate。训练使用项目内的 [LIBERO 配置](libero.yaml)。在 `$ASSET_ROOT` 下准备以下内容。
+使用项目内的 [LIBERO 配置](libero.yaml)、[双专家网络](dit.py)、[流匹配与动作生成](policy.py)和 [Wan 编码器适配](wan.py)。UMT5 使用本地 PyTorch 前向，分词器使用 Transformers，VAE 使用 Diffusers 的 AutoencoderKLWan。数据读取使用 LeRobot Dataset 与 PyAV。仅官方对照进程需要 FastWAM `7faa7110`。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/fastwam/` 放 `libero_uncond_2cam224.pt` 和同名的 `libero_uncond_2cam224_dataset_stats.json`。
 - `hf_weights/Wan2.2-TI2V-5B/` 放 `Wan2.2_VAE.pth`、`models_t5_umt5-xxl-enc-bf16.pth` 和 `google/umt5-xxl/`。
@@ -16,30 +16,25 @@
 
 ```bash
 python -m pip install -e .
-export FASTWAM_ROOT=/path/to/FastWAM
-python -m pip install --no-deps -e "$FASTWAM_ROOT"
+python -m pip install einops omegaconf "diffusers==0.37.0" "transformers==5.22.2"
 export ASSET_ROOT=/path/to/assets
 embodied-train fastwam --check
-embodied-train fastwam --steps 1 --export --output-dir outputs/fastwam/one
-python -m embodied.evaluation.reload fastwam outputs/fastwam/one/export
+embodied-train fastwam --steps 1 --save-every 1 --output-dir outputs/fastwam/one
+embodied-train fastwam --resume outputs/fastwam/one/step-1 --steps 2 --export --output-dir outputs/fastwam/two
+python -m embodied.evaluation.reload fastwam outputs/fastwam/two/export
 ```
 
-检查 `outputs/fastwam/one/metrics.jsonl` 中的损失和梯度范数是否有限。重载仍需原 Wan 编码器。执行 `python -m embodied.evaluation.predict fastwam outputs/fastwam/one/export --index 96`，核对 32 × 7 动作与有效步掩码。冻结编码器独立管理，`frozen_probes=0` 符合该实现。
+检查 `outputs/fastwam/one/metrics.jsonl` 中的损失和梯度范数是否有限。重载仍需原 Wan 编码器。执行 `python -m embodied.evaluation.predict fastwam outputs/fastwam/two/export --index 96`，核对 32 × 7 动作与有效步掩码。冻结编码器独立管理，`frozen_probes=0` 符合该实现。
 
 ## 复现训练对照
 
-在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
+在单独的参考环境安装 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4) 及其依赖，`FASTWAM_ROOT` 仅供参考端找到训练脚本。下方从项目环境启动，常驻文本编码器并使用两个读取进程。先核对 100 步确定性轨迹，再独立启动三轮计时，每轮预热 10 步、计时 50 步。
 
 ```bash
-(
-  set -e
-  mkdir -p outputs/fastwam
-  plan=outputs/fastwam/npu.yaml
-  sed 's/device: cuda/device: npu/' benchmarks/training/configs/native/fastwam.yaml > "$plan"
-  python -m benchmarks.training.accuracy "$plan" --trajectory --steps 100 --timeout 7200 --output outputs/fastwam/accuracy
-  python -m benchmarks.training.trajectory_check outputs/fastwam/accuracy
-  python -m benchmarks.training.runner "$plan" --spatial --output outputs/fastwam/performance
-)
+export FASTWAM_ROOT=/path/to/FastWAM
+python -m benchmarks.training.suite --device npu --spatial --models fastwam \
+  --reference-python /path/to/reference/bin/python --resident-encoders text_encoder \
+  --loader '{num_workers: 2, prefetch_factor: 1}' --steps 100 --timeout 7200 --output outputs/fastwam/compare
 ```
 
 [文本编码器与预取实测](../../../../benchmarks/training/README.md#fastwam-performance) · [历史对照](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)

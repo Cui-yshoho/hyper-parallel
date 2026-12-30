@@ -116,12 +116,11 @@ class WamPolicy:
         context, mask = self.cache[instruction]
         image = self.canvas.compose_images(views, resample=Image.Resampling.BILINEAR)
         pixels = torch.tensor(np.asarray(image)).permute(2, 0, 1).to(device=self.device, dtype=self.net.torch_dtype)
-        batch = {"state": {"default": torch.as_tensor(state).unsqueeze(0)}}
-        batch = self.processor.normalizer.forward(self.processor.action_state_transform(batch))
+        proprio = self.processor.state(torch.as_tensor(state).unsqueeze(0))
         result = self.net.infer_action(prompt=None, context=context, context_mask=mask,
                                        input_image=pixels * (2 / 255) - 1, action_horizon=32,
-                                       proprio=batch["state"]["default"], seed=42, num_inference_steps=self.steps)
-        normalizer = self.processor.normalizer.normalizers["action"]["default"]
+                                       proprio=proprio, seed=42, num_inference_steps=self.steps)
+        normalizer = self.processor.action
         actions = normalizer.backward(result["action"].float().cpu().unsqueeze(0))[0].numpy()
         actions[:, -1] = np.sign(1 - 2 * actions[:, -1])
         return actions

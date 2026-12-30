@@ -20,9 +20,10 @@ import shutil
 from pathlib import Path
 
 import torch
-from fastwam.runtime import create_fastwam
 from omegaconf import OmegaConf
 
+from .dit import rotary as rotary
+from .policy import Policy
 from .processor import build_dataset, load_processor, prepare
 from .prompt import PromptEncoder
 
@@ -32,55 +33,25 @@ def settings():
     return OmegaConf.load(Path(__file__).with_name("libero.yaml"))
 
 
-def rotary(tables, f: int, h: int, w: int):
-    """Concatenate real/imaginary pairs on Ascend, which lacks complex cat."""
-    axes = []
-    for axis, (table, size) in enumerate(zip(tables, (f, h, w))):
-        shape = [1, 1, 1, -1, 2]
-        shape[axis] = size
-        axes.append(torch.view_as_real(table[:size]).reshape(shape).expand(f, h, w, -1, 2))
-    return torch.view_as_complex(torch.cat(axes, dim=-2).reshape(f * h * w, 1, -1, 2))
-
-
-def load_policy(config, checkpoint: Path, wan: Path, device: torch.device):
-    """Build the native model and require complete trained experts and state projection."""
-    args = OmegaConf.to_container(config.model, resolve=True)
-    args.pop("_target_", None)  # Exports predating the packaged recipe.
-    args.update(model_id=str(wan.resolve()), tokenizer_model_id=str(wan.resolve()),
-                device=str(device), model_dtype=torch.bfloat16)
-    net = create_fastwam(**args)
-    payload = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    for key in ("mot", "proprio_encoder"):
-        getattr(net, key).load_state_dict(payload[key], strict=True)
-    net.requires_grad_(False).eval()
-    for module in (net.mot, net.proprio_encoder):
-        module.requires_grad_(True).train()
-    net._vae_encode_compiled = net.vae.model.encode
-    if device.type == "npu":
-        expert = net.video_expert
-        expert.get_freqs = lambda f, h, w: rotary(expert.freqs, f, h, w)
-    return net
-
-
 def load_export(path: Path, wan: Path, device: torch.device):
     """Reload both the policy and its observation and action transforms."""
     config = OmegaConf.load(path / "config.yaml")
     processor = load_processor(config.data.train, path / "dataset_stats.json", training=False)
-    policy = load_policy(config, path / "policy.pt", wan, device)
+    policy = Policy(config.model, path / "policy.pt", wan, device)
     return policy.eval(), processor, config.data.train
 
 
 class Objective(torch.nn.Module):
-    """Register shared experts once and use the native joint forward on those same modules."""
+    """Register shared experts once and use the joint forward on those same modules."""
 
     def __init__(self, policy):
         super().__init__()
         self.mot = policy.mot
         self.proprio_encoder = policy.proprio_encoder
-        self.native_loss = policy.training_loss
+        self.joint_loss = policy.training_loss
 
     def forward(self, sample):
-        return self.native_loss(sample)
+        return self.joint_loss(sample)
 
 
 class Recipe:
@@ -98,7 +69,7 @@ class Recipe:
         self.processor = load_processor(self.config.data.train, self.stats)
         self.device = device
         self.wan = Path(cfg["model_args"]["wan_path"])
-        self.policy = load_policy(self.config, self.root / "libero_uncond_2cam224.pt", self.wan, device)
+        self.policy = Policy(self.config.model, self.root / "libero_uncond_2cam224.pt", self.wan, device)
         self.prompt_encoder = PromptEncoder(self.policy, device, cfg.get("resident_encoders", []))
         self.model = Objective(self.policy)
 

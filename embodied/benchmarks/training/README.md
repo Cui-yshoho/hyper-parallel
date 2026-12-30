@@ -127,6 +127,21 @@ python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HE
   --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
 ```
 
+<a id="fastwam-standalone"></a>
+### Fast-WAM 独立训练 · 2026-12-30
+
+在 `84b7635d` 的仓内配置上替换双专家、流匹配、UMT5 和数据处理，使用 Diffusers 0.37.0 的 Wan VAE 与 Transformers 5.22.2 分词器。候选环境中无法导入 `fastwam` 或 `lerobot.scripts`，源码搜索路径不含上游仓库。参考环境单独运行 FastWAM `7faa7110`。[复跑命令](../../src/embodied/models/fastwam/README.md#复现训练对照)使用相同的 LIBERO Spatial 窗口、全局 batch 1、种子 42、BF16、确定性算法和固定学习率 1e-4。
+
+| Ascend 910 单卡 | 三轮各 50 步耗时（秒） | 样本/秒 | 毫秒/步 | 峰值 GiB |
+|---|---|---:|---:|---:|
+| FastWAM | 93.673 / 94.558 / 93.984 | 0.532 | 1879.7 | 56.968 |
+| WorldTrainer 独立版，文本常驻 + 两进程预取 | 97.605 / 96.501 / 95.342 | 0.518 | 1930.0 | 56.969 |
+
+- 独立读数的 100 步总损失、视频损失、动作损失、裁剪前梯度范数均逐步一致。随机条件、学习率、梯度和 AdamW 更新抽检通过。终点 1,651 个训练张量摘要一致，438 个冻结张量未变。VAE 只转换键名，每个源张量对应一个目标张量。
+- 两端各三次独立启动，分配到同机不同设备并行运行。每次预热 10 步，计时 50 步，六次采样和逐步损失一致。吞吐中位数相对同组官方低 2.61%。主机及存储负载可能影响绝对值。面板保留历史 DrivingSDK 计时，已用新基线复核采样、资产和损失证据。
+- 默认卸载路径单独验证连续两步和首步保存后续训。确定性模式下全部模型张量、Adam 两阶矩、计数器、参数组、随机状态和导出权重一致。普通算法下损失和模型张量相同，但首个视频卷积的 Adam 一阶矩出现约 5.96e-8 的差异，严格续训检查未通过。复测时在启动训练前调用 `torch.use_deterministic_algorithms(True)`，不改变普通训练默认值。
+- 新实现能恢复 `84b7635d` 的第一步断点。导出后严格重载，在相同旧导出、窗口 96 和种子 42 上，新旧推理的 32 × 7 个动作值完全一致。本轮未重测 1,000 步收敛与闭环成功率。
+
 <a id="fastwam-performance"></a>
 ### Fast-WAM 单卡训练对照 · 2026-12-29
 
