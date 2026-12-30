@@ -45,4 +45,4 @@ with torch.inference_mode():
 assert video.shape == (9, 3, 192, 320) and video.isfinite().all() and video.max() > video.min()
 ```
 
-以上检查只覆盖短程训练、导出及采样，未验证生成质量、长程收敛或 NVIDIA 原生训练轨迹等价性。
+另见 [Diffusers 100 步对照和三轮性能实测](../../../../benchmarks/training/VIDEO.md)。独立环境下还验证了从第 1 步恢复至第 2 步、导出重载与 9 帧采样。尚未验证生成质量、长程收敛或 NVIDIA 原生训练轨迹等价性。

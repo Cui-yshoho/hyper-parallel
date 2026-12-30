@@ -11,8 +11,8 @@
 | [Fast-WAM](src/embodied/models/fastwam/README.md) | LIBERO Spatial 视频与动作联合训练 | FastWAM |
 | [OpenWAM-α](src/embodied/models/openwam_alpha/README.md) | OpenWAM-LIBERO 视频与动作联合训练 | OpenWAM |
 | [Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) | VideoPhy-2 视频问答 SFT，生成物理合理性评分 | NVIDIA Cosmos Framework |
-| [Cosmos3-Nano Reasoner](src/embodied/models/cosmos3_reasoner_nano/README.md) | VideoPhy-2 视频问答 SFT，八卡 FSDP2 | NVIDIA Cosmos Framework、Qwen3-VL |
-| [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) | 独立文生视频训练与导出 | Diffusers Cosmos3OmniPipeline |
+| [Cosmos3-Nano Reasoner](src/embodied/models/cosmos3_reasoner_nano/README.md) | VideoPhy-2 视频问答 SFT，八卡 FSDP2 | [HF Qwen3-VL、NVIDIA 处理器与调度](benchmarks/training/VIDEO.md) |
+| [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) | 独立文生视频训练与导出 | [Diffusers Cosmos3OmniPipeline](benchmarks/training/VIDEO.md) |
 | [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) | OpenWAM-LIBERO 单系统联合训练 | OpenWAM |
 | [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) | DROID 八卡联合训练 | NVIDIA Cosmos Framework 共享执行器 |
 

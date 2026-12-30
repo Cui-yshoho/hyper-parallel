@@ -28,4 +28,4 @@ torchrun --standalone --nproc_per_node=8 -m embodied.train cosmos3_reasoner_nano
     --set data.path="$VIDEO_DATA" --steps 2 --output-dir outputs/nano-reasoner-smoke
 ```
 
-八卡实测全局 batch 8，保留 50 步学习率周期。两次更新的损失为 0.363665、0.392183，单卡峰值约 36.37 GiB。观察到投影层权重变化，8 个冻结探针保持不变。只验证了短程训练，未建立 Nano Reasoner 的三方基线。
+八卡实测全局 batch 8，保留 50 步学习率周期。两次更新的损失为 0.363665、0.392183，单卡峰值约 36.37 GiB。观察到投影层权重变化，8 个冻结探针保持不变。该次短程实验保留。后续在独立环境下完成[八卡 100 步精度对照、续训与导出重载](../../../../benchmarks/training/VIDEO.md)。

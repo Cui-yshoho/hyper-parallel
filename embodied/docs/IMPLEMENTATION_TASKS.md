@@ -51,7 +51,7 @@
 <tr>
 <td rowspan="2"><strong>WM</strong></td>
 <td><a href="../src/embodied/models/cosmos3_generator_edge/README.md">Cosmos3-Edge Generator</a> · 纯视频训练</td>
-<td><strong>短程已跑通</strong>　补 NVIDIA 同条件文生视频对照，核对编码、位置、噪声、参数更新和有效帧吞吐。</td>
+<td><strong>独立训练已验证</strong>　<a href="../benchmarks/training/VIDEO.md">Diffusers 100 步对照</a>、续训和导出重载通过。三轮中位数 8.964 帧/秒。NVIDIA 原生训练对照另列。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md">Cosmos-Predict2.5</a> · Bridge 视频预测</td>
@@ -77,7 +77,7 @@
 <tr>
 <td><strong>视频理解</strong></td>
 <td><a href="../benchmarks/training/REASONER.md">Edge / Nano Reasoner</a> · VideoPhy-2</td>
-<td><strong>Edge 独立训练已验证</strong>　Edge 的 100 步对照、三轮计时、续训和导出重载均通过。Nano 与 Edge 均已独立准备数据和调度，每个模型的 100 条输入分别与 NVIDIA 一致。Nano 还需八卡独立训练验收。</td>
+<td><strong>独立训练已验证</strong>　Edge 对照 NVIDIA，<a href="../benchmarks/training/VIDEO.md">Nano 对照 HF Qwen3-VL 和 NVIDIA 数据处理与调度</a>。均完成 100 步精度核对、三轮计时、续训和导出重载。Nano 八卡吞吐为 3.326 条对话/秒。</td>
 </tr>
 <tr>
 <td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>

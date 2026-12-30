@@ -9,10 +9,12 @@
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
 | π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 1,000 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
 | [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | 独立实现与 NVIDIA 对齐，三轮中位数 0.767 样本/秒。保留原版首次偏差记录。DrivingSDK 仅供性能参考 |
+| [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧 | 三轮中位数 0.996 段/秒，8.964 帧/秒 |
+| [Cosmos3-Nano Reasoner](VIDEO.md) · 视频问答 | Qwen3-VL 八卡，800 条对话、100 步逐步一致 | 参考端使用 NVIDIA 处理器和调度，两端共用 PyTorch FSDP2 |
 | Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 已按修正后的初始化重测三轮 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
-世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。当前面板尚未收录独立的纯视频训练对照。
+世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。面板将文生视频与视频问答、DROID 联合训练单独列出。
 
 默认比较 **WorldTrainer 和外部训练实现**。从同一份原始数据分别构造训练样本，先检查输入和参数更新，再独立测量两套训练流程的在线吞吐与峰值显存。
 

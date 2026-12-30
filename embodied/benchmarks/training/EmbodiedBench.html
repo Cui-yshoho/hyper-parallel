@@ -53,7 +53,7 @@ td:nth-child(2){text-align:right}td small{margin:0}td[data-title]:before{display
 <div id="grid" aria-live="polite"></div>
 <p id="sdk-note" hidden>“另测”数据与当前行配置不同，仅供参考。损失差按标注配置对应的参考实现计算。</p></main>
 <script>
-const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano', 'Cosmos3-Edge Reasoner'];
+const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano', 'Cosmos3-Edge Reasoner', 'Cosmos3-Nano Reasoner', 'Cosmos3-Edge Generator'];
 const official = ['Isaac-GR00T', 'OpenPI'];
 const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
@@ -537,10 +537,82 @@ const measured = {
       },
       "steps": 100
     }
+  },
+  "cosmos3_generator_edge": {
+    "reference": {
+      "source": "2026-12-30 · Diffusers 6ad35739 · VideoPhy-2",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            49.753549811430275,
+            33528156672
+          ],
+          [
+            49.16696921084076,
+            33528156672
+          ],
+          [
+            51.285739162005484,
+            33528156672
+          ]
+        ],
+        "worldtrainer": [
+          [
+            50.199135961942375,
+            33528087552
+          ],
+          [
+            47.60486726555973,
+            33528087552
+          ],
+          [
+            55.23894910980016,
+            33528087552
+          ]
+        ]
+      }
+    }
+  },
+  "cosmos3_reasoner_nano": {
+    "reference": {
+      "source": "2026-12-30 · HF Qwen3-VL · VideoPhy-2",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            123.14388608932495,
+            39051079680
+          ],
+          [
+            120.84046983718872,
+            39051079680
+          ],
+          [
+            120.93772745132446,
+            39051079680
+          ]
+        ],
+        "worldtrainer": [
+          [
+            123.68374991416931,
+            39051079680
+          ],
+          [
+            120.25932836532593,
+            39051079680
+          ],
+          [
+            119.83167147636414,
+            39051079680
+          ]
+        ]
+      }
+    }
   }
 };
-const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano', 'cosmos3_reasoner_edge'];
-const upstream = ['LeRobot', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework'];
+const ids = ['groot_n17', 'pi05', 'openwam_alpha', 'fastwam', 'cosmos3_edge', 'cosmos3_nano', 'cosmos3_reasoner_edge', 'cosmos3_reasoner_nano', 'cosmos3_generator_edge'];
+const upstream = ['LeRobot', 'LeRobot', 'OpenWAM', 'FastWAM', 'OpenWAM', 'NVIDIA Cosmos Framework', 'NVIDIA Cosmos Framework', 'HF Qwen3-VL', 'HF Diffusers'];
 const driving = {
   "groot_n17": {
     "track": "official",
@@ -942,11 +1014,13 @@ function render(){
   const accuracy=metric===3;
   const headings=['模型','参考实现',...(accuracy?['更新抽检步数','DrivingSDK · 60 步最大 |ΔLoss|','WorldTrainer · 更新抽检','LIBERO · 双方各']:['参考值','DrivingSDK','WorldTrainer','相对参考值'])];
   const rows=ids.map((id,i)=>{
-    const key=chosen[i],nano=i===5,ddp=key==='ddp',old=ddp||key==='single';
+    const key=chosen[i],nano=id==='cosmos3_nano',ddp=key==='ddp',old=ddp||key==='single';
     const item=measured[id]?.[key],sdk=matchedDriving(id);
     const ref=old?'LeRobot':key==='official'?official[i]:upstream[i];
     const types={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:nano?'8 卡 FSDP2 · 共享执行器':'单卡 · 共享输入',ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
     if(id==='cosmos3_reasoner_edge')types.reference='单卡 · VideoPhy-2 SFT';
+    if(id==='cosmos3_reasoner_nano')types.reference='8 卡 FSDP2 · VideoPhy-2 SFT';
+    if(id==='cosmos3_generator_edge')types.reference='单卡 · 文生视频 · 9 帧';
     const extra=variants(id);
     if(id==='fastwam' && item?.tuning?.resident_encoders?.includes('text_encoder') && item.tuning.loader?.num_workers>0)
       types.native='单卡 · 常驻 + 预取';
@@ -959,7 +1033,7 @@ function render(){
     for(const k of options)selector.add(new Option(label(k),k,k===key,k===key));
     const pick=options.length>1||extra.length?selector.outerHTML:types[key]||'—';
     const data=old?runs[key]:item?.runs;
-    const batch=ddp?16:nano?8:1;
+    const batch=ddp?16:(nano||id==='cosmos3_reasoner_nano')?8:1;
     const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,nano?8:1);
     const sdkLabel=sdk && sdk.track!==key
       ? (sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
