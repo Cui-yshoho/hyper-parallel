@@ -8,21 +8,21 @@
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**下一步**　先用 Fast-WAM 验证[同一个模型直接用 PyTorch 和 WorldTrainer 训练](EMBODIED_RSI.md#trainable-model)，再推广到其他任务。表中“独立训练已验证”指运行时已脱离对应上游训练入口，仍可复用声明的模型组件。脱离 WorldTrainer 的验证单独记录。
+**下一步**　从 Fast-WAM 开始，完善[仓内模型的训练前向与损失](EMBODIED_RSI.md#trainable-model)，继续使用 WorldTrainer 和现有 Training Benchmark。表中“独立训练已验证”指已脱离对应上游训练入口，允许复用声明的模型组件。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
 <tbody>
 <tr>
 <td rowspan="6"><strong>具身训练框架</strong></td>
-<td><strong>可训练模型</strong></td>
-<td>提供不依赖 WorldTrainer 的 PyTorch 更新样例</td>
-<td><strong>优先开发</strong>　从 Fast-WAM 开始，把联合前向和损失放入可直接调用的模型，保留冻结边界和权重键。按<a href="EMBODIED_RSI.md#models">各配方计划</a>逐个验收。</td>
+<td><strong>模型训练前向</strong></td>
+<td>为仅支持推理的模型补齐可微前向、监督目标和损失</td>
+<td><strong>优先开发</strong>　Fast-WAM 将联合计算从绑定方法转发改为模型直接执行。保留冻结边界与权重键，按<a href="EMBODIED_RSI.md#models">各配方计划</a>核验梯度。</td>
 </tr>
 <tr>
 <td><strong>Trainer</strong></td>
 <td>整理 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 更新与续训</td>
-<td><strong>已跑通</strong>　已有分片、裁剪和更新。将模型默认值、资产校验与旧断点规则移回配方，回归参数组、学习率和续训。</td>
+<td><strong>已跑通</strong>　复用现有反向、分片、裁剪和更新。保留参数组与专用调度，变更时回归学习率、EMA 和续训。</td>
 </tr>
 <tr>
 <td><strong>DataPipeline</strong></td>
@@ -46,11 +46,11 @@
 <tr>
 <td rowspan="9"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
-<td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · LIBERO Spatial 微调</td>
+<td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · 动作头前向与掩码归约</td>
 <td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/groot_n17/model.py">配方</a>直接构建数据集和 AdamW，保留策略与处理器。通过 LeRobot 独立训练、Isaac 输入回放各 100 步对照和断点续训、导出重载。</td>
 </tr>
 <tr>
-<td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · LIBERO 微调与续训</td>
+<td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · 联合前向与动作监督</td>
 <td><strong>独立训练已验证</strong>　保留<a href="../src/embodied/models/pi05/model.py">策略与处理器</a>。LeRobot 7 维独立训练和 OpenPI 32 维输入回放分别通过 100 步对照。已核对断点、重载和窗口 96 动作预测。</td>
 </tr>
 <tr>
@@ -68,7 +68,7 @@
 <td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/openwam_alpha/README.md">仓内双专家与流匹配</a>复用 Wan 编码器。续训、导出重载与<a href="../benchmarks/training/README.md#alpha-standalone">100 步官方对照</a>通过。三轮单卡吞吐中位数为 0.247 样本/秒。</td>
 </tr>
 <tr>
-<td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
+<td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 模型内联合前向与分项损失</td>
 <td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/fastwam/README.md">仓内双专家和 UMT5</a>复用 Diffusers VAE，已跑通训练、续训和导出重载。<a href="../benchmarks/training/README.md#fastwam-standalone">100 步官方对照</a>逐步损失差为 0，三轮单卡吞吐中位数为 0.518 样本/秒。</td>
 </tr>
 <tr>
@@ -87,8 +87,8 @@
 <tr>
 <td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
 <td><strong>训练入口</strong></td>
-<td>接入 PyTorch 最小样例和外部训练脚本</td>
-<td><strong>待补齐</strong>　复用现有采集工具，在不导入 WorldTrainer 的进程中运行模型。逐步移除 Worker 对框架名称的限制。</td>
+<td>复用 WorldTrainer 单步样例，支持外部脚本</td>
+<td><strong>部分实现</strong>　用现有采集工具记录各训练分支的梯度与更新。外部参考保持独立进程，逐步移除 Worker 对框架名称的限制。</td>
 </tr>
 <tr>
 <td><strong>端到端</strong></td>
@@ -97,8 +97,8 @@
 </tr>
 <tr>
 <td><strong>固定输入</strong></td>
-<td>同一模型对照两条更新路径</td>
-<td><strong>待验收</strong>　按<a href="TRAINING_BENCHMARK.md#model-step">固定输入协议</a>比较 PyTorch 与 WorldTrainer 的分项损失、梯度、参数和优化器状态，再回归官方或开源参考。</td>
+<td>核对训练前向、损失与梯度路径</td>
+<td><strong>待回归</strong>　按<a href="TRAINING_BENCHMARK.md#model-step">固定输入协议</a>与官方或开源参考核对分项损失、梯度、参数更新和优化器状态。加入断开梯度的负例。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
@@ -143,7 +143,7 @@
 </tr>
 <tr>
 <td>发布模型 AGENTS.md、单步样例与贡献指南</td>
-<td><strong>逐项补齐</strong>　按模型注明直接训练入口、允许复用的组件、资产、卡数及对应实测。沿用已有样例，按需拆分文件。</td>
+<td><strong>逐项补齐</strong>　标明模型前向、训练分支、冻结范围、复用组件及对应基线。沿用 WorldTrainer 最小样例。</td>
 </tr>
 </tbody>
 </table>
