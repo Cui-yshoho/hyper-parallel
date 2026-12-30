@@ -182,12 +182,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", type=Path, nargs="+", help="Model directories containing accuracy/ and performance/")
     parser.add_argument("--source", required=True, help="Date and revision displayed in the footer")
+    parser.add_argument("--variant", help="Save a named native configuration alongside the original baseline")
     parser.add_argument("--merge", action="store_true", help="Keep other tracks from the template")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     tables = {}
     for root in args.runs:
         model, track, item = measure(root)
+        if args.variant is not None:
+            if track != "native" or not args.variant.strip():
+                parser.error("--variant requires a native measurement and a nonempty label")
+            track = f"native/{args.variant.strip()}"
         if track in tables.setdefault(model, {}):
             parser.error(f"Duplicate {track} results for {model}")
         tables[model][track] = dict(source=args.source, **item)

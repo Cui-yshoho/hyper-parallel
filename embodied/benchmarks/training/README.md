@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡原生训练](#groot-baseline)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -126,20 +126,42 @@ python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HE
   --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
 ```
 
+<a id="fastwam-performance"></a>
+### Fast-WAM 单卡训练对照 · 2026-12-29
+
+默认使用**按需载入**。冻结的文本权重保留在 CPU，每个微批在设备上临时使用一份副本，编码结束直接释放。相比原始逐微批迁入、迁出，吞吐提升 33.3%，峰值显存不变。主机须持续容纳一份冻结权重。
+
+显存充足时可选**常驻 + 预取**。文本编码器常驻设备，两个读取进程各预取一个批次。该组合用到已有的驻留和读取选项，绕过按需载入路径。相对原始卸载吞吐提升 59.7%，峰值显存增加 10.58 GiB。相比同组官方实现，吞吐仍低 4.14%。
+
+| WorldTrainer 配置 | 官方样本/秒 | WorldTrainer 样本/秒 | 毫秒/步 | 峰值 GiB | 对原始卸载加速比 | 对同组官方吞吐 |
+|---|---:|---:|---:|---:|---:|---:|
+| 原始卸载 | 0.527 | 0.313 | 3191.8 | 46.387 | 1.000× | -40.58% |
+| 按需载入 | 0.534 | 0.418 | 2395.1 | 46.387 | 1.333× | -21.79% |
+| 文本常驻 | 0.521 | 0.470 | 2129.1 | 56.969 | 1.499× | -9.79% |
+| 常驻 + 预取 | 0.522 | 0.500 | 1998.9 | 56.969 | 1.597× | -4.14% |
+
+原始卸载和仅文本常驻使用 `2366e622`，按需载入和常驻加预取使用该版本加本次文本编码改动。每组对照 FastWAM `7faa7110`。单卡 Ascend 910、LIBERO Spatial、全局 batch 1、种子 42、BF16、确定性算法、固定学习率 1e-4。双相机和文本均在线处理。各组在同一主机的独立设备上并行计时，每轮轮换设备。每组两侧各启动 3 个独立进程，每次预热 10 步、计时 50 步。表中采用吞吐与步时中位数、最大已分配显存，百分比使用未舍入值。主机及存储负载可能影响绝对吞吐。
+
+- 四组共享同一次独立官方精度轨迹。100 步总损失、视频损失、动作损失和裁剪前梯度范数逐步一致。输入、监督量、随机条件、学习率、梯度及 AdamW 更新抽检均通过，第 100 步全部 1,651 个训练张量与参考一致，438 个冻结张量保持不变。24 次计时的 60 步采样计划、逐步损失与计时窗口的监督量均一致。未复测长程收敛和策略成功率。
+- 每组统计 150 个计时步。原始卸载每步将文本权重迁回 CPU 的主机调用平均耗时 729.8 ms，按需载入省去该调用。仅常驻与常驻加预取的主机读取等待分别为 201.6 和 4.7 ms。以上主机计时可能包含设备等待，不代表纯传输耗时。
+- 复跑原始卸载和仅常驻时在 `2366e622` 上分别执行下方默认和仅驻留命令，模型列表只保留 `fastwam`。在当前代码上使用新输出目录执行默认和常驻加预取命令。[训练命令与回退设置](../../QUICKSTART.md#冻结编码器常驻设备)中移除常驻和预取选项即可恢复默认显存占用。
+
 <a id="resident-bench"></a>
 ### 编码器驻留与数据加载实机对照
 
-在 `embodied/` 下准备各模型资产和原生训练环境。每次使用新输出目录。先用当前提交重测默认卸载配方，再逐项开启驻留和预取。以下四组均调用原生参考，WorldTrainer 单独应用优化。Fast-WAM 的 VAE 已在线驻留。
+在 `embodied/` 下准备各模型资产和原生训练环境。每次使用新输出目录。先用当前提交重测默认卸载配方，再逐项开启驻留和预取。以下各组均调用原生参考，WorldTrainer 单独应用优化。Fast-WAM 的 VAE 已在线驻留。
 
 ```bash
 python -m benchmarks.training.suite --device npu --spatial --models fastwam openwam_alpha --output outputs/base
 python -m benchmarks.training.suite --device npu --spatial --models fastwam openwam_alpha --resident-encoders text_encoder --output outputs/text
 python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --output outputs/both
 python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --loader '{num_workers: 2, prefetch_factor: 1}' --output outputs/prefetch
+python -m benchmarks.training.suite --device npu --spatial --models fastwam --resident-encoders text_encoder --loader '{num_workers: 2, prefetch_factor: 1}' --output outputs/fast-prefetch
+python -m benchmarks.training.panel --merge --variant '常驻 + 预取' --source "$(git rev-parse --short HEAD)" --output outputs/fastwam.html outputs/fast-prefetch/fastwam
 python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/resident.html outputs/text/fastwam outputs/both/openwam_alpha
 ```
 
-`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。面板按模型和对照类型保留一组结果，比较多套配置时分别输出 HTML。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
+`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。原生训练结果可用 `--variant` 命名，配合 `--merge` 将新配置加入同一行的下拉菜单。同名配置会被更新。打开 HTML 时在地址末尾加 `#fastwam` 可直接查看最后添加的 Fast-WAM 配置。DrivingSDK 只与来源和三轮数据均匹配的历史结果同列显示。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
 
 普通两步自测只用于排查。新发布的单卡原生结果要求 Spatial 轨迹，其他面板路径也至少验证 100 步。零学习率步骤允许权重不变，整个验证窗口仍须有真实更新。工作量或资产不匹配、缺失更新和证据不足均阻止发布。热路径的主机计时包含异步等待，不可直接相加。驻留时对应的迁入、迁出字段应消失，`conditioning_host_ms` 仍保留。
 

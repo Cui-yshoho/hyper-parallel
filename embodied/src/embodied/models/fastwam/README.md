@@ -42,4 +42,4 @@ python -m embodied.evaluation.reload fastwam outputs/fastwam/one/export
 )
 ```
 
-[精度范围与性能数据](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)
+[文本编码器与预取实测](../../../../benchmarks/training/README.md#fastwam-performance) · [历史对照](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)

@@ -31,6 +31,7 @@ from embodied.config import load_config
 from embodied.data.loader import Windows
 from embodied.data.transfer import CopyAhead
 from embodied.models.conditioning import online_encoders, place_encoders
+from embodied.models.fastwam.prompt import PromptEncoder
 from embodied.train import run
 
 
@@ -136,6 +137,60 @@ class TestDataPipeline(unittest.TestCase):
                 load_config("fastwam", ["resident_encoders=" + option])
         with self.assertRaises(ValueError):
             place_encoders({"vae": torch.nn.Linear(1, 1)}, ["vae"], device)
+
+    def test_fastwam_temporary_weights(self):
+        """Only the text module should move, and it must regain its CPU state even on failure."""
+        policy = torch.nn.Module()
+        policy.expert = torch.nn.Linear(2, 2)
+        text = policy.text_encoder = torch.nn.Linear(2, 2).eval().requires_grad_(False)
+        text.register_buffer("mask", torch.ones(2, dtype=torch.bool), persistent=False)
+        weight, mask = text.weight, text.mask
+
+        def encode(prompts):
+            self.assertEqual(prompts, ["left", "right"])
+            self.assertFalse(torch.is_grad_enabled())
+            self.assertEqual(policy.expert.weight.device.type, "cpu")
+            self.assertEqual(text.weight.device.type, "meta")
+            self.assertEqual(text.mask.device.type, "meta")
+            return text.weight, text.mask
+
+        policy.encode_prompt = Mock(side_effect=encode)
+        # A meta tensor has no storage. Copying the temporary state back would fail.
+        encoder = PromptEncoder(policy, torch.device("meta"), [])
+        for _ in range(2):
+            _, _, timings = encoder.encode(["left", "right"])
+            self.assertEqual(set(timings), {"text_encoder_to_device_host_ms", "conditioning_host_ms"})
+            self.assertIs(text.weight, weight)
+            self.assertIs(text.mask, mask)
+        self.assertEqual(policy.encode_prompt.call_count, 2)
+        policy.encode_prompt.side_effect = RuntimeError("bad prompt")
+        with self.assertRaisesRegex(RuntimeError, "bad prompt"):
+            encoder.encode(["left"])
+        self.assertIs(text.weight, weight)
+        self.assertIs(text.mask, mask)
+
+    def test_fastwam_online_prompt(self):
+        """Check exact online outputs and padding for both placement policies."""
+        policy = torch.nn.Module()
+        policy.text_encoder = torch.nn.Linear(2, 4).eval().requires_grad_(False)
+
+        def encode(prompts):
+            data = torch.tensor([[len(prompt), 1] for prompt in prompts], dtype=torch.float32)
+            return policy.text_encoder(data), data.bool()
+
+        policy.encode_prompt = encode
+        for resident in ([], ["text_encoder"]):
+            encoder = PromptEncoder(policy, torch.device("cpu"), resident)
+            for prompts in (["a", "bc"], ["", "robot"]):
+                with patch.object(policy, "encode_prompt", wraps=encode) as record:
+                    context, mask, timings = encoder.encode(prompts)
+                    record.assert_called_once_with(prompts)
+                torch.testing.assert_close((context, mask), encode(prompts), rtol=0, atol=0)
+                self.assertEqual("text_encoder_to_device_host_ms" in timings, not resident)
+                self.assertNotIn("text_encoder_to_cpu_host_ms", timings)
+        policy.text_encoder.requires_grad_(True)
+        with self.assertRaisesRegex(ValueError, "frozen"):
+            PromptEncoder(policy, torch.device("cpu"), [])
 
     def test_encoder_timings(self):
         """Measure host work per microbatch, reset on update and offload after errors."""

@@ -17,15 +17,17 @@
 
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
 from benchmarks.training.metrics import summarize_repeats
 from benchmarks.training.official_evidence import verified_capture
-from benchmarks.training.panel import measure
+from benchmarks.training.panel import main, measure
 from benchmarks.training.suite import CONFIGS
 
 
@@ -154,6 +156,19 @@ class TestPanel(unittest.TestCase):
         model, track, record = measure(self.root)
         self.assertEqual((model, track), ("openwam_alpha", "native"))
         self.assertEqual(record["runs"]["worldtrainer"], [[10, 10]] * 3)
+
+    def test_merge_native_variant(self) -> None:
+        """Keep earlier runs separate, including the baseline that DrivingSDK references."""
+        output = self.root / "panel.html"
+        argv = ["panel", str(self.root), "--source", "new", "--output", str(output), "--merge",
+                "--variant", "text + loader"]
+        with patch("sys.argv", argv):
+            main()
+        match = re.search(r"^const measured = (.*?);$", output.read_text(), re.MULTILINE | re.DOTALL)
+        tracks = json.loads(match.group(1))["openwam_alpha"]
+        self.assertIn("native", tracks)
+        self.assertNotEqual(tracks["native"]["source"], "new")
+        self.assertEqual(tracks["native/text + loader"], dict(source="new", **measure(self.root)[2]))
 
     def test_missing_step(self):
         gate = json.loads(self.accuracy.read_text())

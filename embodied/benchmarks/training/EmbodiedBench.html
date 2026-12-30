@@ -271,6 +271,158 @@ const measured = {
           ]
         ]
       }
+    },
+    "native/原始卸载": {
+      "source": "2026-12-29 · 2366e622",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            95.08721494115889,
+            61169105920
+          ],
+          [
+            93.86773931328207,
+            61169105920
+          ],
+          [
+            94.83294756058604,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            168.91558245569468,
+            49808179200
+          ],
+          [
+            159.58833126723766,
+            49808179200
+          ],
+          [
+            157.94191575888544,
+            49808179200
+          ]
+        ]
+      },
+      "tuning": {}
+    },
+    "native/按需载入": {
+      "source": "2026-12-29 · 2366e622 + Fast-WAM 文本编码优化",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            93.65768920816481,
+            61169105920
+          ],
+          [
+            94.17783072777092,
+            61169105920
+          ],
+          [
+            93.65242416318506,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            118.4297927012667,
+            49808179200
+          ],
+          [
+            119.75580300111324,
+            49808179200
+          ],
+          [
+            121.37462999392301,
+            49808179200
+          ]
+        ]
+      },
+      "tuning": {}
+    },
+    "native/文本常驻": {
+      "source": "2026-12-29 · 2366e622",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            95.24531566910446,
+            61169105920
+          ],
+          [
+            96.03075104299933,
+            61169105920
+          ],
+          [
+            97.28151031862944,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            106.45713736955076,
+            61170123776
+          ],
+          [
+            104.30486531555653,
+            61170123776
+          ],
+          [
+            106.51321937609464,
+            61170123776
+          ]
+        ]
+      },
+      "tuning": {
+        "resident_encoders": [
+          "text_encoder"
+        ]
+      }
+    },
+    "native/常驻 + 预取": {
+      "source": "2026-12-29 · 2366e622 + Fast-WAM 文本编码优化",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            95.17942712828517,
+            61169105920
+          ],
+          [
+            96.084632887505,
+            61169105920
+          ],
+          [
+            95.80933307297528,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            99.94389357604086,
+            61170123776
+          ],
+          [
+            96.00454566627741,
+            61170123776
+          ],
+          [
+            100.76947034988552,
+            61170123776
+          ]
+        ]
+      },
+      "tuning": {
+        "loader": {
+          "num_workers": 2,
+          "prefetch_factor": 1
+        },
+        "resident_encoders": [
+          "text_encoder"
+        ]
+      }
     }
   },
   "openwam_alpha": {
@@ -819,7 +971,12 @@ function matchedDriving(active, trackKey) {
 
 
 let model=0,metric=0;
-const chosen=ids.map(id=>measured[id]?.official?'official':measured[id]?.native?'native':'reference');
+const variants=id=>Object.keys(measured[id]||{}).filter(k=>k.startsWith('native/'));
+const chosen=ids.map(id=>{
+  const tracks=measured[id]||{},extra=variants(id);
+  if(location.hash==='#'+id && extra.length)return extra[extra.length-1];
+  return tracks.official?'official':tracks.native?'native':tracks.reference?'reference':extra[0];
+});
 function value(rows,batch){
   if(!rows)return null;
   const sorted=rows.map(r=>r[0]).sort((a,b)=>a-b);
@@ -836,8 +993,15 @@ function render(){
     const item=measured[id]?.[key],sdk=matchedDriving(item,key);
     const ref=old?'LeRobot':key==='official'?official[i]:upstream[i];
     const types={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:nano?'8 卡 FSDP2 · 共享执行器':'单卡 · 共享输入',ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
-    const options=Object.keys(types).filter(k=>measured[id]?.[k]||(!i&&runs[k]));
-    const pick=options.length>1?'<select aria-label="'+names[i]+' 对照" data-index="'+i+'">'+options.map(k=>'<option value="'+k+'" '+(key===k?'selected':'')+'>'+types[k]+'</option>').join('')+'</select>':types[key]||'—';
+    const extra=variants(id);
+    if(extra.length && matchedDriving(measured[id].native,'native'))types.native='历史 · 含 DrivingSDK';
+    const options=Object.keys(types).filter(k=>measured[id]?.[k]||(!i&&runs[k])).concat(extra);
+    const label=k=>types[k]||k.slice('native/'.length);
+    const selector=document.createElement('select');
+    selector.setAttribute('aria-label',names[i]+' 对照');
+    selector.dataset.index=i;
+    for(const k of options)selector.add(new Option(label(k),k,k===key,k===key));
+    const pick=options.length>1||extra.length?selector.outerHTML:types[key]||'—';
     const data=old?runs[key]:item?.runs;
     const batch=ddp?16:nano?8:1;
     const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,batch);

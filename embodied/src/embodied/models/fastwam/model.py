@@ -24,8 +24,8 @@ import torch
 from fastwam.runtime import create_fastwam
 from omegaconf import OmegaConf
 
-from ..conditioning import online_encoders, place_encoders
 from .processor import build_dataset, load_processor, prepare
+from .prompt import PromptEncoder
 
 
 def settings():
@@ -105,17 +105,14 @@ class Recipe:
         self.device = device
         self.wan = Path(cfg["model_args"]["wan_path"])
         self.policy = load_policy(self.config, self.root / "libero_uncond_2cam224.pt", self.wan, device)
-        self.encoders = place_encoders({"text_encoder": self.policy.text_encoder},
-                                       cfg.get("resident_encoders", []), device)
+        self.prompt_encoder = PromptEncoder(self.policy, device, cfg.get("resident_encoders", []))
         self.model = Objective(self.policy)
 
     @torch.no_grad()
     def batch(self, samples: list) -> tuple[dict, int]:
         """Encode prompts before gathering MoT shards, keeping the VAE online."""
         batch = torch.utils.data.default_collate([prepare(sample, self.processor) for sample in samples])
-        with online_encoders(self.encoders, self.device) as timings:
-            batch["context"], batch["context_mask"] = self.policy.encode_prompt(batch.pop("prompt"))
-        self.encoder_timings = timings
+        batch["context"], batch["context_mask"], self.encoder_timings = self.prompt_encoder.encode(batch.pop("prompt"))
         return batch, len(samples)
 
     def optimizer(self, model):

@@ -95,10 +95,11 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 
 ### 冻结编码器常驻设备
 
-默认 `resident_encoders: []` 保持原有逐微批卸载策略。Fast-WAM 的 VAE 已在线驻留，可额外保留文本编码器。OpenWAM-α 可独立选择 `text_encoder`、`vae` 或两者。模型只在初始化时迁入所选编码器，继续在线计算条件特征，保持原有冻结范围。续训使用与保存时相同的驻留设置。
+默认 `resident_encoders: []` 下，Fast-WAM 在 CPU 保留冻结的文本权重，每个微批将权重复制到设备，在线编码后直接释放临时副本，省去回传。VAE 已在线驻留。显存充足时可让文本编码器常驻，再启用两个数据读取进程。OpenWAM-α 可独立选择 `text_encoder`、`vae` 或两者。模型只在初始化时迁入所选编码器，继续在线计算条件特征，保持原有冻结范围。续训使用与保存时相同的驻留设置。
 
 ```bash
 python -m embodied.train fastwam --set 'resident_encoders=[text_encoder]' --output-dir outputs/fast-resident
+python -m embodied.train fastwam --set 'resident_encoders=[text_encoder]' --set loader.num_workers=2 --set loader.prefetch_factor=1 --output-dir outputs/fast-prefetch
 python -m embodied.train openwam_alpha --set 'resident_encoders=[text_encoder,vae]' --output-dir outputs/open-resident
 ```
 
