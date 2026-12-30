@@ -15,7 +15,7 @@ source "$(command -v hyper_multicore_set_env.bash)"
 cd /absolute/path/to/benchmark
 ```
 
-若使用代码补丁，从 VeOmni 基线 `18973f40` 创建分支，在仓库根目录执行 `git apply --check /path/to/veomni.patch` 后再执行 `git apply /path/to/veomni.patch`。已切换到开发分支时无需应用补丁。
+本次测试使用 [VeOmni eb6abe70](https://github.com/Cui-yshoho/VeOmni/tree/eb6abe706246b6a7ee61a4c222a098709d5e387a)，基于 `a0fa6fea`。
 
 ## 1. 算子与两层模型
 
@@ -56,10 +56,10 @@ python compare.py precision hyper_fsdp2
 
 按 rank 和 step 校验行数、输入哈希、长度、学习率和有限值。步时取同一步的最慢 rank。精度曲线按 16 个 rank 的日志均值绘制，最大绝对差从未舍入的逐 rank 记录计算。绘图脚本可在汇总后离线使用。
 
-完成上述各组后，在本目录执行 `python charts.py results` 生成算子对比图和 200 步精度曲线，依赖 NumPy 和 Matplotlib。使用 `python validate.py` 复核交付结果中的行数、时间统计及精度阈值。该脚本对这次实验中的逐步相等和路由结果做回归检查，其他硬件或数据应另设验收阈值。若复核压缩包里的已有数据，从上一级目录执行 `python benchmark/charts.py results`、`python benchmark/validate.py`。
+完成上述各组后，在本目录执行 `python charts.py results` 生成算子对比图和 200 步精度曲线，依赖 NumPy 和 Matplotlib。使用 `python validate.py` 复核交付结果中的行数、时间统计及精度阈值。该脚本对这次实验中的逐步相等和路由结果做回归检查，其他硬件或数据应另设验收阈值。若复核随报告提供的数据，从上一级目录执行 `python benchmark/charts.py results`、`python benchmark/validate.py`。
 
 ## 4. 两层消融与专家负载
 
 在加载 CANN 算子包后执行 `CANN_COMPARE=1 bash ops.sh`，额外运行三组两层对照。常规复现使用 `MHC_REFERENCE=cann`，融合组选择 `mhc_implementation: fused_hyper_megamhc`。为单独考察残差更新的影响，`eager` 和 `norm` 组仅在测试脚本内单独挂载融合算子。`post` 仅更改 mHC，`norm` 仅更改 RMSNorm，`cann` 同时更改两项。CANN 9.2.0 下 pre_mix 使用 eager。
 
-在已激活的 HyperMulticore 环境中，执行 `python replay.py` 回放随附的专家计数。执行 `python replay.py /path/to/route_histograms --cores 24` 可离线检查 Qwen3.5 的路由负载。输入为 16 个 `route_<rank>.json`，每个文件的 `samples` 字段按步和层保存 256 个专家的 token 计数。按连续 4 个 rank 分组。回放仅计算规划结果，实际副本提交次数以训练日志为准。
+在已激活的 HyperMulticore 环境中，执行 `python replay.py /path/to/route_histograms --cores 24` 可离线检查 Qwen3.5 的路由负载。输入为 16 个 `route_<rank>.json`，每个文件的 `samples` 字段按步和层保存 256 个专家的 token 计数。按连续 4 个 rank 分组。回放仅计算规划结果，实际副本提交次数以训练日志为准。

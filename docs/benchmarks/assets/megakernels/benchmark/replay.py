@@ -1,7 +1,6 @@
 """Replay 16-rank Qwen3.5 expert histograms with the A3 EP=4 planner."""
 
 import argparse
-import gzip
 import json
 from pathlib import Path
 from statistics import median
@@ -11,20 +10,15 @@ from hyper_multicore.experimental import HotReplicaPlanner, PlacementRequest
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "directory",
-    nargs="?",
     type=Path,
     help="Directory containing route_0.json through route_15.json",
 )
 parser.add_argument("--cores", type=int, default=24)
 args = parser.parse_args()
-if args.directory is None:
-    with gzip.open(Path(__file__).with_name("routes.json.gz"), "rt") as stream:
-        samples = json.load(stream)
-else:
-    samples = [
-        json.loads((args.directory / f"route_{i}.json").read_text())["samples"]
-        for i in range(16)
-    ]
+samples = [
+    json.loads((args.directory / f"route_{i}.json").read_text())["samples"]
+    for i in range(16)
+]
 assert all(s.keys() == samples[0].keys() for s in samples)
 planner = HotReplicaPlanner()
 ratios = []

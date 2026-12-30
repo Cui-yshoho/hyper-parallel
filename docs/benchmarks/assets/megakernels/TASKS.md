@@ -1,6 +1,6 @@
 # HyperMulticore 在 VeOmni 上的接入与验收
 
-开发基线为 VeOmni `18973f40`，分支为 `feat/hyper-multicore-a3`。限定 PyPI `hyper-multicore==0.5.0` 和 Ascend A3。原生实现及 MegaMoE 默认行为保持不变，四项能力均可独立验证。
+开发基线为 VeOmni `a0fa6fea`，分支为 `feat/hyper-multicore-a3`。限定 PyPI `hyper-multicore==0.5.0` 和 Ascend A3。原生实现及 MegaMoE 默认行为保持不变，四项能力均可独立验证。
 
 | 工作项 | 接入范围 | 正确性检查 | 性能对照 |
 | --- | --- | --- | --- |

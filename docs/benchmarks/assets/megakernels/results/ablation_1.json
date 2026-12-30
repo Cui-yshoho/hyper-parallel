@@ -29,7 +29,7 @@
     "output": 0.0,
     "input_grad": 1.207484365295386e-05,
     "count": 50,
-    "grad_l2": 1.359190991934156e-05,
+    "grad_l2": 1.357206747343298e-05,
     "changed_routes": [
       0,
       0
@@ -44,8 +44,8 @@
         "layers.0.attn_hc.fn"
       ],
       [
-        7.717290806397159e-09,
-        "layers.1.self_attn.wkv.weight"
+        7.450580596923828e-09,
+        "layers.0.post_attention_layernorm.weight"
       ]
     ]
   },
@@ -129,7 +129,7 @@
     "output": 0.004360849037766457,
     "input_grad": 0.005737088155001402,
     "count": 50,
-    "grad_l2": 0.05328558012843132,
+    "grad_l2": 0.05328558385372162,
     "changed_routes": [
       1,
       1

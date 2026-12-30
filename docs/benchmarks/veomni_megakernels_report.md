@@ -4,11 +4,11 @@
 
 | 训练场景 | 建议配置 | 选择依据 |
 | --- | --- | --- |
-| DeepSeek-V4.1 使用带裁剪的 SwiGLU 专家 | 启用 MegaMoE，沿用模型的裁剪上限 | 专家前反向耗时缩短 **19.42%** |
-| DeepSeek-V4.1 进行文本或图文混合训练 | 使用 MegaGate 完成 Top-K 路由 | 纯文本和图文路由耗时分别缩短 **8.23%** 和 **9.79%** |
-| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.87%** |
+| DeepSeek-V4.1 使用带裁剪的 SwiGLU 专家 | 启用 MegaMoE，沿用模型的裁剪上限 | 专家前反向耗时缩短 **19.57%** |
+| DeepSeek-V4.1 进行文本或图文混合训练 | 使用 MegaGate 完成 Top-K 路由 | 纯文本和图文路由耗时分别缩短 **8.23%** 和 **9.70%** |
+| DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.76%** |
 | 各卡专家负载相对均衡 | 使用 MegaMoE，关闭 HotReplica | Qwen3.5-35B-A3B 图文视频训练中，两种 FSDP 配置下关闭 HotReplica 都更快 |
-| 请求持续集中在少数专家，其他卡等待时间较长 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **17.91%** |
+| 请求持续集中在少数专家，其他卡等待时间较长 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **21.97%** |
 
 **精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 的 200 步确定性训练中，开启与关闭 HotReplica 的 Loss 和 Grad Norm 逐步对齐。
 
@@ -111,15 +111,15 @@ export NPU_DETERMINISTIC=1
 
 ### 4.1 DeepSeek-V4.1 算子与模块
 
-**MegaMHC 的耗时降幅最大。** 在相同的 Attention 输出和残差输入下，完成 FFN 输入准备及反向计算的时间从 37.30 ms 降至 12.36 ms。下表按模块分别计时，各项降幅不能直接相加估算整模收益。
+**MegaMHC 的耗时降幅最大。** 在相同的 Attention 输出和残差输入下，完成 FFN 输入准备及反向计算的时间从 37.34 ms 降至 12.41 ms。下表按模块分别计时，各项降幅不能直接相加估算整模收益。
 
 | 场景 | 对照实现 | 对照耗时（ms） | 融合耗时（ms） | 耗时降低 |
 | --- | --- | ---: | ---: | ---: |
-| Clamped SwiGLU | fused_npu | 75.5635 | 60.8881 | 19.42% |
-| MegaGate 纯文本 | VeOmni eager | 2.1338 | 1.9581 | 8.23% |
-| MegaGate 图文 | VeOmni eager | 2.1669 | 1.9547 | 9.79% |
-| MegaMHC | VeOmni CANN | 37.2982 | 12.3576 | 66.87% |
-| MegaMHC | VeOmni eager | 41.0544 | 12.4946 | 69.57% |
+| Clamped SwiGLU | fused_npu | 75.6346 | 60.8344 | 19.57% |
+| MegaGate 纯文本 | VeOmni eager | 2.1446 | 1.9680 | 8.23% |
+| MegaGate 图文 | VeOmni eager | 2.1665 | 1.9564 | 9.70% |
+| MegaMHC | VeOmni CANN | 37.3421 | 12.4139 | 66.76% |
+| MegaMHC | VeOmni eager | 41.0016 | 12.5529 | 69.38% |
 
 两种实现使用相同的输入、参数和上游梯度，预热后交替运行六轮，取各轮平均耗时的中位数。路由和 mHC 每轮执行 10 次，专家每轮执行 5 次，专家耗时取最慢的 rank。
 
@@ -129,8 +129,8 @@ export NPU_DETERMINISTIC=1
 
 | 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 开启后步时变化 |
 | --- | ---: | ---: | ---: |
-| Torch FSDP2 | **3.6950** | 3.7796 | 增加 2.29% |
-| Hyper FSDP | **3.6138** | 3.6471 | 增加 0.92% |
+| Torch FSDP2 | **3.7364** | 3.8405 | 增加 2.79% |
+| Hyper FSDP | **3.6658** | 3.6838 | 增加 0.49% |
 
 按第 11–20 步每步最慢的 rank 计算平均步时。两种并行策略下，规划器都没有创建副本。开启 HotReplica 后，系统仍需评估各卡负载，但没有其他卡分担专家计算。
 
@@ -138,7 +138,7 @@ export NPU_DETERMINISTIC=1
 
 | 专家请求分布 | 关闭 HotReplica | 开启 HotReplica | 专家前反向耗时缩短 |
 | --- | ---: | ---: | ---: |
-| 全部请求集中在一张卡 | 28.41 ms | 23.32 ms | **17.91%** |
+| 全部请求集中在一张卡 | 28.83 ms | 22.50 ms | **21.97%** |
 
 测试配置为 `hidden_size=2048`、`moe_intermediate_size=512`、`num_experts=256`、`top_k=8`。表中收益仅覆盖专家前反向。实际训练时，建议用相同数据对比开关前后的整模步时，确认稳定缩短后再保留 HotReplica。
 
@@ -146,7 +146,7 @@ export NPU_DETERMINISTIC=1
 
 ### 5.1 DeepSeek-V4.1 小模型训练
 
-**原生实现与融合实现的 Loss 下降趋势一致。** 启用 MegaMoE、MegaGate 和 MegaMHC 后，第 200 步验证集 Loss 为 2.832，原生实现为 2.825。
+**原生实现与融合实现的 Loss 下降趋势一致。** 启用 MegaMoE、MegaGate 和 MegaMHC 后，第 200 步验证集 Loss 为 2.860，原生实现为 2.827。
 
 下图按步展示训练 Loss 和 Grad Norm。验证集 Loss 在训练前和每 20 步评估一次。
 
@@ -181,7 +181,7 @@ Hyper FSDP 下，开启与关闭 HotReplica 的 **Loss 和 Grad Norm 逐步对�
 
 ## 6. 附录
 
-- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67)
+- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/eb6abe706246b6a7ee61a4c222a098709d5e387a)
 - 实验复现说明 · [算子与整模训练](assets/megakernels/benchmark/README.md) · [DeepSeek-V4.1 小模型](assets/megakernels/toy/README.md)
 - [算子性能与精度原始数据](assets/megakernels/results)
 - DeepSeek-V4.1 小模型训练精度（CSV） · [原生实现](assets/megakernels/toy/native.csv) · [融合实现](assets/megakernels/toy/fused.csv)

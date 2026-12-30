@@ -1,6 +1,6 @@
 # DeepSeek-V4.1 Toy 训练
 
-在 [VeOmni 3d4637a3](https://github.com/Cui-yshoho/VeOmni/tree/3d4637a3e1ba63810672f177980f689ca6b0ae67) 源码目录运行，包含测试目录。按[基准环境说明](../benchmark/README.md)激活 CANN、HyperMulticore 和 VeOmni，确认 Python 能导入 cann_ops_transformer。数据使用 [real_vlm 前两个分片](../benchmark/real_vlm.json)，仅加载 conversations 列。将本目录复制到可写位置，将 TOY 指向复制后的绝对路径。
+在 [VeOmni eb6abe70](https://github.com/Cui-yshoho/VeOmni/tree/eb6abe706246b6a7ee61a4c222a098709d5e387a) 源码目录运行，包含测试目录。按[基准环境说明](../benchmark/README.md)激活 CANN、HyperMulticore 和 VeOmni，确认 Python 能导入 cann_ops_transformer。数据使用 [real_vlm 前两个分片](../benchmark/real_vlm.json)，仅加载 conversations 列。将本目录复制到可写位置，将 TOY 指向复制后的绝对路径。
 
 ```bash
 export TOY_DATA="$BENCH_DATA/real_vlm"
