@@ -1,6 +1,6 @@
 # Fast-WAM · LIBERO Spatial
 
-先读 [WorldTrainer 入门](../../../../QUICKSTART.md)。参考旧分支 c0746b1f 的视频动作处理器与 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)。使用可编辑安装，保留源码中的 configs 目录。只加载可信的本地模型和 Hydra 配置。
+先读 [WorldTrainer 入门](../../../../QUICKSTART.md)。参考旧分支 c0746b1f 的视频动作处理器与 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)。项目自带 [LIBERO 配置](libero.yaml)，无需从 FastWAM 安装位置推导配置路径。只加载可信的本地模型和配置。
 
 - 在 embodied 目录运行 `python examples/fastwam/train.py --output-dir outputs/fastwam-check`。使用完整的双相机 LIBERO 检查点及配套统计。Wan2.2 目录提供 VAE、UMT5 编码器和分词器，两个专家和状态投影都从 FastWAM 权重严格恢复。
 - 本配方使用 NVIDIA LIBERO Spatial LeRobot v3。两路相机为 image、wrist_image，动作 7 维，夹爪 0 闭合、1 张开，状态 8 维。每个窗口读取 33 步状态和 32 步动作，按 0、4、…、32 取 9 帧。原生处理器缩放两路画面，各为 224 × 224，横向拼成 224 × 448。保留动作与视频补齐掩码。

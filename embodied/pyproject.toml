@@ -15,4 +15,4 @@ embodied-train = "embodied.train:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-embodied = ["recipes/*.yaml", "models/*/AGENTS.md"]
+embodied = ["recipes/*.yaml", "models/*/AGENTS.md", "models/*/*.yaml"]

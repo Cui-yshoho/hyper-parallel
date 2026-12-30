@@ -4,7 +4,7 @@
 
 ## 环境与资产
 
-使用 FastWAM `7faa7110`、LeRobot v3、PyAV、Hydra 和 Accelerate。保留上游的 `configs/`。在 `$ASSET_ROOT` 下准备以下内容。
+使用 FastWAM `7faa7110`、LeRobot v3、PyAV、Hydra 和 Accelerate。训练使用项目内的 [LIBERO 配置](libero.yaml)。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/fastwam/` 放 `libero_uncond_2cam224.pt` 和同名的 `libero_uncond_2cam224_dataset_stats.json`。
 - `hf_weights/Wan2.2-TI2V-5B/` 放 `Wan2.2_VAE.pth`、`models_t5_umt5-xxl-enc-bf16.pth` 和 `google/umt5-xxl/`。

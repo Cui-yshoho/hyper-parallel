@@ -19,7 +19,6 @@
 import shutil
 from pathlib import Path
 
-import fastwam
 import torch
 from fastwam.runtime import create_fastwam
 from omegaconf import OmegaConf
@@ -29,10 +28,8 @@ from .prompt import PromptEncoder
 
 
 def settings():
-    """Resolve the paired configs from an editable FastWAM checkout."""
-    root = Path(fastwam.__file__).resolve().parents[2] / "configs"
-    return OmegaConf.create({"model": OmegaConf.load(root / "model/fastwam.yaml"),
-                             "data": OmegaConf.load(root / "data/libero_2cam_lerobot_v30.yaml")})
+    """Load the complete two-camera recipe shipped with this package."""
+    return OmegaConf.load(Path(__file__).with_name("libero.yaml"))
 
 
 def rotary(tables, f: int, h: int, w: int):
@@ -47,11 +44,8 @@ def rotary(tables, f: int, h: int, w: int):
 
 def load_policy(config, checkpoint: Path, wan: Path, device: torch.device):
     """Build the native model and require complete trained experts and state projection."""
-    config.model.update({"load_text_encoder": True, "skip_dit_load_from_pretrain": True,
-                         "action_dit_pretrained_path": None, "redirect_common_files": False,
-                         "mot_checkpoint_mixed_attn": False, "compile_training_denoise": False})
     args = OmegaConf.to_container(config.model, resolve=True)
-    args.pop("_target_")
+    args.pop("_target_", None)  # Exports predating the packaged recipe.
     args.update(model_id=str(wan.resolve()), tokenizer_model_id=str(wan.resolve()),
                 device=str(device), model_dtype=torch.bfloat16)
     net = create_fastwam(**args)
