@@ -50,8 +50,7 @@ def _fp32_patch(_module, _args, output):
 
 def use_isaac_numerics(policy):
     """Keep the checkpoint layout and the LeRobot reader, including its supervised mask."""
-    core = policy._groot_model
-    visual = core.backbone.visual
+    visual = policy.backbone.model.model.visual
     if not hasattr(visual, "fast_pos_embed_interpolate"):
         if getattr(visual, "interpolation_mode", None) != "bilinear":
             raise ValueError("Unsupported Qwen3-VL position interpolation")

@@ -28,7 +28,7 @@ import yaml
 from accelerate.utils import set_seed
 
 from .capture import fingerprint
-from .evidence import digest
+from .evidence import digest, training_parameters
 from .groot import export_digest, read, write
 from .groot_split import partition
 from .worker import inventory
@@ -41,7 +41,7 @@ def signature(item):
 
 def parameters(policy):
     """Verify that strict reload restores the actual training endpoint."""
-    return {name: digest(p) for name, p in policy.named_parameters()}
+    return {name: digest(p) for name, p in training_parameters(policy).items()}
 
 
 def schedule(dataset, spec):
@@ -157,31 +157,55 @@ def train_world(spec, output):
 @torch.no_grad()
 def validate(policy, path, device, held, protocol):
     """Score both reloaded policies on one independent protocol with exported processors."""
-    from lerobot.configs.default import DatasetConfig
-    from lerobot.configs.train import TrainPipelineConfig
-    from lerobot.datasets.factory import make_dataset
-    from lerobot.policies.factory import make_pre_post_processors
-    from lerobot.processor import policy_output_to_transition, transition_to_policy_action
     from .convergence import check_supervision, controller_target
 
     root = Path(os.environ["ASSET_ROOT"]) / "data/LIBERO_LeRobot_v3/libero_spatial"
-    dataset = make_dataset(TrainPipelineConfig(
-        dataset=DatasetConfig(repo_id="nvidia/LIBERO_LeRobot_v3", root=str(root), video_backend="pyav"),
-        policy=policy.config))
+    if hasattr(policy, "processor"):
+        from embodied.data.libero import action_windows
+
+        pre = policy.processor
+        dataset = action_windows(root, pre.packing["valid_action_horizon"], return_uint8=True)
+
+        def predict(batch):
+            return pre.decode(policy.predict_action_chunk(batch)[:, 0])
+
+        def reset():
+            # The local predictor has no queue and consumes only one observation.
+            pass
+    else:
+        from lerobot.configs.default import DatasetConfig
+        from lerobot.configs.train import TrainPipelineConfig
+        from lerobot.datasets.factory import make_dataset
+        from lerobot.policies.factory import make_pre_post_processors
+        from lerobot.processor import policy_output_to_transition, transition_to_policy_action
+
+        dataset = make_dataset(TrainPipelineConfig(
+            dataset=DatasetConfig(repo_id="nvidia/LIBERO_LeRobot_v3", root=str(root), video_backend="pyav"),
+            policy=policy.config))
+        pre, post = make_pre_post_processors(
+            policy_cfg=policy.config, pretrained_path=str(path),
+            preprocessor_overrides={"device_processor": {"device": "cpu"},
+                                    "groot_n1_7_vlm_encode_v1": {"device": "cpu"}})
+        if policy.config.action_decode_transform != "libero":
+            raise ValueError("Expected LIBERO gripper decoding for controller-space MAE")
+
+        def predict(batch):
+            action = policy.select_action(batch)
+            return post(transition_to_policy_action(policy_output_to_transition(action)))
+
+        def reset():
+            policy.reset()
+            pre.reset()
+            post.reset()
+
     if [list(pair) for pair in partition(dataset.meta.episodes, len(dataset))[1]] != held:
         raise ValueError("Validation split changed")
-    pre, post = make_pre_post_processors(
-        policy_cfg=policy.config, pretrained_path=str(path),
-        preprocessor_overrides={"device_processor": {"device": "cpu"},
-                                "groot_n1_7_vlm_encode_v1": {"device": "cpu"}})
-    if policy.config.action_decode_transform != "libero":
-        raise ValueError("Expected LIBERO gripper decoding for controller-space MAE")
     # Exercise padding explicitly even when all four scored anchors are far from a boundary.
     reserved = {episode for _, episode in held}
     for meta in dataset.meta.episodes:
         if int(meta["episode_index"]) in reserved:
             tail = dataset[int(meta["dataset_to_index"]) - 1]
-            pre.reset()
+            reset()
             inputs = pre(torch.utils.data.default_collate([tail]))
             check_supervision(tail, inputs, int(inputs["action_mask"].sum()), dataset.meta.stats["action"])
             if int(tail["episode_index"]) != int(meta["episode_index"]) or not bool(tail["action_is_pad"].any()):
@@ -197,9 +221,7 @@ def validate(policy, path, device, held, protocol):
         target = controller_target(item["action"][0])
         for draw in range(protocol["draws"]):
             seed = 100000 + index * protocol["draws"] + draw
-            policy.reset()
-            pre.reset()
-            post.reset()
+            reset()
             set_seed(seed)
             inputs = pre(torch.utils.data.default_collate([item]))
             count = int(inputs["action_mask"].sum())
@@ -208,12 +230,11 @@ def validate(policy, path, device, held, protocol):
             loss, _ = policy({k: v.to(device) if torch.is_tensor(v) else v for k, v in inputs.items()})
             # No action labels, padding flags or loss masks in the prediction path.
             observation = {k: v for k, v in item.items() if k.startswith("observation.") or k == "task"}
-            policy.reset()
-            pre.reset()
+            reset()
             set_seed(seed)
             batch = pre(torch.utils.data.default_collate([observation]))
-            action = policy.select_action({k: v.to(device) if torch.is_tensor(v) else v for k, v in batch.items()})
-            predicted = post(transition_to_policy_action(policy_output_to_transition(action)))[0].float().cpu()
+            inputs = {k: v.to(device) if torch.is_tensor(v) else v for k, v in batch.items()}
+            predicted = predict(inputs)[0].float().cpu()
             if predicted.shape != target.shape or target.shape != (7,):
                 raise ValueError("Expected a seven-coordinate LIBERO action")
             rows.append(dict(index=index, episode=episode, draw=draw, seed=seed, inputs=evidence, count=count,
@@ -226,13 +247,22 @@ def validate(policy, path, device, held, protocol):
 
 def simulate(policy, path, device, protocol, seed):
     from embodied.evaluation.libero import evaluate_libero
-    from embodied.models.groot_n17.libero import LeRobotLiberoPolicy
+    if hasattr(policy, "processor"):
+        from embodied.evaluation.vla_libero import ActionPolicy
 
-    class ObservedPolicy(LeRobotLiberoPolicy):
+        runner = ActionPolicy(policy)
+        horizon = runner.horizon
+    else:
+        from .adapters.lerobot_libero import LeRobotLiberoPolicy
+
+        runner = LeRobotLiberoPolicy(policy, path, input_device=device)
+        horizon = policy.chunk_inference_spec().execution_steps
+
+    class ObservedPolicy:
         """Record the actual instruction, cameras and proprioception before the first action."""
 
         def reset(self):
-            super().reset()
+            runner.reset()
             self.first = True
 
         def act(self, observation, instruction):
@@ -240,17 +270,28 @@ def simulate(policy, path, device, protocol, seed):
                 starts.append(signature([instruction, observation]))
                 set_seed(seed + (len(starts) - 1) % protocol["episodes"])
                 self.first = False
-            return super().act(observation, instruction)
+            return runner.act(observation, instruction)
 
     starts = []
-    with closing(ObservedPolicy(policy, path, input_device=device)) as runner:
-        result = evaluate_libero(runner, suite="libero_spatial", task_ids=protocol["tasks"],
+    with closing(runner):
+        result = evaluate_libero(ObservedPolicy(), suite="libero_spatial", task_ids=protocol["tasks"],
                                  episodes=protocol["episodes"], seed=seed)
-    result["n_action_steps"] = policy.chunk_inference_spec().execution_steps
+    result["n_action_steps"] = horizon
     records = [row for task in result["per_task"] for row in task["metrics"]["per_episode"]]
     for row, initial in zip(records, starts, strict=True):
         row["initial"] = initial
     return result
+
+
+def load_export(role, path, horizon):
+    """Use each runtime's own exported model and data processors."""
+    if role == "lerobot":
+        from .adapters.lerobot_libero import reload_reference
+
+        return reload_reference(path, horizon)
+    from embodied.evaluation.reload import reload_model
+
+    return reload_model("groot_n17", path, n_action_steps=horizon)
 
 
 def main():
@@ -268,8 +309,6 @@ def main():
         result = dict(role=role, rows=rows, held=held, assets=assets, endpoint=endpoint,
                       policy=str(policy.relative_to(root)), digest=export_digest(policy))
     else:
-        from embodied.evaluation.reload import reload_model
-
         run = read(root / role / "result.json")
         path = (root / run["policy"]).resolve()
         if not path.is_relative_to((root / role).resolve()) or export_digest(path) != run["digest"]:
@@ -279,7 +318,7 @@ def main():
         protocol = read(output.parents[1] / "protocol.json")
         device = torch.device(spec["device"] + ":0")
         horizon = protocol["n_action_steps"] if phase == "libero" else None
-        policy = reload_model("groot_n17", path, n_action_steps=horizon).to(device)
+        policy = load_export(role, path, horizon).to(device)
         if not run["endpoint"] or parameters(policy) != run["endpoint"]:
             raise ValueError("Reloaded parameters differ from the training endpoint")
         if phase == "validation":

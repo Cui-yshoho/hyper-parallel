@@ -1,12 +1,12 @@
 # 具身模型与世界模型预训练、监督微调基准测试方案
 
-2026-12-30 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
+2026-12-31 · 设计稿 · [开发任务表](IMPLEMENTATION_TASKS.md) · [整体架构](EMBODIED_RSI.md) · [验收协议](reference/ACCEPTANCE.md)
 
 **按任务确定评测范围，再选择对照对象与指标。** 端到端训练从原始样本开始，固定输入对照从指定的张量边界开始。两者均可评价精度、耗时和显存。后端、算子、重计算和数据预取作为实验变量。
 
 训练适配和性能优化覆盖具身模型与世界模型的 PT、SFT。每条基线绑定具体任务和配方。先与开源实现对齐训练精度，再核对该任务的效果，分开记录吞吐、步时和显存。纯视频预测核对固定条件下的预测损失和生成质量。输出动作的策略另做双端闭环评测。单侧调参和控制器试验用于排障，单独保存，不替换跨框架基线。
 
-[当前实测](../benchmarks/training/README.md)按任务与实现版本登记。Cosmos3-Nano DROID 已在无 NVIDIA Cosmos Framework 的候选环境完成[八卡独立对照](../benchmarks/training/README.md#nano-standalone)，参考端沿用原生运行记录。共享执行器结果仅供历史追溯。LIBERO 动作微调、视频生成和视频问答分别登记。
+[当前实测](../benchmarks/training/README.md)按任务与实现版本登记。[模型解耦与性能复测](../benchmarks/training/MODELING.md)分别记录模型替换、常驻编码器、数据预取、分片与重计算、旋转位置编码的影响。性能计时排除诊断采集。Cosmos3-Nano DROID 已在无 NVIDIA Cosmos Framework 的候选环境完成[八卡独立对照](../benchmarks/training/README.md#nano-standalone)，参考端沿用原生运行记录。共享执行器结果仅供历史追溯。LIBERO 动作微调、视频生成和视频问答分别登记。
 
 **先检查评测本身。** 手工给出双相机窗口的帧序、补齐、动作槽位和归一化预期。正例包含只更新少量位置和参数改名，负例包含梯度翻转、冻结参数改写、非有限值和计时期漏更新。每次改动判定规则后，先跑[回归用例](../tests/ut/test_benchmark_integrity.py)，再用实际训练记录复核影响。日常诊断结果不能直接作为 Agent 的正式成绩。
 

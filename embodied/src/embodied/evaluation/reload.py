@@ -33,24 +33,10 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
         policy = import_module("embodied.models.smoke").Policy(8, 4)
         policy.load_state_dict(torch.load(path / "policy.pt", map_location="cpu", weights_only=True))
     elif model in ("groot_n17", "pi05"):
-        if model == "pi05":
-            policy = import_module("embodied.models.pi05.model").load_policy(path)
-        else:
-            cls = import_module("lerobot.policies.groot.modeling_groot").GrootPolicy
-            # LeRobot cannot parse an exported NPU device. The caller places the reloaded policy.
-            overrides = ["--device=cpu"]
-            if n_action_steps is not None:
-                overrides.append(f"--n_action_steps={n_action_steps}")
-            config = import_module("lerobot.configs.policies").PreTrainedConfig.from_pretrained(
-                path, local_files_only=True, cli_overrides=overrides,
-            )
-            policy = cls.from_pretrained(path, config=config, local_files_only=True, strict=True)
-            if (path / "isaac_numerics").is_file():
-                import_module("embodied.models.groot_n17.isaac").use_isaac_numerics(policy)
-            if n_action_steps is not None and policy.chunk_inference_spec().execution_steps != n_action_steps:
-                raise ValueError("Requested execution horizon is unsupported by this checkpoint")
-        factory = import_module("lerobot.policies.factory")
-        factory.make_pre_post_processors(policy_cfg=policy.config, pretrained_path=str(path))
+        module = import_module(f"embodied.models.{model}.model")
+        policy = module.load_policy(path, horizon=n_action_steps) if model == "groot_n17" else module.load_policy(path)
+        processor = import_module(f"embodied.models.{model}.processor").Processor
+        policy.processor = processor.load(path)
     elif model == "fastwam":
         if wan_path is None and os.getenv("ASSET_ROOT"):
             wan_path = Path(os.environ["ASSET_ROOT"]) / "hf_weights/Wan2.2-TI2V-5B"

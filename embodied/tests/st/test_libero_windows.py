@@ -69,7 +69,7 @@ class TestLiberoData(unittest.TestCase):
         self.assertEqual(count, 50)
         self.assertEqual(batch["action"].shape, (1, 50, 7))
         torch.testing.assert_close(batch["observation.images.image2"][0], sample["observation.images.wrist_image"])
-        gemma = recipe.model.policy.model.paligemma_with_expert
+        gemma = recipe.model.paligemma_with_expert
         self.assertFalse(any(p.requires_grad for p in gemma.paligemma.parameters()))
         self.assertTrue(any(p.requires_grad for p in gemma.gemma_expert.parameters()))
         self.assertFalse(gemma.gemma_expert.lm_head.weight.requires_grad)

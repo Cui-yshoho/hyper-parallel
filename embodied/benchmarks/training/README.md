@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。九项训练和两组输入回放的最新结果见[仓内模型训练复测](#modeling)。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新结果见[模型解耦与性能复测](MODELING.md)，原始九项训练和两组输入回放见[仓内模型训练复测](#modeling)。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -20,8 +20,8 @@
 
 | 模型 | 共用输入排查（--track reference） | 默认原生精度与性能对照 |
 | --- | --- | --- |
-| [GR00T N1.7](configs/native/groot.yaml) | LeRobot 的 [update_policy](https://github.com/huggingface/lerobot/blob/b07adcc5e3ce42c26a248236dbb3571f84c28c43/src/lerobot/scripts/lerobot_train.py#L181-L323) | LeRobot GR00T |
-| [π0.5](configs/native/pi05.yaml) | LeRobot 的 update_policy，直接调用 π0.5 policy | LeRobot π0.5 |
+| [GR00T N1.7](configs/native/groot.yaml) | LeRobot 的 [update_policy](https://github.com/huggingface/lerobot/blob/b07adcc5e3ce42c26a248236dbb3571f84c28c43/src/lerobot/scripts/lerobot_train.py#L181-L323)，仓内 GR00T 和参数分组 | LeRobot GR00T |
+| [π0.5](configs/native/pi05.yaml) | LeRobot 的 update_policy，调用仓内 π0.5 | LeRobot π0.5 |
 | [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器，仓内 JointWAM 前向，Accelerate 执行更新 | OpenWAM scripts/train.py |
 | [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，仓内 FastWAM 前向，Accelerate 执行更新 | FastWAM scripts/train.py |
 | [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | 仓内单系统联合前向和 OpenWAM 优化器 | OpenWAM 的 Cosmos3-Edge 配方 |
@@ -368,7 +368,7 @@ python -m benchmarks.training.policy_report outputs/pi05-long \
 
 - 每回合静置 10 步后最多执行 280 次控制，以环境的 `is_success` 为准。每个任务使用种子 42–51。每回合保存初始指令、双相机和机器人状态的联合摘要、成功判定、奖励、步数和耗时。评测中断时保留已结束回合的记录，重试整个任务前先移走该任务的不完整文件。
 - `--skip-unused-rgb` 只在下一个动作已经排队且策略不使用历史观测时跳过未消费的 RGB 渲染。物理更新、动作执行和成功判定仍逐步进行。关闭该开关可逐步渲染对照。
-- π0.5 使用导出的 LeRobot 处理器和动作队列，执行 10 步后重新规划。NVIDIA LIBERO v3 的夹爪目标为 1 张开、0 闭合。环境处理器没有反转这一维，因而在夹爪末端用 `sign(0.5 - open)` 转成 LIBERO 的 −1 张开、+1 闭合。π0.5 的起点与终点使用相同转换。Fast-WAM 用两路 224 × 224 图像、8 维状态和原生归一化，预测 32 步、执行 10 步。OpenWAM-α 和 Edge 复用训练的 320 × 384 相机布局和 EEF10 统计，原生同步去噪 10 次，预测并执行 32 步。按两列旋转矩阵恢复轴角，张开量取负后交给仿真。统一回合预算与部分上游默认值不同。
+- π0.5 使用导出的处理配置、仓内处理器和动作队列，执行 10 步后重新规划。NVIDIA LIBERO v3 的夹爪目标为 1 张开、0 闭合。环境处理器没有反转这一维，因而在夹爪末端用 `sign(0.5 - open)` 转成 LIBERO 的 −1 张开、+1 闭合。π0.5 的起点与终点使用相同转换。Fast-WAM 用两路 224 × 224 图像、8 维状态和原生归一化，预测 32 步、执行 10 步。OpenWAM-α 和 Edge 复用训练的 320 × 384 相机布局和 EEF10 统计，原生同步去噪 10 次，预测并执行 32 步。按两列旋转矩阵恢复轴角，张开量取负后交给仿真。统一回合预算与部分上游默认值不同。
 - `policy_report` 复算训练首尾各 250 步均值和逐次留出损失，检查轨迹隔离、4,000 个不重复的训练位置、固定验证样本和随机种子、重规划间隔、每个任务的十个初始状态及终点导出路径。提供 `--initial` 时还检查逐回合配对，统计从失败转为成功和从成功转为失败的回合数。省略该参数仅报告终点。95% Wilson 区间按独立回合近似。不同配方的损失量纲、初始权重和模型可见信息不同。
 
 <a id="nano-action"></a>
@@ -572,7 +572,7 @@ python -m benchmarks.training.groot --training-run outputs/groot-train \
 
 - `training` 展示首尾各四分之一的训练 Loss 均值。`validation` 给出按有效动作坐标加权的留出 Loss 和首个七维动作在原始控制空间的平均绝对误差。动作预测仅输入观测与指令。
 - `libero.overall.delta_pp` 为 WorldTrainer 减去 LeRobot 的成功率差（百分点）。回合缺失或初始观测不一致时不生成可比结论。两边均为零成功不能证明策略有效。
-- 1,000 步是单种子短程实验。正式验收需按训练配方确定训练量、多种子复测和可接受的效果差距。未指定质量阈值，`quality_verified` 保持 `false`。双方共享 LeRobot 的模型和处理器实现，无法排除共享代码中的错误。此流程不计时。
+- 1,000 步是单种子短程实验。正式验收需按训练配方确定训练量、多种子复测和可接受的效果差距。未指定质量阈值，`quality_verified` 保持 `false`。历史实验双方共享 LeRobot 的模型和处理器实现。新候选端采用仓内实现，双端闭环成功率仍沿用历史记录。此流程不计时。
 
 <a id="groot-baseline"></a>
 

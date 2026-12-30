@@ -105,27 +105,25 @@ class TestGrootBaseline(unittest.TestCase):
         from embodied.evaluation.reload import reload_model
 
         path = Path("export")
-        model, policies, factory = Mock(), Mock(), Mock()
-        config = policies.PreTrainedConfig.from_pretrained.return_value
-        load = model.GrootPolicy.from_pretrained
-        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies, factory]):
+        model, processor = Mock(), Mock()
+        with patch("embodied.evaluation.reload.import_module", side_effect=[model, processor]) as modules:
             policy = reload_model("groot_n17", path)
-        policies.PreTrainedConfig.from_pretrained.assert_called_once_with(
-            path, local_files_only=True, cli_overrides=["--device=cpu"])
-        load.assert_called_once_with(path, config=config, local_files_only=True, strict=True)
-        self.assertIs(policy, load.return_value.eval.return_value)
+        self.assertEqual([call.args[0] for call in modules.call_args_list],
+                         ["embodied.models.groot_n17.model", "embodied.models.groot_n17.processor"])
+        model.load_policy.assert_called_once_with(path, horizon=None)
+        processor.Processor.load.assert_called_once_with(path)
+        self.assertIs(model.load_policy.return_value.processor, processor.Processor.load.return_value)
+        self.assertIs(policy, model.load_policy.return_value.eval.return_value)
 
     def test_execution_horizon(self):
         from embodied.evaluation.reload import reload_model
 
-        model, policies, factory = Mock(), Mock(), Mock()
-        spec = model.GrootPolicy.from_pretrained.return_value.chunk_inference_spec.return_value
-        spec.execution_steps = 16
-        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies, factory]):
+        model, processor = Mock(), Mock()
+        with patch("embodied.evaluation.reload.import_module", side_effect=[model, processor]):
             reload_model("groot_n17", Path("export"), n_action_steps=16)
-        policies.PreTrainedConfig.from_pretrained.assert_called_once_with(
-            Path("export"), local_files_only=True, cli_overrides=["--device=cpu", "--n_action_steps=16"])
-        with patch("embodied.evaluation.reload.import_module", side_effect=[model, policies]), self.assertRaises(ValueError):
+        model.load_policy.assert_called_once_with(Path("export"), horizon=16)
+        model.load_policy.side_effect = ValueError("Execution horizon exceeds trained chunk")
+        with patch("embodied.evaluation.reload.import_module", return_value=model), self.assertRaises(ValueError):
             reload_model("groot_n17", Path("export"), n_action_steps=20)
         with self.assertRaises(ValueError):
             reload_model("groot_n17", Path("export"), n_action_steps=0)

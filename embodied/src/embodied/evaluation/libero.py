@@ -28,7 +28,6 @@ from typing import Any, Protocol
 
 import numpy as np
 import torch
-import yaml
 
 from accelerate.utils import set_seed
 
@@ -182,17 +181,17 @@ def main() -> None:
     args = parser.parse_args()
     if args.output.exists():
         parser.error(f"Output already exists: {args.output}")
-    from ..models.groot_n17.libero import LeRobotLiberoPolicy
+    from .vla_libero import ActionPolicy
 
     logging.basicConfig(level=logging.INFO)
     set_seed(args.seed)
     model = reload_model(args.model, args.policy_dir, n_action_steps=args.n_action_steps).to(args.device)
-    with closing(LeRobotLiberoPolicy(model, args.policy_dir, input_device=torch.device(args.device))) as policy:
+    with closing(ActionPolicy(model)) as policy:
         result = evaluate_libero(policy, suite=args.suite, task_ids=args.task_ids, episodes=args.episodes,
                                  seed=args.seed, max_steps=args.max_steps, settle_steps=args.settle_steps)
     result.update(model=args.model, policy_dir=str(args.policy_dir.resolve()))
     if args.model == "groot_n17":
-        result["n_action_steps"] = model.chunk_inference_spec().execution_steps
+        result["n_action_steps"] = model.horizon
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)

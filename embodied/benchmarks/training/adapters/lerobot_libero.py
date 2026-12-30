@@ -30,6 +30,19 @@ from lerobot.processor import policy_output_to_transition, transition_to_policy_
 from lerobot.processor.relative_action_processor import bind_relative_anchor
 from lerobot.utils.constants import ACTION
 
+
+def reload_reference(path, horizon):
+    """Keep the LeRobot side of the rollout independent of the candidate implementation."""
+    from lerobot.configs.policies import PreTrainedConfig
+    from lerobot.policies.groot.modeling_groot import GrootPolicy
+
+    overrides = ["--device=cpu"]
+    if horizon is not None:
+        overrides.append(f"--n_action_steps={horizon}")
+    config = PreTrainedConfig.from_pretrained(path, local_files_only=True, cli_overrides=overrides)
+    return GrootPolicy.from_pretrained(path, config=config, local_files_only=True, strict=True).eval()
+
+
 class LeRobotLiberoPolicy:
     """Keep LeRobot observation, policy, and action processing in the common rollout."""
 
@@ -79,10 +92,6 @@ class LeRobotLiberoPolicy:
             output = self.policy.select_action(inputs)
         action = self.postprocessor(transition_to_policy_action(policy_output_to_transition(output)))
         command = self.env_postprocessor({ACTION: action})[ACTION][0].detach().cpu().numpy()
-        if self.policy.config.type == "pi05":
-            from ..pi05.libero import controller_action
-
-            return controller_action(command)
         return command
 
     def close(self) -> None:

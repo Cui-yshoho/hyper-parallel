@@ -124,7 +124,7 @@ embodied/
 | --- | --- | --- |
 | `train.py`、`trainer.py`、`checkpoint.py` | 构建训练对象，调度反向和更新，保存与恢复训练状态 | 参考 Hyper 已有实现，训练包自行维护公共接口 |
 | `models/` | 按任务维护模型构建、输入、前向、损失、参数组与导出 | 兼容上游权重和训练语义，按需复用模型组件 |
-| `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot 和模型原生处理器，支持按窗口回放 |
+| `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot Dataset，模型侧处理观测、状态和监督目标，支持按窗口回放 |
 | `evaluation/` | 重载导出模型，计算动作与视频误差，运行 LIBERO 闭环 | 训练用户可以独立调用。正式成绩由评测端复测后写入 |
 | `integrations/rlinf/`（规划） | 将模型的批量采样和训练前向接入 RLinf | 环境交互、轨迹收集与强化学习更新交给外部框架，常规训练无需安装 RLinf |
 | `benchmarks/training/` | 跨框架精度与性能对照、双后端续训检查 | 公开运行方式、测量口径与已复核结果 |
@@ -150,11 +150,11 @@ embodied/
 | 依赖 | 取舍 |
 | --- | --- |
 | PyTorch、PyYAML、NumPy | 保持[基础安装](../pyproject.toml)简洁。[注册表](../src/embodied/models/registry.py)只导入选中的配方 |
-| Transformers、Diffusers、LeRobot | 按配方安装。复用配置、输出类型、Tokenizer、处理器、VAE 或主干，记录版本和共享范围。模型内部可以沿用 HF 输出，在返回 Trainer 前取出训练损失与日志指标 |
+| Transformers、Diffusers、LeRobot | 按配方安装。LeRobot 提供轨迹数据集，Transformers 和 Diffusers 提供配置、Tokenizer、处理器、VAE 或主干，记录版本和共享范围。模型内部可以沿用 HF 输出，在返回 Trainer 前取出训练损失与日志指标 |
 | 上游训练框架 | 完整训练入口用于 Benchmark。现有配方若依赖上游训练配置、执行器或私有函数，先明确影响，再逐项替换妨碍独立运行、升级或优化的部分 |
 | 本地代码 | 掌握样本窗口、监督目标、冻结与参数分组、更新顺序及导出。模型特有代码可以直接调用所需组件，避免为每个外部包再套一层接口 |
 
-独立环境仅安装本项目和声明的组件，移除上游训练仓、训练脚本及源码搜索路径。记录实际导入版本和权重来源。允许复用 LeRobot Policy、Transformers 主干或 Diffusers 组件，但须在对照中标明共享部分。
+独立环境仅安装本项目和声明的组件，移除上游训练仓、训练脚本及源码搜索路径。记录实际导入版本和权重来源。独立训练可复用 Transformers 主干和 Diffusers 组件。LeRobot Policy、训练入口和对应的适配代码只在参考环境使用。LIBERO 闭环另需仿真依赖。
 
 **发布与评测分开推进。** 训练包按模型配方和回归结果发布。首题通过基线标定、隔离检查和判题审计后再开放计分，详见[实施顺序](#release-plan)。
 
@@ -415,20 +415,24 @@ flowchart TD
 <a name="models"></a>
 ### 1.4 Models · 各训练任务的依赖与调整顺序
 
-WorldTrainer 只接收可训练模型和批次。下表列出各模型负责的计算，以及外部参考与项目侧共享的组件。复跑范围和结果见[实验记录](../benchmarks/training/README.md#modeling)。
+沿用 [VeOmni 的模型组织方式](https://github.com/ByteDance-Seed/VeOmni/tree/4aea3e00d0dfae436414ea6959e897d89d1c9943/veomni/models)，将模型特有的层、输入转换和权重映射留在各模型目录。WorldTrainer 只接收可训练模型和批次。下表列出各模型负责的计算，以及外部参考与项目侧共享的组件。复跑范围和结果见[解耦与性能复测](../benchmarks/training/MODELING.md)和[前一轮记录](../benchmarks/training/README.md#modeling)。
 
 | 训练任务 | 仓内训练前向 | 复用与冻结范围 |
 | --- | --- | --- |
 | [Fast-WAM](../src/embodied/models/fastwam/policy.py) | `FastWAM.forward` 追加状态 token，首帧作为条件，视频和动作分别采样时间、加噪和归约 | 组批时在线运行冻结的 UMT5 和 Diffusers VAE。只注册 `mot` 和 `proprio_encoder`，保持权重键和导出格式 |
-| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) | `GR00T.flow_loss` 组织状态丢弃、时间离散化、动作 DiT 和掩码均值。Isaac 模式直接选择对应的噪声采样 | LeRobot 提供处理器、权重、视觉语言主干、动作层及参数分组。主干冻结 |
-| [π0.5](../src/embodied/models/pi05/model.py) | `PI05.flow_loss` 组织前后缀、分块注意力掩码、位置、联合预测和速度损失。LeRobot 监督 7 维，OpenPI 监督 32 维 | 复用 LeRobot 的预处理、嵌入和联合注意力组件，冻结 PaliGemma，训练动作专家及投影 |
+| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) | `GR00T.flow_loss` 组织状态丢弃、时间离散化、动作 DiT 和掩码均值。Isaac 模式直接选择对应的噪声采样 | [仓内网络](../src/embodied/models/groot_n17/network.py)冻结 Qwen3-VL，复用 Diffusers 注意力和前馈层。仓内处理器、动作头和参数分组直接对接 NVIDIA 权重 |
+| [π0.5](../src/embodied/models/pi05/model.py) | `PI05.flow_loss` 组织前后缀、分块注意力掩码、位置、联合预测和速度损失。LeRobot 监督 7 维，OpenPI 监督 32 维 | [仓内联合注意力](../src/embodied/models/pi05/network.py)连接 Transformers PaliGemma 与 Gemma。冻结前者，训练动作专家及投影 |
 | [OpenWAM-α](../src/embodied/models/openwam_alpha/alpha.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/backbone.py) | [JointWAM](../src/embodied/models/openwam_alpha/flow.py) 负责双路目标与归约。α 采用双专家，Edge 使用同一生成主干处理视频和动作 | α 冻结文本和 VAE，Edge 冻结理解分支和 VAE。保留动作优先的裁剪顺序，Edge 单独分片 FP32 时间投影 |
 | [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) | `Generator.forward` 对全部视频潜变量做速度回归，输入可固定噪声和时间步 | 复用 Diffusers 冻结 VAE、位置构造与 Transformer，只训练生成分支 |
 | [Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) | `Reasoner.forward` 执行视频问答，模型按各自序列布局移位标签，仅监督回答和结束符 | Edge 冻结 SigLIP2，训练投影和语言模型。Nano 冻结 Qwen3-VL 的视觉嵌入和块，保留视觉合并层梯度 |
 | [Cosmos3-Nano DROID](../src/embodied/models/cosmos3_nano/network.py) | `Nano.forward` 组织三路视频、动作及文本的联合训练，排除条件帧和补齐通道 | 冻结 Wan VAE，保留八卡分片、分组 AdamW、两组学习率、EMA 和 DCP |
 | Cosmos-Predict2.5 | Bridge 动作条件视频预测，待接入 | 与无动作输入的文生视频分开评测 |
 
-#### 进一步分片
+#### 模型分片与重计算
+
+π0.5 与 GR00T 默认按根模块分片。`model_args.shard_blocks` 通过 `fsdp_units()` 声明真正执行 `forward` 的子模块。π0.5 的 18 层动作专家各自接收冻结的对应语言层。GR00T 提供 4 层视觉语言混合块和 32 层动作 DiT。Torch 和 HyperParallel 后端继续排除冻结参数，剩余参数由根模块管理。`model_args.activation_checkpointing` 独立控制非重入重计算，保留随机状态，推理时关闭。
+
+两项开关写入断点签名，关闭时兼容旧训练。恢复旧策略只接受整组匹配的 `policy.model.` 或 `_groot_model.` 前缀，先校验全部本地张量的键、形状和类型，再加载状态。新 GR00T 断点同时校验具身类型映射和处理器配置。外部格式的键名只用于导入、导出和对照取证。
 
 [Wan 联合层](../src/embodied/models/wan/dit.py)直接调用两个专家的 `prepare` 和 `finish`。当前保留根模块分片。若引入逐层分片，需先让成对的专家层经 `block(...)` 触发分片钩子，再核对权重映射、前反向、续训和性能。
 
@@ -454,8 +458,8 @@ distributed:
 output_dir: outputs/groot_n17
 ```
 
-1. **读取轨迹。** [GR00T 配方](../src/embodied/models/groot_n17/model.py)通过仓内 `action_windows` 构建窗口，用元信息和统计量初始化 LeRobot 处理器。`Recipe.batch` 按 `action_mask` 统计有效动作坐标。
-2. **构建模型。** `groot_n17/model.py` 使用[基础权重与数据集元信息](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)构建策略。`GR00T.forward` 在 BF16 自动混合精度下执行动作监督。FSDP2 包装根模块，训练时经 `model(batch)` 触发分片钩子。
+1. **读取轨迹。** [GR00T 配方](../src/embodied/models/groot_n17/model.py)通过仓内 `action_windows` 构建窗口，用元信息和统计量初始化[仓内处理器](../src/embodied/models/groot_n17/processor.py)。`Recipe.batch` 按 `action_mask` 统计有效动作坐标。
+2. **构建模型。** [训练配方](../src/embodied/recipes/groot_n17.yaml)指定初始权重与处理器。`GR00T.forward` 在 BF16 自动混合精度下执行动作监督。FSDP2 默认包装根模块，训练时经 `model(batch)` 触发分片钩子。
 3. **训练与交付。** 模型返回动作损失和日志指标。按有效坐标归约时，WorldTrainer 汇总各卡和累积窗口的计数后缩放损失。导出后重载策略与处理器，运行 LIBERO。
 
 <a name="openwam-integration"></a>
@@ -515,7 +519,7 @@ sequenceDiagram
     participant E as 评测程序
     participant P as GR00T 策略
     participant L as LIBERO 环境
-    E->>P: reset 清空动作队列和处理器状态
+    E->>P: reset 清空动作队列
     E->>L: 按任务和种子重置环境
     L-->>E: 初始观测
     loop 直到成功、终止、截断或达到步数上限
@@ -527,11 +531,11 @@ sequenceDiagram
     E->>E: 记录回合结果并按任务汇总
 ```
 
-[模型适配器](../src/embodied/models/groot_n17/libero.py)负责把主相机、腕部相机、机器人状态和指令转换为模型输入，调用 `select_action`，再将输出转换为环境动作。[公共评测程序](../src/embodied/evaluation/libero.py)只要求策略提供 `reset`、`act` 和 `close`。七维动作是 LIBERO 控制器的约定。当前命令行入口加载 GR00T，其他策略可实现同一接口后调用 `evaluate_libero`。
+[动作队列](../src/embodied/evaluation/vla_libero.py)将主相机、腕部相机、机器人状态和指令交给各模型的处理器。队列耗尽时调用 `predict_action_chunk`，解码后按执行长度逐步返回动作。[公共评测程序](../src/embodied/evaluation/libero.py)只要求策略提供 `reset`、`act` 和 `close`。七维动作是 LIBERO 控制器的约定。当前命令行入口支持 GR00T 和 π0.5，其他策略可实现同一接口后调用 `evaluate_libero`。
 
 **成功率按任务统计。** 固定任务列表、初始状态、种子、仿真预热步数和回合上限，配对比较微调前后的策略。以 `info["is_success"]` 判定成功，报告成功回合数、总回合数、成功率和 95% 置信区间。达到步数上限仍未成功的回合计入分母。另需保存初始状态标识和结束原因，执行异常单列，回合缺失时标记结果不完整。
 
-[旧分支的试跑](reference/STATUS.md)仅供追溯。新项目尚缺多任务结果。日常评测使用公开任务，Embodied Infra Bench 正式验收由独立 Judge 在隐藏任务上重新执行。仿真耗时与训练吞吐分开报告。
+[旧分支的试跑](reference/STATUS.md)仅供追溯。[已有的 GR00T 多任务结果](../benchmarks/training/README.md#groot-ddp)来自旧配方，本轮只复核固定观测下的动作。日常评测使用公开任务，Embodied Infra Bench 正式验收由独立 Judge 在隐藏任务上重新执行。仿真耗时与训练吞吐分开报告。
 
 <a name="rl-integration"></a>
 #### 强化学习扩展 · 先对接 RLinf

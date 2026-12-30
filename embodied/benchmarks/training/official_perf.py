@@ -61,7 +61,7 @@ def _world(root, out, stack, pi, batches):
     if backend.size != 1 or cfg["training"]["shuffle"]:
         raise ValueError("Replay requires a single device and sequential batches")
     recipe = get_model(cfg["model"])(cfg, backend.device)
-    core = recipe.model.policy.model if pi else recipe.model._groot_model
+    core = recipe.model
     model = _PiLoss(recipe.model) if pi else recipe.model
 
     def prepare(samples):

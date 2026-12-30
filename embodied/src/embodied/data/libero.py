@@ -22,9 +22,9 @@ from pathlib import Path
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 
-def action_windows(root: Path, config, *, return_uint8: bool = False):
+def action_windows(root: Path, horizon: int, *, return_uint8: bool = False):
     """Read the action horizon specified by the policy."""
     fps = json.loads((root / "meta/info.json").read_text())["fps"]
-    times = {"action": [i / fps for i in config.action_delta_indices]}
+    times = {"action": [i / fps for i in range(horizon)]}
     return LeRobotDataset("nvidia/LIBERO_LeRobot_v3", root=root, delta_timestamps=times,
                           video_backend="pyav", return_uint8=return_uint8)

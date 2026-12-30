@@ -40,6 +40,16 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cfg["model"] == "groot_n17":
+        for field, directory, names in (
+            ("processor_path", cfg["model_args"]["processor_path"],
+             ("config.json", "video_preprocessor_config.json", "tokenizer_config.json", "chat_template.json")),
+            ("pretrained", cfg["pretrained"], ("embodiment_id.json",)),
+        ):
+            for name in names:
+                path = Path(directory) / name
+                if path.is_file():
+                    descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
     if cfg["model"] == "cosmos3_nano":
         frequencies = Path(cfg["pretrained"]) / "frequencies.json"
         if frequencies.is_file():
@@ -88,6 +98,10 @@ def signature(cfg: dict, backend: Backend) -> dict:
     settings = {k: v for k, v in cfg["training"].items() if k not in ("steps", "save_every", "export")}
     # Legacy checkpoints predate the optional official numerical conventions.
     args = dict(cfg["model_args"])
+    if cfg["model"] in ("pi05", "groot_n17"):
+        for option in ("shard_blocks", "activation_checkpointing"):
+            if args.get(option) is False:
+                del args[option]
     field = {"pi05": "loss_reduction", "groot_n17": "numerics"}.get(cfg["model"])
     if field and args.get(field) == "lerobot":
         del args[field]
@@ -140,6 +154,14 @@ def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
     if cfg["model"] == "fastwam" and "adam_beta2" not in saved["args"]:
         # Legacy optimizer state is checked below, before any live tensors are changed.
         expected["args"].pop("adam_beta2", None)
+    legacy_groot = (cfg["model"] == "groot_n17" and "descriptor_sha256" in saved
+                    and "pretrained/embodiment_id.json" not in saved["descriptor_sha256"])
+    if legacy_groot:
+        descriptors = expected["descriptor_sha256"]
+        for key in ("pretrained/embodiment_id.json", "processor_path/config.json",
+                    "processor_path/video_preprocessor_config.json", "processor_path/tokenizer_config.json",
+                    "processor_path/chat_template.json"):
+            descriptors.pop(key, None)
     if saved != expected:
         raise ValueError("Resume requires the same assets, backend, world size and update settings")
     state = torch.load(path / f"rank-{backend.rank}.pt", map_location="cpu", weights_only=True, mmap=True)
@@ -152,16 +174,22 @@ def restore(path: Path, cfg: dict, backend: Backend, model, optimizer) -> int:
                 or any(old.get(k) != new[k] for old, new in zip(groups, optimizer.param_groups) for k in keys)):
             raise ValueError("FastWAM optimizer mismatch. Check model_args.adam_beta2 (legacy default 0.999)")
     target = model.state_dict()
+    prefix = {"pi05": "policy.model.", "groot_n17": "_groot_model."}.get(cfg["model"])
+    if legacy_groot and state["model"].keys() != {prefix + name for name in target}:
+        raise ValueError("GR00T checkpoint lacks processor or embodiment hashes")
+    if prefix and state["model"].keys() == {prefix + name for name in target}:
+        state["model"] = {name: state["model"][prefix + name] for name in target}
     if target.keys() != state["model"].keys():
         raise ValueError("Checkpoint model keys differ")
+    # Validate every local shard before copying anything into the live model.
     for key, tensor in target.items():
         shard = local(tensor)
-        saved = state["model"][key]
-        if shard.shape != saved.shape or shard.dtype != saved.dtype:
+        source = state["model"][key]
+        if shard.shape != source.shape or shard.dtype != source.dtype:
             raise ValueError(f"Checkpoint mismatch for {key}")
-        shard.copy_(saved)
-    opt = state["optimizer"]
-    optimizer.load_state_dict(opt)
+    optimizer.load_state_dict(state["optimizer"])
+    for key, tensor in target.items():
+        local(tensor).copy_(state["model"][key])
     torch.set_rng_state(state["torch_rng"])
     random.setstate(state["python_rng"])
     np.random.set_state(state["numpy_rng"])

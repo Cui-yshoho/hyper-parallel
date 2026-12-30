@@ -91,6 +91,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
                       "cosmos3_generator_edge": {"frames": 9, "height": 192, "width": 320, "lr": 1e-5},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
+    if model in ("pi05", "groot_n17"):
+        model_defaults[model].update(shard_blocks=False, activation_checkpointing=False)
     if cfg["model_args"].keys() - model_defaults[model].keys() or cfg["data"].keys() - {"path"}:
         raise ValueError("Unknown model_args or data fields")
     cfg["model_args"] = {**model_defaults[model], **cfg["model_args"]}
@@ -107,6 +109,12 @@ def load_config(source: str, overrides: list[str]) -> dict:
         if field == "model" or isinstance(target[parts[-1]], dict):
             raise ValueError(f"Invalid override: {override}")
         target[parts[-1]] = raw if isinstance(target[parts[-1]], str) else yaml.safe_load(raw)
+    if model in ("pi05", "groot_n17"):
+        for field in ("shard_blocks", "activation_checkpointing"):
+            if type(cfg["model_args"][field]) is not bool:
+                raise ValueError(f"model_args.{field} must be boolean")
+        if cfg["model_args"]["shard_blocks"] and cfg["distributed"]["strategy"] != "fsdp2":
+            raise ValueError("Block sharding requires FSDP2")
     validate_residency(model, cfg["resident_encoders"])
     train = cfg["training"]
     for field in ("steps", "micro_batch", "accumulation", "save_every", "seed"):
@@ -221,7 +229,7 @@ def check_assets(cfg: dict) -> None:
         elif key == "model_args.wan_path":
             files = ["Wan2.2_VAE.pth", "models_t5_umt5-xxl-enc-bf16.pth", "google/umt5-xxl/tokenizer.json"]
         elif key == "model_args.processor_path":
-            files = ["tokenizer.json", "preprocessor_config.json"]
+            files = ["config.json", "tokenizer.json", "preprocessor_config.json", "video_preprocessor_config.json"]
         elif cfg["model"] == "pi05":
             files = ["config.json", "model.safetensors"]
         elif cfg["model"] == "cosmos3_edge":
@@ -233,7 +241,8 @@ def check_assets(cfg: dict) -> None:
         elif cfg["model"] == "fastwam":
             files = ["libero_uncond_2cam224.pt", "libero_uncond_2cam224_dataset_stats.json"]
         else:
-            files = ["config.json"] if cfg["model"] == "groot_n17" else ["config.yaml", "tokenizer"]
+            files = (["config.json", "embodiment_id.json"] if cfg["model"] == "groot_n17"
+                     else ["config.yaml", "tokenizer"])
             if not any(root.glob("*.safetensors")):
                 missing.append(str(root / "*.safetensors"))
         missing.extend(str(root / file) for file in files if not (root / file).exists())

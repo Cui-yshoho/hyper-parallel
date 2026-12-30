@@ -2,7 +2,7 @@
 
 [方案设计](docs/DESIGN_NOTES.md) · [开发任务表](docs/IMPLEMENTATION_TASKS.md) · [整体架构方案](docs/EMBODIED_RSI.md) · [跨框架训练基准](docs/TRAINING_BENCHMARK.md) · [Fast-WAM 训练优化题与自测](benchmarks/infra/fastwam-training/instruction.md)
 
-从 [WorldTrainer 入门](QUICKSTART.md) 运行 CPU 示例或检查本地资产。点击模型名查看权重、数据要求和复跑命令。跨框架结果见[训练基准](benchmarks/training/README.md)、[离线面板](benchmarks/training/EmbodiedBench.html)和 [DrivingSDK 对照](benchmarks/training/drivingsdk/README.md)。
+从 [WorldTrainer 入门](QUICKSTART.md) 运行 CPU 示例或检查本地资产。点击模型名查看权重、数据要求和复跑命令。跨框架结果见[模型解耦与性能复测](benchmarks/training/MODELING.md)、[训练基准](benchmarks/training/README.md)、[离线面板](benchmarks/training/EmbodiedBench.html)和 [DrivingSDK 对照](benchmarks/training/drivingsdk/README.md)。
 
 | 模型 | 训练任务 | 参考实现 |
 | --- | --- | --- |

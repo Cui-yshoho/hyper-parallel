@@ -17,9 +17,9 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 ## 2. 准备模型和数据
 
-首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。[OpenWAM-α](src/embodied/models/openwam_alpha/README.md) 复用下述 Fast-WAM 的基础组件，另需 Pillow。该配方的训练、续训和导出无需安装 OpenWAM，官方参考端和策略服务仍使用上游环境。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
+首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的数据集组件、GR00T 所用的 OpenCV、Transformers 5.22.2、Diffusers 0.37.0 及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。[OpenWAM-α](src/embodied/models/openwam_alpha/README.md) 复用下述 Fast-WAM 的基础组件，另需 Pillow。该配方的训练、续训和导出无需安装 OpenWAM，官方参考端和策略服务仍使用上游环境。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
 
-[π0.5](src/embodied/models/pi05/README.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/README.md) 使用 LeRobot Dataset、PyAV、torchvision、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训和导出均无需安装 FastWAM 或下载其源码。按需准备相应模型的依赖和资产。
+[π0.5](src/embodied/models/pi05/README.md) 使用 LeRobot Dataset、Transformers 5.22.2 和 PaliGemma 分词器。π0.5 与 GR00T 的训练、导出和动作预测均无需 LeRobot Policy。[Fast-WAM](src/embodied/models/fastwam/README.md) 使用 LeRobot Dataset、PyAV、torchvision、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训和导出均无需安装 FastWAM 或下载其源码。按需准备相应模型的依赖和资产。
 
 [Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) 使用独立的 VideoPhy-2 视频问答配方。准备完整 Edge 快照和视频对话后，执行 `embodied-train cosmos3_reasoner_edge --check` 检查资产。
 
@@ -85,6 +85,8 @@ python -m embodied.evaluation.reload groot_n17 outputs/groot/export
 ```
 
 使用 `--backend torch` 选择原生 FSDP2。把模型名换成 `openwam_alpha` 可启动视频与动作联合训练。导出后使用 `python -m embodied.evaluation.reload openwam_alpha outputs/openwam/export` 检查原生模型。GR00T 重载仍需访问原始模型及处理器路径。重载只检查资产和参数，不代表策略质量。
+
+π0.5 与 GR00T 默认保持根模块分片。FSDP2 可加 `--set model_args.shard_blocks=true`，按动作专家或注意力块分片。可单独加 `--set model_args.activation_checkpointing=true` 启用非重入重计算。两项默认为关，续训时须保持配置一致。显存和精度范围见[双卡实测](benchmarks/training/MODELING.md)。
 
 要与 LeRobot 的多卡训练采用相同的梯度同步方式，可在训练和续训命令中都使用 `--backend torch --strategy ddp`。每张卡需要容纳完整模型、梯度和优化器状态。DDP 在累积的最后一个微批同步梯度，再对完整梯度裁剪一次。Hyper 后端仅支持 FSDP2。复现 GR00T 配对实验请使用[专用入口](benchmarks/training/README.md#groot-ddp)，该入口还对齐数据顺序、随机采样和损失权重。
 

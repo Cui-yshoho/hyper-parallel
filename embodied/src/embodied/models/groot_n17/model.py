@@ -13,142 +13,209 @@
 # limitations under the License.
 # ============================================================================
 
-"""GR00T N1.7 adapter for raw NVIDIA checkpoints and LeRobot LIBERO data."""
+"""GR00T N1.7 LIBERO training, inference and strict NVIDIA checkpoint loading."""
 
+import json
 from pathlib import Path
 
 import torch
 from huggingface_hub import save_torch_state_dict
-from lerobot.configs import FeatureType
-from lerobot.policies.common.flow_matching import FlowConvention, make_flow_matching_inputs, sample_noise
-from lerobot.policies.factory import make_policy_config, make_pre_post_processors
-from lerobot.policies.groot.modeling_groot import GrootPolicy
-from lerobot.utils.constants import IMAGENET_STATS
-from lerobot.utils.feature_utils import dataset_to_policy_features
+from safetensors.torch import load_file
+from torch import nn
+from torch.nn import functional as F
+from transformers.initialization import no_init_weights
+from transformers.trainer_pt_utils import get_parameter_names
 
 from ...data.libero import action_windows
+from .isaac import use_isaac_numerics
+from .network import ActionHead, Backbone
+from .processor import Processor
 
 
-class GR00T(GrootPolicy):
-    """N1.7 flow training using the LeRobot b07adcc5 backbone, DiT and checkpoint layout."""
+class GR00T(nn.Module):
+    """Train an N1.7 action head on frozen Cosmos-Reason2 features."""
 
-    def __init__(self, config, *, isaac: bool):
-        super().__init__(config)
+    weight_prefix = "_groot_model."
+    input_keys = ("input_ids", "attention_mask", "pixel_values", "image_grid_thw", "mm_token_type_ids",
+                  "state", "embodiment_id", "action", "action_mask")
+
+    def __init__(self, config, processor_path, horizon, isaac):
+        super().__init__()
+        self.config = config
         self.isaac = isaac
+        self.shard_blocks = False
+        self.horizon = horizon
+        self.backbone = Backbone(processor_path, config["select_layer"])
+        self.action_head = ActionHead(config)
+        if isaac:
+            use_isaac_numerics(self)
 
-    def sample_noise(self, actions: torch.Tensor) -> torch.Tensor:
-        """Follow each reference's normal kernel without changing unrelated draws."""
+    def fsdp_units(self):
+        """Keep the frozen VLM outside the trainable self-attention and DiT groups."""
+        if not self.shard_blocks:
+            return ()
+        head = self.action_head
+        return (*head.vl_self_attention.transformer_blocks, *head.model.transformer_blocks)
+
+    def train(self, mode=True):
+        super().train(mode)
+        self.backbone.eval()
+        return self
+
+    def sample_noise(self, actions):
         if self.isaac:
             return torch.randn(actions.shape, device=actions.device, dtype=actions.dtype)
-        return sample_noise(actions.shape, actions.device, dtype=actions.dtype)
+        return torch.normal(0., 1., size=actions.shape, device=actions.device, dtype=actions.dtype)
 
-    def flow_loss(self, inputs: dict) -> torch.Tensor:
-        """Condition the action DiT on vision, language, embodiment and state history."""
-        core = self._groot_model
-        head = core.action_head
-        vision, batch = core.prepare_input(inputs)
-        features = core.backbone(vision)
-        head.set_frozen_modules_to_eval_mode()
-        features = head.process_backbone_output(features)
-        embodiment = batch.embodiment_id
-        if batch.state.shape[1] != head.config.state_history_length:
-            raise ValueError("Incorrect GR00T state history length")
-        state = head.state_encoder(batch.state.view(len(batch.state), 1, -1), embodiment)
-        if head.training and head.state_dropout_prob > 0:
-            dropped = torch.rand(len(state), device=state.device) < head.state_dropout_prob
-            state = state * (1 - dropped[:, None, None].to(state.dtype))
+    def _prepare(self, inputs):
+        device = next(self.parameters()).device
+        batch = {k: inputs[k].to(device) for k in self.input_keys if k in inputs}
+        features, image, valid = self.backbone(batch)
+        ids = batch["embodiment_id"]
+        context, state = self.action_head.condition(features, batch["state"], ids)
+        return batch, (ids, context, state, image, valid)
 
-        actions = batch.action
+    def flow_loss(self, inputs):
+        batch, conditioning = self._prepare(inputs)
+        actions, mask = batch["action"], batch["action_mask"]
         noise = self.sample_noise(actions)
-        t = head.sample_time(len(actions), device=actions.device, dtype=actions.dtype)
-        noisy, target, time = make_flow_matching_inputs(actions, noise, t, convention=FlowConvention.NOISE_AT_ZERO)
-        buckets = (time * head.num_timestep_buckets).long()
-        tokens = head.action_encoder(noisy, buckets, embodiment)
-        if head.config.add_pos_embed:
-            tokens = tokens + head.position_embedding(torch.arange(tokens.size(1), device=tokens.device))[None]
-        masks = {}
-        if head.config.use_alternate_vl_dit:
-            masks = dict(image_mask=features.image_mask, backbone_attention_mask=features.backbone_attention_mask)
-        hidden, _ = head.model(
-            hidden_states=torch.cat((state, tokens), dim=1), encoder_hidden_states=features.backbone_features,
-            encoder_attention_mask=features.backbone_attention_mask, timestep=buckets,
-            return_all_hidden_states=True, **masks,
-        )
-        prediction = head.action_decoder(hidden, embodiment)[:, -actions.size(1):]
-        error = torch.nn.functional.mse_loss(prediction, target, reduction="none")
-        return (error * batch.action_mask).sum() / (batch.action_mask.sum() + 1e-6)
+        time = self.action_head.sample_time(len(actions), device=actions.device, dtype=actions.dtype)
+        t = time[:, None, None]
+        noisy = (1 - t) * noise + t * actions
+        buckets = (time * self.config["num_timestep_buckets"]).long()
+        prediction = self.action_head(noisy, buckets, *conditioning)
+        error = F.mse_loss(prediction, actions - noise, reduction="none")
+        return (error * mask).sum() / (mask.sum() + 1e-6)
 
-    def forward(self, batch: dict) -> tuple[torch.Tensor, dict]:
-        """Apply N1.7 autocast at the same boundary as the reference policy."""
-        inputs = self._filter_groot_inputs(batch, include_action=True)
-        with torch.autocast(self._groot_model.device.type, dtype=torch.bfloat16, enabled=self.config.use_bf16):
+    def forward(self, batch):
+        inputs = {k: batch[k] for k in self.input_keys if k in batch}
+        with torch.autocast(next(self.parameters()).device.type, dtype=torch.bfloat16):
             return self.flow_loss(inputs), {}
+
+    @torch.no_grad()
+    def predict_action_chunk(self, batch, *, noise=None):
+        self.eval()
+        with torch.autocast(next(self.parameters()).device.type, dtype=torch.bfloat16):
+            _, conditioning = self._prepare(batch)
+            context = conditioning[1]
+            shape = (len(context), self.config["action_horizon"], self.config["max_action_dim"])
+            if noise is None:
+                actions = torch.normal(0., 1., size=shape, dtype=context.dtype, device=context.device)
+            else:
+                actions = noise.to(context)
+            steps = self.config["num_inference_timesteps"]
+            for step in range(steps):
+                bucket = int(step / steps * self.config["num_timestep_buckets"])
+                time = torch.full((len(actions),), bucket, device=actions.device)
+                actions = actions + self.action_head(actions, time, *conditioning) * (1. / steps)
+        return actions[:, :self.horizon, :7]
+
+
+def load_policy(path: Path, processor_path=None, horizon=None, isaac=False):
+    """Load raw NVIDIA shards or a policy export with the legacy outer prefix."""
+    config = json.loads((path / "config.json").read_text())
+    if config.get("type") == "groot":
+        if config.get("action_decode_transform") != "libero":
+            raise ValueError("Expected LIBERO gripper decoding")
+        horizon = horizon or config["n_action_steps"]
+        if horizon > config["chunk_size"]:
+            raise ValueError("Execution horizon exceeds the trained GR00T chunk")
+        isaac = (path / "isaac_numerics").exists()
+        steps = json.loads((path / "policy_preprocessor.json").read_text())["steps"]
+        processor_path = next(step["config"]["model_name"] for step in steps
+                              if step["registry_name"] == "groot_n1_7_vlm_encode_v1")
+        architecture = path / "architecture.json"
+        if not architecture.exists():
+            architecture = Path(config["base_model_path"]) / "config.json"
+        config = json.loads(architecture.read_text())
+    required = ("use_alternate_vl_dit", "use_vlln", "use_vl_self_attention", "add_pos_embed")
+    if (config["model_type"] != "Gr00tN1d7" or not all(config[k] for k in required)
+            or config.get("attend_text_every_n_blocks", 2) != 2):
+        raise ValueError("Expected the GR00T N1.7 checkpoint")
+    if horizon is not None and not 1 <= horizon <= config["action_horizon"]:
+        raise ValueError("Invalid GR00T execution horizon")
+    with no_init_weights():
+        model = GR00T(config, processor_path, horizon or config["action_horizon"], isaac)
+    index = path / "model.safetensors.index.json"
+    files = set(json.loads(index.read_text())["weight_map"].values()) if index.exists() else {"model.safetensors"}
+    state = {}
+    for file in sorted(files):
+        for key, tensor in load_file(path / file).items():
+            name = key.removeprefix(model.weight_prefix)
+            if name in state:
+                raise ValueError(f"Duplicate GR00T parameter {name}")
+            state[name] = tensor
+    embedding = "backbone.model.model.language_model.embed_tokens.weight"
+    head = "backbone.model.lm_head.weight"
+    tied = state.get(embedding, state.get(head))
+    if tied is None or not torch.equal(state.get(head, tied), tied):
+        raise ValueError("Missing or inconsistent tied Qwen embedding and head")
+    state[embedding] = state[head] = tied
+    model.load_state_dict(state, strict=True)
+    return model
 
 
 class Recipe:
-    """Retain native action supervision, optimizer groups and policy processors."""
+    """Construct LIBERO supervision and preserve the external policy interchange format."""
 
     count_name = "valid_action_elements"
 
     def __init__(self, cfg: dict, device: torch.device):
         self.device = device
-        checkpoint = Path(cfg["pretrained"]).resolve()
-        chunk_size = cfg["model_args"].get("chunk_size", 40)
-        config = make_policy_config(
-            "groot", pretrained_path=checkpoint, device="cpu", base_model_path=str(checkpoint),
-            chunk_size=chunk_size, n_action_steps=chunk_size,
-            embodiment_tag=cfg["model_args"].get("embodiment_tag", "libero_sim"),
-            use_flash_attention=False, optimizer_fused=False,
-        )
-        self.dataset = action_windows(Path(cfg["data"]["path"]), config, return_uint8=True)
-        meta = self.dataset.meta
-        for key in meta.camera_keys:
-            if key not in meta.depth_keys:
-                meta.stats.setdefault(key, {}).update(
-                    {k: torch.tensor(v, dtype=torch.float32) for k, v in IMAGENET_STATS.items()})
-        for feature in meta.features.values():
-            if feature.get("names") == ["height", "width", "rgb"]:
-                feature["names"][-1] = "channels"
-        features = dataset_to_policy_features(meta.features)
-        config.output_features = {k: v for k, v in features.items() if v.type is FeatureType.ACTION}
-        config.input_features = {k: v for k, v in features.items() if k not in config.output_features}
-        self.model = GR00T(config, isaac=cfg["model_args"]["numerics"] == "isaac")
-        self.pre, self.post = make_pre_post_processors(
-            policy_cfg=config, pretrained_path=str(checkpoint), dataset_meta=meta, dataset_stats=meta.stats,
-            preprocessor_overrides={"groot_n1_7_vlm_encode_v1": {"model_name": cfg["model_args"]["processor_path"]}},
-        )
-        if self.model.isaac:
-            from .isaac import use_isaac_numerics
-
-            use_isaac_numerics(self.model)
+        self.checkpoint = Path(cfg["pretrained"]).resolve()
+        args = cfg["model_args"]
+        horizon = args["chunk_size"]
+        self.dataset = action_windows(Path(cfg["data"]["path"]), horizon, return_uint8=True)
+        self.model = load_policy(self.checkpoint, args["processor_path"], horizon, args["numerics"] == "isaac")
+        self.model.shard_blocks = args["shard_blocks"]
+        head = self.model.action_head
+        head.vl_self_attention.activation_checkpointing = args["activation_checkpointing"]
+        head.model.activation_checkpointing = args["activation_checkpointing"]
+        config = self.model.config
+        mapping = json.loads((self.checkpoint / "embodiment_id.json").read_text())
+        packing = dict(state_horizon=1, action_horizon=config["action_horizon"], valid_action_horizon=horizon,
+                       max_state_dim=config["max_state_dim"], max_action_dim=config["max_action_dim"],
+                       language_key="task", formalize_language=True, embodiment_tag=args["embodiment_tag"],
+                       embodiment_mapping=mapping, normalize_min_max=True, clip_outliers=True,
+                       state_dropout_prob=config["state_dropout_prob"], use_percentiles=True)
+        vision = {key: config[key] for key in ("image_crop_size", "image_target_size", "shortest_image_edge",
+                                               "crop_fraction", "use_albumentations", "letter_box_transform")}
+        vision.update(model_name=str(args["processor_path"]), device="cpu")
+        stats = {f"{key}.{bound}": torch.as_tensor(self.dataset.meta.stats[key][bound], dtype=torch.float32)
+                 for key in ("action", "observation.state") for bound in ("min", "max")}
+        self.pre = Processor(args["processor_path"], stats, packing, vision)
         self.model.to(device).train()
-        # Gathering each name separately would turn tied embeddings into unexpected duplicate weights.
-        self.aliases = {}
-        owners = {}
-        for name, param in self.model.named_parameters(remove_duplicate=False):
-            owner = owners.setdefault(id(param), name)
-            if name != owner:
-                self.aliases[name] = owner
 
-    def batch(self, samples: list) -> tuple[dict, int]:
-        """Count only supervised coordinates, including padding in neither rank nor step weight."""
+    def batch(self, samples):
         inputs = self.pre(torch.utils.data.default_collate(samples))
         return inputs, int(inputs["action_mask"].sum())
 
-    def optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
-        """Use LeRobot's native decay groups."""
-        cfg = model.config
-        return torch.optim.AdamW(model.get_optim_params(), lr=cfg.optimizer_lr, betas=cfg.optimizer_betas,
-                                 eps=cfg.optimizer_eps, weight_decay=cfg.optimizer_weight_decay,
-                                 fused=cfg.optimizer_fused)
+    def optimizer(self, model):
+        excluded = ["bias", "layernorm", "rmsnorm", r"(?:^|\.)norm(?:$|\.)", r"_norm(?:$|\.)"]
+        decay = set(get_parameter_names(model, [nn.LayerNorm], excluded))
+        groups = [{"params": []}, {"params": [], "weight_decay": 0.}]
+        for name, param in model.named_parameters():
+            if param.requires_grad:
+                groups[int(name not in decay)]["params"].append(param)
+        return torch.optim.AdamW(groups, lr=1e-4, weight_decay=1e-5, fused=False)
 
-    def export(self, state: dict, path: Path, step: int) -> None:
-        """Export the native LeRobot policy and preprocessing pipelines."""
-        self.model.config.save_pretrained(path)
+    def export(self, state, path, step):
         if self.model.isaac:
             (path / "isaac_numerics").write_text("1\n", encoding="utf-8")
-        for name, owner in self.aliases.items():
-            state[name] = state[owner]
-        save_torch_state_dict(state, str(path), max_shard_size="64GB")
-        self.pre.save_pretrained(path)
-        self.post.save_pretrained(path)
+        visual = dict(type="VISUAL", shape=[3, 256, 256])
+        inputs = {"observation.images.wrist_image": visual, "observation.images.image": visual,
+                  "observation.state": dict(type="STATE", shape=[8])}
+        config = dict(type="groot", device="cpu", base_model_path=str(self.checkpoint),
+                      pretrained_path=str(self.checkpoint), use_flash_attention=False, optimizer_fused=False,
+                      chunk_size=self.model.horizon, n_action_steps=self.model.horizon, input_features=inputs,
+                      output_features={"action": dict(type="ACTION", shape=[7])}, action_decode_transform="libero",
+                      embodiment_tag=self.pre.packing["embodiment_tag"])
+        (path / "config.json").write_text(json.dumps(config, indent=2))
+        (path / "architecture.json").write_text(json.dumps(self.model.config, indent=2))
+        weights = {self.model.weight_prefix + n: v for n, v in state.items()}
+        # Distributed export gathers aliases into separate tensors. Keep the embedding as owner.
+        weights[self.model.weight_prefix + "backbone.model.lm_head.weight"] = weights[
+            self.model.weight_prefix + "backbone.model.model.language_model.embed_tokens.weight"
+        ]
+        save_torch_state_dict(weights, str(path), max_shard_size="64GB")
+        self.pre.save(path)

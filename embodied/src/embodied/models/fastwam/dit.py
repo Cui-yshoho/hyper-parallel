@@ -43,6 +43,9 @@ class Mixture(nn.Module):
         with torch.device("meta"):
             self.mixtures = nn.ModuleDict(dict(video=Expert(video, True), action=Expert(action, False)))
         d = video.attn_head_dim
+        # Ascend splits the FP64 table on CPU before sending FP32 coefficients.
+        if torch.device(device).type == "npu":
+            device = "cpu"
         self.axes = tuple(frequencies(size).to(device) for size in (d - 2 * (d // 3), d // 3, d // 3))
         self.positions = frequencies(d).to(device)
 

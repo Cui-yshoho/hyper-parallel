@@ -27,19 +27,17 @@ from ..config import load_config
 
 def predict_pi05(path, root, device, index):
     """Run the saved π0.5 processors on one observation with both cameras."""
-    from lerobot.policies.factory import make_pre_post_processors
+    from ..data.libero import action_windows
+    from .reload import reload_model
 
-    from ..models.pi05.model import build_data, load_policy
-
-    policy = load_policy(path).to(device).eval()
-    pre, post = make_pre_post_processors(policy_cfg=policy.config, pretrained_path=str(path))
-    sample = build_data(root, policy.config)[index]
+    policy = reload_model("pi05", path).to(device)
+    sample = action_windows(root, policy.horizon)[index]
     observation = {k: v for k, v in sample.items() if k.startswith("observation.") or k == "task"}
-    inputs = pre(torch.utils.data.default_collate([observation]))
+    inputs = policy.processor(torch.utils.data.default_collate([observation]))
     if "observation.images.image2" not in inputs:
         raise ValueError("Missing π0.5 wrist camera after preprocessing")
     batch = {k: v.to(device) if torch.is_tensor(v) else v for k, v in inputs.items()}
-    return post(policy.predict_action_chunk(batch).cpu()), sample
+    return policy.processor.decode(policy.predict_action_chunk(batch).cpu()), sample
 
 
 def predict_fastwam(path, root, device, index, wan, seed):

@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 from .capture import _sample, fingerprint
-from .evidence import digest, frozen_snapshot, observe_draws, supervision
+from .evidence import digest, frozen_snapshot, observe_draws, supervision, training_parameters
 
 
 def _input(value, field=""):
@@ -191,8 +191,8 @@ class Trace:
                 model, method = objective, "forward"
         else:
             modules, method = model, "forward"
-        self.params = {id(p): n for n, p in modules.named_parameters() if p.requires_grad}
-        self.trainable = {n: p for n, p in modules.named_parameters() if p.requires_grad}
+        self.trainable = {n: p for n, p in training_parameters(modules).items() if p.requires_grad}
+        self.params = {id(p): n for n, p in self.trainable.items()}
         if self.model == "pi05" and objective is not None:
             model = objective
         original = getattr(model, method)
@@ -377,8 +377,6 @@ def world_trace(trainer, plan, output, *, trajectory=False):
         model = trainer.model
         if plan["model"] == "fastwam":
             model = trainer.recipe.policy
-        elif plan["model"] == "pi05":
-            model = model.policy
         elif plan["model"] in ("openwam_alpha", "cosmos3_edge"):
             model = model.architecture
         trace.attach(model, trainer.optimizer, objective=trainer.model)

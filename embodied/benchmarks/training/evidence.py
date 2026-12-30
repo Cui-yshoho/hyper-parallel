@@ -113,9 +113,15 @@ def digest(tensor):
     return h.hexdigest()
 
 
+def training_parameters(model):
+    """Match upstream names without nesting the local model inside a policy."""
+    prefix = getattr(model, "weight_prefix", "")
+    return {prefix + name: param for name, param in model.named_parameters()}
+
+
 def frozen_parameters(model) -> dict:
     """Use the original Wan checkpoint names for frozen Diffusers VAE tensors."""
-    frozen = {n: p for n, p in model.named_parameters() if not p.requires_grad}
+    frozen = {n: p for n, p in training_parameters(model).items() if not p.requires_grad}
     if not hasattr(model, "vae_names"):
         return frozen
     prefix = "vae." if hasattr(model, "vae") else "video_backbone.vae."
@@ -156,11 +162,11 @@ def observe_draws(stack, model, policy):
         stack.enter_context(patch.object(owner, name, sample))
 
     if model == "pi05":
-        core = getattr(policy, "model", None)
+        core = getattr(policy, "model", policy)
         watch(core, "sample_noise", "noise")
         watch(core, "sample_time", "time")
     elif model == "groot_n17":
-        head = getattr(getattr(policy, "_groot_model", None), "action_head", None)
+        head = getattr(getattr(policy, "_groot_model", policy), "action_head", None)
         if head is not None:
             owner = policy if hasattr(policy, "sample_noise") else sys.modules[type(head).__module__]
             watch(owner, "sample_noise", "noise")

@@ -126,10 +126,10 @@ def load_policy(name, path, device, horizon=None, denoise_steps=None, *, nano_gr
                           binary_gripper=nano_gripper != "continuous", gripper_vote=gripper_vote,
                           legacy_prompt=nano_legacy_prompt, replay=nano_replay)
     if name in ("pi05", "groot_n17"):
-        from embodied.models.groot_n17.libero import LeRobotLiberoPolicy
+        from embodied.evaluation.vla_libero import ActionPolicy
 
         model = reload_model(name, path, n_action_steps=steps if name == "groot_n17" else None).to(device)
-        return LeRobotLiberoPolicy(model, path, input_device=device)
+        return ActionPolicy(model)
     from embodied.evaluation.wam_libero import WamPolicy
 
     policy = WamPolicy(name, path, device, steps=denoise_steps or 10, gripper_vote=gripper_vote)
@@ -202,7 +202,7 @@ def main():
     with closing(load_policy(args.model, path, torch.device(args.device), args.horizon, args.denoise_steps,
                              nano_gripper=args.nano_gripper, gripper_vote=args.gripper_vote,
                              nano_legacy_prompt=args.nano_legacy_prompt, nano_replay=args.nano_replay)) as policy:
-        horizon = policy.horizon if hasattr(policy, "horizon") else policy.policy.config.n_action_steps
+        horizon = policy.horizon
         spec = dict(model=args.model, export=str(path), episodes=args.episodes, seed=42,
                     suite="libero_spatial", settle_steps=10, max_steps=280, horizon=horizon,
                     skip_unused_rgb=args.skip_unused_rgb)

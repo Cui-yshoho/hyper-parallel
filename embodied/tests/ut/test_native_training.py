@@ -39,21 +39,12 @@ class Policy(torch.nn.Linear):
         return super().forward(inputs).square().mean(), {}
 
 
-class Objective(torch.nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.policy = Policy(3, 1)
-
-    def forward(self, inputs):
-        return self.policy(inputs)
-
-
 class Candidate:
     count_name = "action_steps"
 
     def __init__(self, config, device):
         self.dataset = [dict(episode_index=0, frame_index=i) for i in range(4)]
-        self.model = Objective()
+        self.model = Policy(3, 1)
 
     def batch(self, samples):
         frame = samples[0]["frame_index"]

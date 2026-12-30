@@ -299,8 +299,7 @@ def verify(root):
 def evaluate(root, output, tasks, episodes):
     """Reload each export independently. No actions or observations pass between policies."""
     from accelerate.utils import set_seed
-    from embodied.evaluation.reload import reload_model
-    from .groot_worker import parameters, simulate, validate
+    from .groot_worker import load_export, parameters, simulate, validate
 
     plan, endpoint = verify(root)
     output.mkdir(parents=True)
@@ -309,8 +308,9 @@ def evaluate(root, output, tasks, episodes):
     for role in ROLES:
         set_seed(42)
         path = root / role / "export"
-        policy = reload_model("groot_n17", path, n_action_steps=16)
-        if policy.chunk_inference_spec().execution_steps != 16 or parameters(policy) != endpoint:
+        policy = load_export(role, path, 16)
+        horizon = policy.chunk_inference_spec().execution_steps if role == "lerobot" else policy.horizon
+        if horizon != 16 or parameters(policy) != endpoint:
             raise ValueError(f"{role}: export differs from training endpoint")
         policy.to(device)
         validations.append(validate(policy, path, device, plan["held"], dict(draws=2)))

@@ -24,6 +24,23 @@ import torch
 
 @unittest.skipUnless(find_spec("einops") and find_spec("transformers"), "Wan components required")
 class AlphaTest(unittest.TestCase):
+    def test_compensated_rotary(self):
+        """Check nonuniform frequencies, both directions and multiple heads against complex rotation."""
+        from embodied.models.wan.dit import frequencies, rotate
+        from embodied.models.wan.rotary import split_frequencies
+
+        generator = torch.Generator().manual_seed(123)
+        for tokens in (1, 32, 123):
+            freqs = frequencies(128)[:tokens, None]
+            table = split_frequencies(freqs, torch.device("cpu"))
+            x = torch.randn(2, tokens, 384, dtype=torch.bfloat16, generator=generator, requires_grad=True)
+            grad = torch.randn(x.shape, dtype=x.dtype, generator=generator)
+            expected, actual = (rotate(x, t, 3) for t in (freqs, table))
+            self.assertTrue(torch.equal(expected, actual))
+            reference, = torch.autograd.grad(expected, x, grad)
+            result, = torch.autograd.grad(actual, x, grad)
+            self.assertTrue(torch.equal(reference, result))
+
     def test_masked_flow_weights(self):
         """Check the clean frame, masked elements, modality weights and video-only path."""
         from embodied.models.openwam_alpha.flow import JointWAM

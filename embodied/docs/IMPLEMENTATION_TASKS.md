@@ -8,7 +8,7 @@
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**模型训练进展**　[九个已接入任务](EMBODIED_RSI.md#models)由仓内模型提供训练前向和损失，直接接入 WorldTrainer。独立训练允许复用声明的组件，候选环境不加载上游训练入口。[本轮验证](../benchmarks/training/README.md#modeling)区分独立取数与共享输入回放。
+**模型训练进展**　[九个任务](EMBODIED_RSI.md#models)均使用仓内训练前向和损失。π0.5 和 GR00T 已移除 LeRobot Policy 依赖，候选训练仅通过 LeRobot 读取轨迹。[解耦与性能复测](../benchmarks/training/MODELING.md)区分独立在线训练、共享输入回放和算子分析。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -22,17 +22,17 @@
 <tr>
 <td><strong>Trainer</strong></td>
 <td>整理 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 更新与续训</td>
-<td><strong>已跑通</strong>　复用现有反向、分片、裁剪和更新。保留参数组与专用调度，变更时回归学习率、EMA 和续训。</td>
+<td><strong>已跑通</strong>　π0.5 和 GR00T 已验证旧断点续训、Torch 与 HyperParallel 双卡逐层分片和重计算。π0.5 切换分片粒度有舍入差异，保留根分片默认值。</td>
 </tr>
 <tr>
 <td><strong>DataPipeline</strong></td>
 <td>接入轨迹读取、预处理与组批</td>
-<td><strong>已接入</strong>　<a href="../src/embodied/data/loader.py">窗口加载</a>已有多进程预取和异步 H2D。核对不同 worker 数下的相机帧序、掩码和恢复位置。</td>
+<td><strong>已接入</strong>　<a href="../src/embodied/data/loader.py">窗口加载</a>已有多进程预取和异步 H2D。已复测双进程预取，复跑时保持窗口、掩码与有效训练量一致。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#evaluation">推理与评测</a></strong></td>
 <td>核对 GR00T 动作，解除 WAM 闭环对 OpenWAM 的依赖</td>
-<td><strong>部分验证</strong>　保留已有重载和预测结果。替换<a href="../src/embodied/evaluation/wam_libero.py">闭环入口</a>的上游加载与去噪调度，对照固定观测的动作和配对回合。</td>
+<td><strong>部分验证</strong>　π0.5 和 GR00T 已核对仓内与 LeRobot 重载后的固定输入动作。后续替换<a href="../src/embodied/evaluation/wam_libero.py">闭环入口</a>的上游加载与去噪调度，对照固定观测的动作和配对回合。</td>
 </tr>
 <tr>
 <td>运行 GR00T 在 LIBERO Spatial 的多任务评测</td>
@@ -93,7 +93,7 @@
 <tr>
 <td><strong>端到端</strong></td>
 <td>独立取数并对照完整训练</td>
-<td><strong>已复测</strong>　归档<a href="../benchmarks/training/README.md#modeling">九项训练与两组回放</a>，复核已有 DrivingSDK 对照。保留各模型既有基线和验收范围。</td>
+<td><strong>已复测</strong>　归档<a href="../benchmarks/training/README.md#modeling">九项训练与两组回放</a>，复核已有 DrivingSDK 对照。已定位 OpenWAM-α 编码器搬运及复数旋转耗时，按配置单独记录收益。保留各模型既有基线和验收范围。</td>
 </tr>
 <tr>
 <td><strong>固定输入</strong></td>

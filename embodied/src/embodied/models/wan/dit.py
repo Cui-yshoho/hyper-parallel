@@ -23,6 +23,8 @@ from einops import rearrange
 from torch import nn
 from torch.nn import functional as F
 
+from .rotary import Rotation, split_frequencies
+
 
 def rotary(tables, f: int, h: int, w: int):
     """Concatenate real/imaginary pairs on Ascend, which lacks complex cat."""
@@ -41,7 +43,15 @@ def frequencies(dim: int):
     return torch.polar(torch.ones_like(phase), phase)
 
 
+def _rotation_table(freqs, x):
+    if x.device.type == "npu" and x.dtype == torch.bfloat16:
+        return split_frequencies(freqs, x.device)
+    return freqs.to(x.device)
+
+
 def rotate(x, freqs, heads):
+    if isinstance(freqs, tuple):
+        return Rotation.apply(x, *freqs, heads)
     pairs = x.double().reshape(*x.shape[:2], heads, -1, 2)
     return torch.view_as_real(torch.view_as_complex(pairs) * freqs).flatten(2).to(x.dtype)
 
@@ -172,12 +182,12 @@ def joint_forward(vid, act, axes, positions, mask_fn, video, actions, vt, at, co
     steps[:, :h * w] = 0
     t, vm, vc, vi = vid.condition(steps, context, mask, x.shape[1])
     # Keep complex tables out of dtype casts and move them with a reloaded policy.
-    vf = rotary(axes, f, h, w).to(x.device)
+    vf = _rotation_table(rotary(axes, f, h, w), x)
     y = action = None
     if actions is not None:
         y = act.action_encoder(actions)
         _, am, ac, ai = act.condition(at, context, mask, y.shape[1])
-        af = positions[:y.shape[1]].unsqueeze(1).to(y.device)
+        af = _rotation_table(positions[:y.shape[1]].unsqueeze(1), y)
         action = (am, af, ac, ai)
     joint = mask_fn(x, h * w, 0 if y is None else y.shape[1])
     for vb, ab in zip(vid.blocks, act.blocks, strict=True):

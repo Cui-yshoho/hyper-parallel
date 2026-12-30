@@ -47,11 +47,10 @@ class Reference:
         if self.acc.device.type != backend.kind or self.acc.num_processes != 1:
             raise ValueError("Expected a single device matching the reference plan")
         self.optimizer = self._optimizer()
-        self.forward_target = self.model.policy if self.name == "pi05" else self.model
 
     def _optimizer(self):
         if self.name == "groot_n17":
-            return self.model.config.get_optimizer_preset().build(self.model.get_optim_params())
+            return self.recipe.optimizer(self.model)
         if self.name in ("openwam_alpha", "cosmos3_edge"):
             from openwam.train.openwam_trainer import OpenWAMTrainer
 
@@ -71,7 +70,7 @@ class Reference:
             return torch.optim.AdamW(modules.parameters(), lr=1e-4, weight_decay=0.01,
                                      betas=(0.9, 0.95), foreach=False)
         if self.name == "pi05":
-            params = [p for p in self.model.policy.parameters() if p.requires_grad]
+            params = [p for p in self.model.parameters() if p.requires_grad]
             return torch.optim.AdamW(params, lr=2.5e-5, betas=(0.9, 0.95), weight_decay=0.01, foreach=False)
         raise ValueError(f"No reference for {self.name}")
 
@@ -87,7 +86,7 @@ class Reference:
         if self.name in ("groot_n17", "pi05"):
             from lerobot.scripts.lerobot_train import update_policy
 
-            metrics, _ = update_policy(_Metrics(metrics={}), self.forward_target, inputs, self.optimizer,
+            metrics, _ = update_policy(_Metrics(metrics={}), self.model, inputs, self.optimizer,
                                        self.limit, accelerator=self.acc)
             row.update(loss=float(metrics.loss), grad_norm=float(metrics.grad_norm))
         else:

@@ -60,7 +60,8 @@ class OfficialNumerics(unittest.TestCase):
         self.assertTrue(torch.allclose(grid[:8], torch.tensor([0, 4/3, 20, 20 + 4/3, 8/3, 4, 20 + 8/3, 24])))
         self.assertEqual(grid[-4:].tolist(), [0, 4, 20, 24])
 
-    @unittest.skipUnless(find_spec("lerobot"), "GR00T uses the optional LeRobot policy")
+    @unittest.skipUnless(all(find_spec(k) for k in ("lerobot", "diffusers", "transformers", "cv2")),
+                         "GR00T model and dataset dependencies required")
     def test_noise_scope(self):
         from embodied.models.groot_n17.model import GR00T
 

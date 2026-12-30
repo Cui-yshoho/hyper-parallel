@@ -72,7 +72,7 @@ def _capture(root, target, steps):
         recipe.dataset = torch.utils.data.Subset(recipe.dataset, order)
         trainer = WorldTrainer(cfg, recipe, backend)
         pi = target == "openpi"
-        core = trainer.model.policy.model if pi else trainer.model._groot_model
+        core = trainer.model
         params = {id(p): n for n, p in core.named_parameters()}
         groups = [dict(names=[params[id(p)] for p in g["params"] if p.requires_grad],
                        **{k: g[k] for k in ("lr", "betas", "eps", "weight_decay")})
