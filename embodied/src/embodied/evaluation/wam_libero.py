@@ -70,6 +70,24 @@ def execution_prefix(chunk, horizon, *, gripper_vote=False):
     return prefix
 
 
+def load_service_architecture(path: Path) -> tuple:
+    """Optional upstream deployment backend, outside standalone training and export."""
+    from accelerate import init_empty_weights
+    from openwam.train.utils.checkpointing import find_latest_weights
+    from openwam.train.utils.ckpt_model_loader import build_architecture_from_ckpt_dir
+
+    with init_empty_weights():
+        _, net, cfg = build_architecture_from_ckpt_dir(str(path), weights_required=False)
+    if cfg.get("edge_action_positions", False):
+        from ..models.cosmos3_edge.position import enable_action_positions
+
+        enable_action_positions(net)
+    net.load_checkpoint(find_latest_weights(run_dir=str(path)), strict=True)
+    if any(p.is_meta for p in net.parameters()):
+        raise ValueError("Incomplete OpenWAM checkpoint")
+    return net, cfg
+
+
 class WamPolicy:
     """Execute one prefix at a time and discard all queued actions on reset."""
 
@@ -88,9 +106,7 @@ class WamPolicy:
             self.canvas = CameraCanvas(448, 224, [[0, 0, 224, 224], [224, 0, 224, 224]])
             self.horizon = 10
         elif model in ("openwam_alpha", "cosmos3_edge"):
-            from ..models.openwam_alpha.checkpoint import load_architecture
-
-            self.net, _ = load_architecture(path)
+            self.net, _ = load_service_architecture(path)
             self.net.set_dtype_device(dtype=torch.bfloat16, device=device)
             self.net.eval()
             self.net.init_training_schedulers()

@@ -1,10 +1,10 @@
 # Cosmos3-Edge
 
-使用 OpenWAM 的 `single_system/vanilla` 在 OpenWAM-LIBERO 上联合训练视频与动作。每个窗口输入初始状态、9 帧双相机画布和 32 步动作。理解分支与 VAE 冻结。时间投影保持 FP32，其余训练参数用 BF16。
+使用对齐 OpenWAM `single_system/vanilla` 的仓内单系统实现 在 OpenWAM-LIBERO 上联合训练视频与动作。每个窗口输入初始状态、9 帧双相机画布和 32 步动作。理解分支与 VAE 冻结。时间投影保持 FP32，其余训练参数用 BF16。
 
 ## 环境与资产
 
-使用 OpenWAM `74457862`、Diffusers 0.37.0、LeRobot v3、PyAV、Pillow 和 Accelerate。在 `$ASSET_ROOT` 下准备以下内容。
+使用 [Diffusers 6ad35739](https://github.com/huggingface/diffusers/tree/6ad357395d936c4d27347463f938cdbb400a6e59) 的 Cosmos3OmniTransformer 和 Wan VAE，另需 Transformers 5.22.2、LeRobot Dataset、PyAV、Pillow、einops、OmegaConf 和 Accelerate。独立训练、续训与导出重载均无需安装 OpenWAM。历史导出若缺少模型配置，需同时提供下述基座。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/Cosmos3-Edge/` 保留 NVIDIA 的 `transformer/`、`vae/` 和 `text_tokenizer/`。
 - `data/OpenWAM-LIBERO/` 使用[与 α 一致的转换数据](../openwam_alpha/README.md)，检查 10 维动作、相机顺序和归一化统计。
@@ -15,8 +15,6 @@
 
 ```bash
 python -m pip install -e .
-export OPENWAM_ROOT=/path/to/OpenWAM
-python -m pip install --no-deps -e "$OPENWAM_ROOT"
 export ASSET_ROOT=/path/to/assets
 embodied-train cosmos3_edge --check
 embodied-train cosmos3_edge --steps 1 --export --output-dir outputs/cosmos3_edge/one
@@ -27,16 +25,18 @@ python -m embodied.evaluation.reload cosmos3_edge outputs/cosmos3_edge/one/expor
 
 ## 复现训练对照
 
-在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
+参考环境使用 OpenWAM `74457862` 和 Diffusers 0.37.0。两端需要分开安装 Diffusers，避免将另一环境的包加入 `PYTHONPATH`。在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
 
 ```bash
 (
   set -e
+  export OPENWAM_ROOT=/path/to/OpenWAM
+  ref=/path/to/reference-env/bin/python
   plan=benchmarks/training/configs/native/cosmos3_edge.yaml
-  python -m benchmarks.training.accuracy "$plan" --trajectory --steps 100 --timeout 7200 --output outputs/cosmos3_edge/accuracy
+  python -m benchmarks.training.accuracy "$plan" --reference-python "$ref" --trajectory --steps 100 --timeout 7200 --output outputs/cosmos3_edge/accuracy
   python -m benchmarks.training.trajectory_check outputs/cosmos3_edge/accuracy
-  python -m benchmarks.training.runner "$plan" --spatial --output outputs/cosmos3_edge/performance
+  python -m benchmarks.training.runner "$plan" --reference-python "$ref" --spatial --output outputs/cosmos3_edge/performance
 )
 ```
 
-[精度范围与性能数据](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)
+[精度范围与性能数据](../../../../benchmarks/training/README.md#edge-wam-standalone) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)

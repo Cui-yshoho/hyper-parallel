@@ -4,13 +4,24 @@
 
 本轮以 [DrivingSDK 7a93fc02](https://gitcode.com/Ascend/DrivingSDK/tree/7a93fc026bce5949a2263d1cc341968486dcfa61/model_examples) 的补丁为第三种实现，复用 EmbodiedBench 的数据、权重和计时方法。原参考端和 WorldTrainer 沿用[同日通过 100 步精度对照的记录](../README.md#training-performance-1228)。补丁版单独记录，未替换正式基线。
 
+## 2026-12-30 OpenWAM 两套独立训练复测
+
+使用 DrivingSDK `7a93fc02` 补丁和指定的 OpenWAM `1e103e1c`，分别对齐 [α](../README.md#alpha-standalone) 与 [Edge](../README.md#edge-wam-standalone) 的当前训练计划、环境、资产、窗口及有效监督量。每轮单卡预热 10 步、计时 50 步，同一补丁三轮的 60 步损失序列可重复。损失差按补丁版减 OpenWAM `74457862` 计算，未检查补丁端的完整梯度和参数更新。
+
+| 配方 | 三轮补丁版耗时（秒） | 补丁版样本/秒 | 峰值 GiB | 最大绝对差 | 有符号均值 |
+|---|---|---:|---:|---:|---:|
+| OpenWAM-α | 79.113 / 91.523 / 83.712 | 0.597 | 56.970 | 0.624017 | 0.090280 |
+| Cosmos3-Edge 联合训练 | 37.824 / 40.451 / 38.807 | 1.288 | 15.316 | 0 | 0 |
+
+α 从第 1 步开始出现差异，仅作为性能参考。面板使用本次两组配对复测，保留下方历史结果。
+
 ## 2026-12-30 Cosmos3-Edge Reasoner
 
 [VideoPhy-2 三方训练](../REASONER.md)独立于下方的 Edge 视频与动作联合训练。DrivingSDK 使用其 Cosmos3 补丁及指定的 NVIDIA 基点，单卡吞吐 0.729 样本/秒，100 步最大绝对损失差 0.104793。
 
 ## 2026-12-30 Fast-WAM 补测
 
-主面板的 Fast-WAM 行采用这次补测，原有的另外五行沿用下方 12 月 28 日的实测。切换其他对照方式时，标注“另测”的数字保留 DrivingSDK 自己的设备数、全局 batch 和计时范围。GR00T 对应 Isaac 单卡回放，π0.5 对应 OpenPI 单卡 32 维回放，OpenWAM-α 和 Edge 对应单卡端到端训练。
+Fast-WAM 行采用这次补测。切换其他对照方式时，标注“另测”的数字保留 DrivingSDK 自己的设备数、全局 batch 和计时范围。GR00T 对应 Isaac 单卡回放，π0.5 对应 OpenPI 单卡 32 维回放，OpenWAM-α 和 Edge 对应单卡端到端训练。
 
 | 模型 | 原参考 | WorldTrainer | DrivingSDK | WT 相对补丁版 | 补丁版毫秒/步 | 补丁版峰值 GiB | 最大绝对差 | 有符号均值 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

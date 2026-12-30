@@ -59,7 +59,8 @@ def reload_model(model: str, path: Path, *, wan_path: Path | None = None,
         adapter = import_module("embodied.models.fastwam.model")
         policy, _, _ = adapter.load_export(path, wan_path, torch.device("cpu"))
     elif model in ("openwam_alpha", "cosmos3_edge"):
-        loader = import_module("embodied.models.openwam_alpha.checkpoint")
+        module = "openwam_alpha.checkpoint" if model == "openwam_alpha" else "cosmos3_edge.model"
+        loader = import_module(f"embodied.models.{module}")
         policy, _ = loader.load_architecture(path)
     else:
         raise ValueError(f"No reload adapter for {model}")

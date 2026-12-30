@@ -22,7 +22,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from .dit import Mixture
-from .wan import MEAN, STD, TextEncoder, clean, load_vae, tokenizer
+from ..wan.encoders import MEAN, STD, TextEncoder, clean, load_vae, tokenizer
 
 
 class Flow:

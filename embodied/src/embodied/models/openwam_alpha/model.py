@@ -18,9 +18,9 @@
 import shutil
 from pathlib import Path
 
+import numpy as np
 import torch
-from openwam.dataloader.collate import openwam_collate
-from openwam.train.utils.optimizer_groups import build_trainable_parameters
+from safetensors.torch import save_file
 
 from ..conditioning import online_encoders, place_encoders
 from .checkpoint import load_architecture
@@ -37,7 +37,11 @@ class JointObjective(torch.nn.Module):
 
     def clip_parameters(self):
         """Match OpenWAMTrainer's action-first optimizer order for the finite-precision norm."""
-        return build_trainable_parameters(self)
+        net = self.architecture
+        groups = [net.action_backbone, net.video_backbone]
+        groups.extend(child for name, child in net.named_children()
+                      if name not in ("action_backbone", "video_backbone"))
+        return [p for group in groups for p in group.parameters() if p.requires_grad]
 
     def forward(self, inputs: dict) -> tuple[torch.Tensor, dict]:
         """Retain native weighting and report uncombined components."""
@@ -58,15 +62,16 @@ class Recipe:
         self.source = Path(cfg["pretrained"])
         self.data_meta = Path(cfg["data"]["path"]) / "meta"
         net, settings = self._load(self.source)
-        net.set_dtype_device(dtype=torch.bfloat16, device=device)
-        net.train()
-        net.freeze_modules(names=settings.model.freeze)
-        net.init_training_schedulers()
-        net.set_training_runtime(use_gradient_checkpointing=True)
+        self._setup(net, settings, device)
         self.model = self.objective_type(net, cfg["model_args"])
-        self.collate = openwam_collate if getattr(net.video_backbone, "accepts_uint8_clips", False) else list
         self.encoders = place_encoders(self._offloaded_encoders(net.video_backbone),
                                        cfg.get("resident_encoders", []), device)
+
+    @staticmethod
+    def _setup(net, settings, device):
+        net.to(device=device, dtype=torch.bfloat16).train()
+        net.video_backbone.text_encoder.eval()
+        net.video_backbone.vae.eval()
 
     @staticmethod
     def _load(source):
@@ -80,14 +85,17 @@ class Recipe:
     def batch(self, samples: list) -> tuple[dict, int]:
         """Return encoded conditions and a sample count for the native mean."""
         items = [self.process(sample)[0] for sample in samples]
+        for item in items:
+            if isinstance(item["video"], list):
+                item["video"] = torch.from_numpy(np.stack([np.asarray(frame) for frame in item["video"]]))
         with online_encoders(self.encoders, self.device) as timings:
-            inputs = self.model.architecture.prepare_inputs(self.collate(items))
+            inputs = self.model.architecture.prepare_inputs(items)
         self.encoder_timings = timings
         return inputs, len(items)
 
     def optimizer(self, model: torch.nn.Module) -> torch.optim.Optimizer:
         """Keep native trainable-module selection."""
-        return torch.optim.AdamW(build_trainable_parameters(model), lr=1e-4, betas=(0.9, 0.95),
+        return torch.optim.AdamW(model.clip_parameters(), lr=1e-4, betas=(0.9, 0.95),
                                  weight_decay=0.01, foreach=False)
 
     def _export_config(self, path):
@@ -100,4 +108,4 @@ class Recipe:
         for file in ("conversion.json", "libero_normalization_stats.npy"):
             shutil.copy2(self.data_meta / file, path)
         weights = {k.removeprefix("architecture."): v for k, v in state.items()}
-        self.model.architecture.save_checkpoint(str(path / f"checkpoint_step_{step}.safetensors"), state_dict=weights)
+        save_file(weights, str(path / f"checkpoint_step_{step}.safetensors"))

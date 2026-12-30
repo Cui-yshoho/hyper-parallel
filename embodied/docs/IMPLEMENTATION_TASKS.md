@@ -60,7 +60,7 @@
 <tr>
 <td rowspan="4"><strong>WAM</strong></td>
 <td><a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM-α</a> · 双相机视频与动作联合训练</td>
-<td><strong>已接入</strong>　隔离上游权重加载与参数分组工具。回归双相机取数、联合损失及裁剪前梯度范数。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/openwam_alpha/README.md">仓内双专家与流匹配</a>复用 Wan 编码器。续训、导出重载与<a href="../benchmarks/training/README.md#alpha-standalone">100 步官方对照</a>通过。三轮单卡吞吐中位数为 0.247 样本/秒。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
@@ -72,7 +72,7 @@
 </tr>
 <tr>
 <td><a href="../src/embodied/models/cosmos3_edge/model.py">Cosmos3-Edge</a> · OpenWAM 联合训练</td>
-<td><strong>已接入</strong>　分离 Edge 位置编码和 α 权重加载，共享组批与联合损失，回归两种权重。</td>
+<td><strong>独立训练已验证</strong>　Diffusers 骨干与仓内动作投影共享 α 的组批和联合损失。<a href="../benchmarks/training/README.md#edge-wam-standalone">100 步官方对照、三轮计时</a>、续训和导出重载通过。</td>
 </tr>
 <tr>
 <td><strong>视频理解</strong></td>

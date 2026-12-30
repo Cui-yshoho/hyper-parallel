@@ -4,7 +4,7 @@
 
 ## 环境与资产
 
-使用 OpenWAM `74457862`、LeRobot v3、PyAV、Pillow 和 Accelerate。在 `$ASSET_ROOT` 下准备以下内容。
+使用仓内双专家、UMT5 与流匹配，依赖 LeRobot Dataset、PyAV、Pillow、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训、导出和权重重载无需安装 OpenWAM。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/OpenWAM-Alpha-Pretrain-Foundation-Model/` 放完整的预训练目录及配置。
 - `data/OpenWAM-LIBERO/` 需要转换后的 `native_delta_eef10` 动作、`meta/conversion.json` 和可信来源的 `meta/libero_normalization_stats.npy`。后者含 NumPy 对象。原始 7 维轨迹需要先转换，夹爪范围为 −1 至 +1。
@@ -15,8 +15,6 @@
 
 ```bash
 python -m pip install -e .
-export OPENWAM_ROOT=/path/to/OpenWAM
-python -m pip install --no-deps -e "$OPENWAM_ROOT"
 export ASSET_ROOT=/path/to/assets
 embodied-train openwam_alpha --check
 embodied-train openwam_alpha --steps 1 --export --output-dir outputs/openwam_alpha/one
@@ -27,16 +25,18 @@ python -m embodied.evaluation.reload openwam_alpha outputs/openwam_alpha/one/exp
 
 ## 复现训练对照
 
-在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
+仅参考端需要 OpenWAM `74457862` 和 Accelerate。使用独立环境分别执行参考端和候选端，或在装有双方依赖的环境用以下命令复跑。在单卡上先核对 100 步轨迹，检查通过后再独立计时。每轮预热 10 步、计时 50 步，共三轮。使用 Bash 执行，任一步失败都会停止本组命令。
 
 ```bash
 (
   set -e
+  export OPENWAM_ROOT=/path/to/OpenWAM
+  ref=/path/to/reference-env/bin/python
   plan=benchmarks/training/configs/native/openwam_alpha.yaml
-  python -m benchmarks.training.accuracy "$plan" --trajectory --steps 100 --timeout 7200 --output outputs/openwam_alpha/accuracy
+  python -m benchmarks.training.accuracy "$plan" --reference-python "$ref" --trajectory --steps 100 --timeout 7200 --output outputs/openwam_alpha/accuracy
   python -m benchmarks.training.trajectory_check outputs/openwam_alpha/accuracy
-  python -m benchmarks.training.runner "$plan" --spatial --output outputs/openwam_alpha/performance
+  python -m benchmarks.training.runner "$plan" --reference-python "$ref" --spatial --output outputs/openwam_alpha/performance
 )
 ```
 
-[精度范围与性能数据](../../../../benchmarks/training/README.md#training-performance-1228) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)
+[精度范围与性能数据](../../../../benchmarks/training/README.md#alpha-standalone) · [DrivingSDK 补丁实测](../../../../benchmarks/training/drivingsdk/README.md) · [模型实现说明](AGENTS.md)

@@ -4,7 +4,7 @@
 
 ## 环境与资产
 
-使用项目内的 [LIBERO 配置](libero.yaml)、[双专家网络](dit.py)、[流匹配与动作生成](policy.py)和 [Wan 编码器适配](wan.py)。UMT5 使用本地 PyTorch 前向，分词器使用 Transformers，VAE 使用 Diffusers 的 AutoencoderKLWan。数据读取使用 LeRobot Dataset 与 PyAV。仅官方对照进程需要 FastWAM `7faa7110`。在 `$ASSET_ROOT` 下准备以下内容。
+使用项目内的 [LIBERO 配置](libero.yaml)、[双专家网络](dit.py)、[流匹配与动作生成](policy.py)和 [Wan 编码器适配](../wan/encoders.py)。UMT5 使用本地 PyTorch 前向，分词器使用 Transformers，VAE 使用 Diffusers 的 AutoencoderKLWan。数据读取使用 LeRobot Dataset 与 PyAV。仅官方对照进程需要 FastWAM `7faa7110`。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/fastwam/` 放 `libero_uncond_2cam224.pt` 和同名的 `libero_uncond_2cam224_dataset_stats.json`。
 - `hf_weights/Wan2.2-TI2V-5B/` 放 `Wan2.2_VAE.pth`、`models_t5_umt5-xxl-enc-bf16.pth` 和 `google/umt5-xxl/`。

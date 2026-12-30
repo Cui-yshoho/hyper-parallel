@@ -13,24 +13,55 @@
 # limitations under the License.
 # ============================================================================
 
-"""Load the native architecture without initializing billions of temporary weights."""
+
+"""Strict local OpenWAM checkpoints, with original tensor names on export."""
 
 from pathlib import Path
 
-from accelerate import init_empty_weights
-from openwam.train.utils.checkpointing import find_latest_weights
-from openwam.train.utils.ckpt_model_loader import build_architecture_from_ckpt_dir
+from omegaconf import OmegaConf
+from safetensors.torch import load_file
+
+
+def latest(path):
+    files = {int(p.stem.split("_")[-1]): p for p in path.glob("checkpoint_step_*.safetensors")
+             if p.stem.removeprefix("checkpoint_step_").isdigit()}
+    if not files:
+        raise FileNotFoundError(f"No numbered OpenWAM checkpoint in {path}")
+    return files[max(files)]
 
 
 def load_architecture(path: Path) -> tuple:
-    """Let OpenWAM bind native safetensors only after leaving the meta context."""
-    with init_empty_weights():
-        _, net, cfg = build_architecture_from_ckpt_dir(str(path), weights_required=False)
-    if cfg.get("edge_action_positions", False):
-        from ..cosmos3_edge.position import enable_action_positions
+    """Bind a complete tensor manifest to meta modules without random initialization."""
+    cfg = OmegaConf.load(path / "config.yaml")
+    if cfg.model.architecture.framework != "dual_system":
+        raise ValueError("Expected an OpenWAM-α dual-system export")
+    from ..wan.encoders import vae_key
+    from .alpha import Alpha
 
-        enable_action_positions(net)
-    net.load_checkpoint(find_latest_weights(run_dir=str(path)), strict=True)
-    if any(p.is_meta for p in net.parameters()):
-        raise ValueError("Incomplete OpenWAM checkpoint")
+    net = Alpha(cfg.model, path)
+    state = load_file(latest(path))
+    prefix = "video_backbone.vae.model."
+    names = {vae_key(k[len(prefix):]): k[len(prefix):] for k in state if k.startswith(prefix)}
+    for target, source in names.items():
+        state["video_backbone.vae." + target] = state.pop(prefix + source)
+    if any(k.startswith(prefix) for k in state):
+        raise ValueError("Duplicate Wan VAE keys")
+    net.vae_names = names
+    net.load_state_dict(state, strict=True, assign=True)
+
+    # Keep historical trainer snapshots and exported weights in the same namespace.
+    def save_names(module, tensors, prefix, metadata):
+        for local, original in names.items():
+            tensors[prefix + "model." + original] = tensors.pop(prefix + local)
+
+    def load_names(module, tensors, prefix, *args):
+        for local, original in names.items():
+            key = prefix + "model." + original
+            if key in tensors:
+                tensors[prefix + local] = tensors.pop(key)
+
+    net.video_backbone.vae.register_state_dict_post_hook(save_names)
+    net.video_backbone.vae.register_load_state_dict_pre_hook(load_names)
+    net.video_backbone.vae.requires_grad_(False)
+    net.video_backbone.text_encoder.requires_grad_(False)
     return net, cfg

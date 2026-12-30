@@ -129,10 +129,11 @@ class Trajectory(Trace):
             self.parameters = [self.trainable[key] for key in self.names]
             self.manifest = {n: (list(p.shape), str(p.dtype)) for n, p in self.trainable.items()}
             self.frozen = {n: p for n, p in self.full_model.named_parameters() if not p.requires_grad}
-            if self.model == "fastwam" and hasattr(self.full_model, "vae_names"):
+            if self.model in ("fastwam", "openwam_alpha") and hasattr(self.full_model, "vae_names"):
                 # Diffusers stores the same frozen Wan tensors under different module names.
                 names = self.full_model.vae_names
-                remapped = {("vae.model." + names[k[4:]] if k.startswith("vae.") else k): v
+                prefix = "vae." if self.model == "fastwam" else "video_backbone.vae."
+                remapped = {(prefix + "model." + names[k[len(prefix):]] if k.startswith(prefix) else k): v
                             for k, v in self.frozen.items()}
                 if len(remapped) != len(self.frozen):
                     raise ValueError("Duplicate frozen Wan parameter name")

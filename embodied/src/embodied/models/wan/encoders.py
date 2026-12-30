@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""Frozen Wan2.2 encoders. Weight layout and normalization follow FastWAM (see LICENSE.FastWAM)."""
+"""Frozen Wan2.2 encoders. Weight layout and normalization follow FastWAM (see ../fastwam/LICENSE.FastWAM)."""
 
 import html
 import math
@@ -60,7 +60,7 @@ def vae_key(key: str) -> str:
     return key.replace(".shortcut.", ".conv_shortcut.")
 
 
-def load_vae(root: Path):
+def build_vae():
     """Keep the full frozen VAE for strict snapshot validation and use its encoder only."""
     from diffusers import AutoencoderKLWan
 
@@ -68,6 +68,12 @@ def load_vae(root: Path):
         model = AutoencoderKLWan(base_dim=160, decoder_base_dim=256, z_dim=48, patch_size=2,
                                  is_residual=True, in_channels=12, out_channels=12, scale_factor_spatial=16,
                                  latents_mean=MEAN, latents_std=STD)
+    return model
+
+
+def load_vae(root: Path):
+    """Strictly bind the original Wan2.2 state to the Diffusers VAE."""
+    model = build_vae()
     state = torch.load(root / "Wan2.2_VAE.pth", map_location="cpu", weights_only=True, mmap=True)
     state = state.get("model_state", state)
     names = {vae_key(k): k for k in state}
@@ -118,12 +124,14 @@ class TextBlock(nn.Module):
 class TextEncoder(nn.Module):
     """Load the Wan text checkpoint without allocating randomly initialized weights."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path | None = None):
         super().__init__()
         with torch.device("meta"):
             self.token_embedding = nn.Embedding(256384, 4096)
             self.blocks = nn.ModuleList(TextBlock() for _ in range(24))
             self.norm = Norm()
+        if root is None:
+            return
         weights = torch.load(root / "models_t5_umt5-xxl-enc-bf16.pth", map_location="cpu", weights_only=True, mmap=True)
         self.load_state_dict(weights, strict=True, assign=True)
 

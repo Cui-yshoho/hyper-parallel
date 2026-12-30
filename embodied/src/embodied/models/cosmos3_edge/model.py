@@ -13,38 +13,35 @@
 # limitations under the License.
 # ============================================================================
 
-"""NVIDIA Cosmos3-Edge and OpenWAM single-system action tokens on LIBERO."""
+"""Independent Cosmos3-Edge video and action training on OpenWAM-LIBERO."""
 
-from pathlib import Path
+import shutil
 
-import openwam
+import torch
 from omegaconf import OmegaConf
-from openwam.model import build_architecture, resolve_architecture_config
-from openwam.model.video_backbone.cosmos3.component_specs import (
-    copy_cosmos3_artifacts,
-    generate_cosmos3_component_specs,
-)
+from safetensors.torch import load_file
 
+from ..openwam_alpha.checkpoint import latest
 from ..openwam_alpha.model import JointObjective, Recipe as OpenWAMRecipe
-
-
-def model_settings(source: Path):
-    """Resolve upstream single-system defaults without changing Hydra global state."""
-    configs = Path(openwam.__file__).resolve().parents[1] / "configs/model"
-    model = OmegaConf.load(configs / "single_system.yaml")
-    del model.defaults
-    model.action_backbone = OmegaConf.load(configs / "action_backbone/shared_action_backbone.yaml")
-    model.video_backbone = OmegaConf.load(configs / "video_backbone/cosmos3_edge.yaml")
-    model.video_backbone.model_path = str(source.resolve())
-    return OmegaConf.create({"model": model, "training": {"mixed_precision": "bf16"}})
+from .backbone import Edge
+from .position import enable_action_positions
 
 
 class CosmosObjective(JointObjective):
-    """Preserve the upstream FP32 time projection inside the BF16 generation path."""
+    """Keep the FP32 time projection in a separate FSDP group."""
 
     def fsdp_units(self) -> tuple:
-        """Shard the time MLP as a separate uniform-dtype parameter group."""
         return (self.architecture.video_backbone.dit.time_embedder,)
+
+
+def load_architecture(path):
+    """Restore a full export using only the local configuration and weights."""
+    cfg = OmegaConf.load(path / "config.yaml")
+    net = Edge(path, reload=True)
+    if cfg.get("edge_action_positions", False):
+        enable_action_positions(net)
+    net.load_state_dict(load_file(latest(path)), strict=True, assign=True)
+    return net, cfg
 
 
 class Recipe(OpenWAMRecipe):
@@ -53,26 +50,40 @@ class Recipe(OpenWAMRecipe):
     objective_type = CosmosObjective
 
     @staticmethod
+    def _setup(net, settings, device):
+        net.action_backbone.bfloat16()
+        net.video_backbone.dit.time_embedder.float()
+        net.to(device=device).train()
+        net.video_backbone.vae.eval()
+
+    @staticmethod
     def _load(source):
-        settings = model_settings(source)
-        spec = resolve_architecture_config(settings.model)
-        return build_architecture(spec.registry_name, spec.params), settings
+        return Edge(source), None
 
     @staticmethod
     def _offloaded_encoders(backbone):
-        # The text stream is integrated into the transformer. The smaller VAE stays resident.
-        if any(p.requires_grad for p in backbone.vae.parameters()):
-            raise ValueError("Cosmos3-Edge requires a frozen VAE")
         return {}
 
     def _export_config(self, path):
-        settings = model_settings(self.source)
+        video = self.model.architecture.video_backbone
+        video.dit.save_config(path / "transformer")
+        video.vae.save_config(path / "vae")
+        shutil.copytree(self.source / "text_tokenizer", path / "text_tokenizer")
+        settings = OmegaConf.create({
+            "model": {
+                "architecture": dict(framework="single_system", variant="vanilla", action_dim=80,
+                                     state_dim=80, use_proprioception=True, attention_mask_mode="mutual",
+                                     video_attention_mask_mode="first_frame_causal", bridge_layers=None,
+                                     bridge_interval=1),
+                "action_backbone": dict(action_decoder_hidden_dim=1024, expert_ffn_dim=4096),
+                "video_backbone": dict(name="cosmos3_edge", model_path=None, shift_video=5., use_system_prompt=False,
+                                       prompt_templates=True, max_text_tokens=512, fps=24.,
+                                       prompt_duration_template=True, text_encoder_dropout=0., freeze_und=True,
+                                       components=[dict(attr="vae", source="state_dict", sub_module="vae")]),
+                "freeze": ["video_backbone.vae"],
+            },
+            "training": {"mixed_precision": "bf16"},
+        })
         if hasattr(self.model.architecture.action_backbone.input_proj, "action_positions"):
             settings.edge_action_positions = True
-        specs = generate_cosmos3_component_specs(self.source, has_vae=True)
-        if not specs:
-            raise ValueError("Missing Cosmos3-Edge tokenizer")
-        settings.model.video_backbone.update(specs)
-        settings.model.video_backbone.model_path = None
-        copy_cosmos3_artifacts(str(path), str(self.source))
         OmegaConf.save(settings, path / "config.yaml")

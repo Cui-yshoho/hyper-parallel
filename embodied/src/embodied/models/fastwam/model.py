@@ -22,7 +22,7 @@ from pathlib import Path
 import torch
 from omegaconf import OmegaConf
 
-from .dit import rotary as rotary
+from ..wan.dit import rotary as rotary
 from .policy import Policy
 from .processor import build_dataset, load_processor, prepare
 from .prompt import PromptEncoder

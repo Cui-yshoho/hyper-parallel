@@ -17,7 +17,7 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 ## 2. 准备模型和数据
 
-首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。OpenWAM 路径也需要 LeRobot v3 读取器、PyAV、Pillow 和 Accelerate。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
+首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的 GR00T 扩展及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。[OpenWAM-α](src/embodied/models/openwam_alpha/README.md) 复用下述 Fast-WAM 的基础组件，另需 Pillow。该配方的训练、续训和导出无需安装 OpenWAM，官方参考端和策略服务仍使用上游环境。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
 
 [π0.5](src/embodied/models/pi05/README.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/README.md) 使用 LeRobot Dataset、PyAV、torchvision、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训和导出均无需安装 FastWAM 或下载其源码。按需准备相应模型的依赖和资产。
 
@@ -27,7 +27,7 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) 按视频和文本描述训练视频生成分支。使用单独的 Diffusers 环境，可导出并重载生成流水线。三个视频任务均不需要机器人数据。Edge Reasoner 的三方实测见[训练对照](benchmarks/training/REASONER.md)。
 
-[Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用 OpenWAM 的单系统架构、NVIDIA 的 Transformer、VAE 和分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
+[Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用仓内单系统架构、Diffusers `6ad35739` 的 NVIDIA Transformer 和 VAE，以及本地分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
 
 [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用独立的八卡 DROID 对照入口。需要 NVIDIA Cosmos Framework、DCP 基座和三相机数据。执行 `python -m benchmarks.training.cosmos3_nano --help` 查看选项。
 

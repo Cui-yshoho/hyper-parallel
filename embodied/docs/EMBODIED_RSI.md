@@ -224,7 +224,7 @@ with init_backend(cfg["distributed"]) as backend:
 | 具体情况 | 实现位置 | 是否增加 Runtime |
 | --- | --- | --- |
 | GR00T 的视觉语言主干和动作头随一次策略调用完成计算 | `groot_n17/model.py` 封装策略前向和动作监督 | 无需增加 |
-| OpenWAM-α 每步按固定顺序编码、卸载冻结模块，再联合预测 | `openwam_alpha/model.py` 调用原生接口，用局部函数管理条件编码 | 无需增加 |
+| OpenWAM-α 每步按固定顺序编码、卸载冻结模块，再联合预测 | `openwam_alpha/model.py` 调用仓内联合前向，按配方管理条件编码 | 无需增加 |
 | 冻结编码器需要跨微批预取、异步卸载，并在恢复时重建缓存 | 模型自己的 `runtime.py` 持有缓冲区、事件和清理逻辑 | 有该需求时增加 |
 | 视频和动作分支分属不同设备组，需要协调特征传输与梯度回传 | 模型 Runtime 管理调用次序，后端负责通信原语 | 有该需求时增加 |
 
@@ -397,7 +397,7 @@ flowchart TD
 | [Fast-WAM](../src/embodied/models/fastwam/model.py) · WAM | 从 FastWAM 源码目录读取两份配置，调用 `create_fastwam` 和 `training_loss` | 先把有效配置写入本地配方，验证脱离原目录布局后仍可构建与重载。保留网络和损失，核对视频和动作分项损失及参数更新 |
 | [GR00T N1.7](../src/embodied/models/groot_n17/model.py) · VLA | LeRobot 的训练配置参与建数据集，策略预设同时决定优化器 | 先解除数据读取对 `TrainPipelineConfig` 的依赖，保留策略与处理器，核对动作掩码和参数组 |
 | [π0.5](../src/embodied/models/pi05/model.py) · VLA | 直接使用 LeRobotDataset、PI05Policy 和处理器，配方构建 AdamW | 先保留策略和处理器，分开记录 LeRobot 与 OpenPI 的归约口径。若联合注意力限制分片，再局部替换，继续复用成熟主干 |
-| [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | 两者共享组批、联合损失和上游参数分组。Edge 继承 α 配方，[α 加载器](../src/embodied/models/openwam_alpha/checkpoint.py)又按配置导入 Edge 位置逻辑 | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
+| [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | α 使用[仓内双专家](../src/embodied/models/openwam_alpha/alpha.py)和 [Wan 编码器](../src/embodied/models/wan/encoders.py)。两者共享组批和按动作、视频、其他模块排序的参数分组。Edge 用 [Diffusers 组件和仓内动作投影](../src/embodied/models/cosmos3_edge/backbone.py)，两者的训练与重载均无需 OpenWAM | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
 | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | Diffusers 加载组件，组批调用私有视频编码、文本与位置构造方法 | 固定视频与文本样例，核对 latent、位置、噪声和有效监督量。优先采用稳定组件接口 |
 | [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Nano 使用 Transformers 的 Qwen3-VL，继承 Edge 初始化后仍依赖 NVIDIA 的 VideoPhy-2 处理器和学习率调度器 | 共享视频问答处理，分开加载主干。先对齐逐步学习率，再移除对上游 Trainer 调度工具的依赖 |
 | [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | [专用入口](../benchmarks/training/cosmos3_nano.py)复用 NVIDIA 数据、执行器、分片、优化器和裁剪，未走普通注册入口 | 保留共享执行器对照。独立核对一次完整更新及续训状态后，再逐项接管调度和分片 |
