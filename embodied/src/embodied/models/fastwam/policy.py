@@ -57,6 +57,47 @@ class Flow:
         return (means * ((self.score(t.float()) - self.minimum) / self.scale)).mean()
 
 
+class FastWAM(nn.Module):
+    """Train both experts and the state projection on frozen visual and text features."""
+
+    def __init__(self, cfg, device: torch.device):
+        super().__init__()
+        self.mot = Mixture(cfg, device)
+        self.proprio_encoder = nn.Linear(cfg.proprio_dim, cfg.video_dit_config.text_dim, device="meta")
+        self.train_video_scheduler = Flow(cfg.video_scheduler)
+        self.train_action_scheduler = Flow(cfg.action_scheduler)
+
+    def condition(self, context: torch.Tensor, mask: torch.Tensor,
+                  proprio: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Append the initial state as a trainable context token."""
+        token = self.proprio_encoder(proprio.to(context).unsqueeze(1))
+        return torch.cat((context, token), dim=1), F.pad(mask, (0, 1), value=True)
+
+    def build_inputs(self, sample: dict) -> dict:
+        """Align action and padding tensors with the encoded video."""
+        latent = sample["latents"]
+        context, mask = self.condition(sample["context"], sample["context_mask"], sample["proprio"][:, 0])
+        return dict(context=context, context_mask=mask, input_latents=latent, first_frame_latents=latent[:, :, :1],
+                    fuse_vae_embedding_in_latents=True, action=sample["action"].to(latent),
+                    action_is_pad=sample["action_is_pad"].to(latent.device),
+                    image_is_pad=sample["image_is_pad"].to(latent.device))
+
+    def forward(self, sample: dict) -> tuple[torch.Tensor, dict]:
+        """Keep the first frame clean and supervise both velocity fields."""
+        inputs = self.build_inputs(sample)
+        video, video_target, vt = self.train_video_scheduler.corrupt(inputs["input_latents"])
+        video[:, :, :1] = inputs["first_frame_latents"]
+        actions, action_target, at = self.train_action_scheduler.corrupt(inputs["action"])
+        pv, pa = self.mot(video, actions, vt, at, inputs["context"], inputs["context_mask"])
+        ve = F.mse_loss(pv[:, :, 1:].float(), video_target[:, :, 1:].float(), reduction="none").mean((1, 3, 4))
+        ae = F.mse_loss(pa.float(), action_target.float(), reduction="none").mean(2)
+        # Four input frames contribute to each supervised latent after the first frame.
+        padding = inputs["image_is_pad"][:, 1:].unflatten(1, (-1, 4)).all(2)
+        lv = self.train_video_scheduler.loss(ve, padding, vt)
+        la = self.train_action_scheduler.loss(ae, inputs["action_is_pad"], at)
+        return lv + la, dict(loss_video=lv.detach(), loss_action=la.detach())
+
+
 class Policy(nn.Module):
     """Load all state strictly. The trainer registers only the two trainable submodules."""
 
@@ -64,23 +105,19 @@ class Policy(nn.Module):
 
     def __init__(self, cfg, checkpoint: Path, wan: Path, device: torch.device):
         super().__init__()
-        self.mot = Mixture(cfg, device)
-        self.proprio_encoder = nn.Linear(cfg.proprio_dim, cfg.video_dit_config.text_dim, device="meta")
+        self.network = FastWAM(cfg, device)
         payload = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
         for key in ("mot", "proprio_encoder"):
-            getattr(self, key).load_state_dict(payload[key], strict=True, assign=True)
+            getattr(self.network, key).load_state_dict(payload[key], strict=True, assign=True)
         self.vae, self.vae_names = load_vae(wan)
         self.text_encoder = TextEncoder(wan)
         self.tokenizer = tokenizer(wan)
         self.max_len = cfg.tokenizer_max_len
         self.register_buffer("mean", torch.tensor(MEAN).view(1, -1, 1, 1, 1), persistent=False)
         self.register_buffer("inv_std", torch.tensor(STD).reciprocal().view(1, -1, 1, 1, 1), persistent=False)
-        self.train_video_scheduler = Flow(cfg.video_scheduler)
-        self.train_action_scheduler = Flow(cfg.action_scheduler)
         self.action_shift = cfg.action_scheduler.infer_shift
         self.to(device=device, dtype=self.torch_dtype).eval().requires_grad_(False)
-        self.mot.train().requires_grad_(True)
-        self.proprio_encoder.train().requires_grad_(True)
+        self.network.train().requires_grad_(True)
 
     @property
     def device(self):
@@ -102,46 +139,20 @@ class Policy(nn.Module):
         latent = self.vae.encode(video.to(self.mean)).latent_dist.mode()
         return (latent - self.mean) * self.inv_std
 
-    def condition(self, context, mask, proprio):
-        token = self.proprio_encoder(proprio.to(context).unsqueeze(1))
-        return torch.cat((context, token), dim=1), F.pad(mask, (0, 1), value=True)
-
-    def build_inputs(self, sample):
-        latent = self.encode_video(sample["video"])
-        context, mask = self.condition(sample["context"], sample["context_mask"], sample["proprio"][:, 0])
-        return dict(context=context, context_mask=mask, input_latents=latent, first_frame_latents=latent[:, :, :1],
-                    fuse_vae_embedding_in_latents=True, action=sample["action"].to(latent),
-                    action_is_pad=sample["action_is_pad"].to(self.device),
-                    image_is_pad=sample["image_is_pad"].to(self.device))
-
-    def training_loss(self, sample):
-        inputs = self.build_inputs(sample)
-        video, video_target, vt = self.train_video_scheduler.corrupt(inputs["input_latents"])
-        video[:, :, :1] = inputs["first_frame_latents"]
-        actions, action_target, at = self.train_action_scheduler.corrupt(inputs["action"])
-        pv, pa = self.mot(video, actions, vt, at, inputs["context"], inputs["context_mask"])
-        ve = F.mse_loss(pv[:, :, 1:].float(), video_target[:, :, 1:].float(), reduction="none").mean((1, 3, 4))
-        ae = F.mse_loss(pa.float(), action_target.float(), reduction="none").mean(2)
-        # Four input frames contribute to each supervised latent after the first frame.
-        padding = inputs["image_is_pad"][:, 1:].unflatten(1, (-1, 4)).all(2)
-        lv = self.train_video_scheduler.loss(ve, padding, vt)
-        la = self.train_action_scheduler.loss(ae, inputs["action_is_pad"], at)
-        return lv + la, dict(loss_video=lv.detach(), loss_action=la.detach())
-
     @torch.no_grad()
     def infer_action(self, prompt, input_image, action_horizon, proprio, context=None, context_mask=None,
                      num_inference_steps=20, seed=None):
         """Condition on a single observed frame. No future frames are needed for action queries."""
         if context is None:
             context, context_mask = self.encode_prompt(prompt)
-        context, mask = self.condition(context, context_mask, proprio.reshape(1, -1))
+        context, mask = self.network.condition(context, context_mask, proprio.reshape(1, -1))
         video = self.encode_video(input_image.reshape(1, 3, 1, *input_image.shape[-2:]))
         gen = torch.Generator().manual_seed(seed) if seed is not None else None
         actions = torch.randn((1, action_horizon, 7), generator=gen).to(video)
         u = torch.linspace(1, 0, num_inference_steps + 1, device=self.device)
         sigma = self.action_shift * u / (1 + (self.action_shift - 1) * u)
-        t = (sigma[:-1] * self.train_action_scheduler.steps).to(video)
+        t = (sigma[:-1] * self.network.train_action_scheduler.steps).to(video)
         for step, delta in zip(t, sigma.diff().to(video)):
-            _, pred = self.mot(video, actions, t.new_zeros(1), step[None], context, mask)
+            _, pred = self.network.mot(video, actions, t.new_zeros(1), step[None], context, mask)
             actions = actions + pred * delta
         return {"action": actions[0].cpu().float()}

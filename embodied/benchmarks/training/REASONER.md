@@ -1,6 +1,6 @@
 # Cosmos3-Edge Reasoner · VideoPhy-2 SFT
 
-[训练面板](EmbodiedBench.html) · [Edge 训练配方](../../src/embodied/models/cosmos3_reasoner_edge/README.md) · [Nano 训练配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [独立视频生成](../../src/embodied/models/cosmos3_generator_edge/README.md)
+[训练面板](EmbodiedBench.html) · [Edge 训练配方](../../src/embodied/models/cosmos3_reasoner_edge/README.md) · [Nano 训练配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [独立视频生成](../../src/embodied/models/cosmos3_generator_edge/README.md) · [仓内训练前向复测](README.md#modeling)
 
 Reasoner 根据视频和问题生成文本，在 VideoPhy-2 上学习物理合理性评分。Generator 根据文本生成视频。两个任务均无需动作标签、机械臂或仿真器。以下三方结果仅适用于 Edge Reasoner。
 

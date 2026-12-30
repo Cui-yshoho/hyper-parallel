@@ -24,37 +24,15 @@ from safetensors.torch import save_file
 
 from ..conditioning import online_encoders, place_encoders
 from .checkpoint import load_architecture
+from .flow import JointWAM
 from .processor import build_data
-
-
-class JointObjective(torch.nn.Module):
-    """Call the joint loss inside the root forward so sharding hooks run."""
-
-    def __init__(self, architecture, options: dict):
-        super().__init__()
-        self.architecture = architecture
-        self.options = options
-
-    def clip_parameters(self):
-        """Match OpenWAMTrainer's action-first optimizer order for the finite-precision norm."""
-        net = self.architecture
-        groups = [net.action_backbone, net.video_backbone]
-        groups.extend(child for name, child in net.named_children()
-                      if name not in ("action_backbone", "video_backbone"))
-        return [p for group in groups for p in group.parameters() if p.requires_grad]
-
-    def forward(self, inputs: dict) -> tuple[torch.Tensor, dict]:
-        """Retain native weighting and report uncombined components."""
-        result = self.architecture.compute_loss(**inputs, lambda_video=self.options["video_weight"],
-                                                lambda_action=self.options["action_weight"])
-        return result["loss"], {key: result[key].detach() for key in ("loss_video", "loss_action")}
 
 
 class Recipe:
     """Prepare frozen conditions separately from the trainable joint forward."""
 
     count_name = "samples"
-    objective_type = JointObjective
+    model_type = JointWAM
 
     def __init__(self, cfg: dict, device: torch.device):
         self.dataset, self.process = build_data(Path(cfg["data"]["path"]))
@@ -63,7 +41,7 @@ class Recipe:
         self.data_meta = Path(cfg["data"]["path"]) / "meta"
         net, settings = self._load(self.source)
         self._setup(net, settings, device)
-        self.model = self.objective_type(net, cfg["model_args"])
+        self.model = self.model_type(net, cfg["model_args"])
         self.encoders = place_encoders(self._offloaded_encoders(net.video_backbone),
                                        cfg.get("resident_encoders", []), device)
 

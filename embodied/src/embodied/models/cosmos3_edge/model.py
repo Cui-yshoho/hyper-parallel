@@ -17,17 +17,17 @@
 
 import shutil
 
-import torch
 from omegaconf import OmegaConf
 from safetensors.torch import load_file
 
 from ..openwam_alpha.checkpoint import latest
-from ..openwam_alpha.model import JointObjective, Recipe as OpenWAMRecipe
+from ..openwam_alpha.flow import JointWAM
+from ..openwam_alpha.model import Recipe as OpenWAMRecipe
 from .backbone import Edge
 from .position import enable_action_positions
 
 
-class CosmosObjective(JointObjective):
+class EdgeWAM(JointWAM):
     """Keep the FP32 time projection in a separate FSDP group."""
 
     def fsdp_units(self) -> tuple:
@@ -47,7 +47,7 @@ def load_architecture(path):
 class Recipe(OpenWAMRecipe):
     """Train the generation stream and joint action head with frozen understanding and VAE."""
 
-    objective_type = CosmosObjective
+    model_type = EdgeWAM
 
     @staticmethod
     def _setup(net, settings, device):

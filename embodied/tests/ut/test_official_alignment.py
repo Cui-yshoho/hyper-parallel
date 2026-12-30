@@ -19,14 +19,16 @@ import copy
 import json
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
 
 from embodied.config import load_config
 from embodied.distributed.backend import Backend
-from embodied.models.groot_n17.isaac import _ActionNoise, position_weights
+from embodied.models.groot_n17.isaac import position_weights
 from benchmarks.training.trajectory_check import compare_update, verify_states
 
 
@@ -58,15 +60,15 @@ class OfficialNumerics(unittest.TestCase):
         self.assertTrue(torch.allclose(grid[:8], torch.tensor([0, 4/3, 20, 20 + 4/3, 8/3, 4, 20 + 8/3, 24])))
         self.assertEqual(grid[-4:].tolist(), [0, 4, 20, 24])
 
+    @unittest.skipUnless(find_spec("lerobot"), "GR00T uses the optional LeRobot policy")
     def test_noise_scope(self):
-        args = dict(mean=0.0, std=1.0, size=(2, 3), device="cpu", dtype=torch.float32)
+        from embodied.models.groot_n17.model import GR00T
+
+        actions = torch.zeros(2, 3)
         with patch.object(torch, "randn", wraps=torch.randn) as randn:
-            with _ActionNoise((2, 3)):
-                torch.normal(**args)
-                torch.normal(**dict(args, mean=1.0))
-                torch.normal(**dict(args, size=(3, 2)))
-            torch.normal(**args)
-            randn.assert_called_once_with((2, 3), device="cpu", dtype=torch.float32)
+            GR00T.sample_noise(SimpleNamespace(isaac=True), actions)
+            GR00T.sample_noise(SimpleNamespace(isaac=False), actions)
+            randn.assert_called_once_with(actions.shape, device=actions.device, dtype=actions.dtype)
 
     def test_trajectory_requires_evidence(self):
         probes = {k: {"sha256": "digest"} for k in ("before", "grad", "after", "delta", "exp_avg", "exp_avg_sq")}

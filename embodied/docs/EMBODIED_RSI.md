@@ -8,7 +8,7 @@
 
 **RSI 是后续研究方向。** 先用同一套题目衡量通用 Agent 的能力，再研究历史经验和优化流程能否迁移到新模型。训练框架可以独立运行，评测任务可选择 Harbor 或已有集群执行工具。
 
-**当前进展。** 九个已接入的训练任务均有[脱离上游训练入口的实测记录](../benchmarks/training/README.md)，部分仍复用上游模型或处理器。最新的 [Cosmos3-Nano DROID](../benchmarks/training/README.md#nano-standalone) 在未安装 NVIDIA Cosmos Framework 的环境中完成八卡 100 步对照、续训和导出重载。下一步从 Fast-WAM 开始，将联合前向和损失计算落实到模型内部，沿用 WorldTrainer 和已有外部基线验收。[Fast-WAM Training](../benchmarks/infra/fastwam-training/instruction.md) 已提供题面与自测。
+**当前进展。** 九个已接入任务均由仓内模型提供可反向的训练目标，WorldTrainer 负责更新。各任务复用组件和外部参考的范围见[训练验证记录](../benchmarks/training/README.md#modeling)。[Fast-WAM Training](../benchmarks/infra/fastwam-training/instruction.md) 已提供题面与自测。
 
 ## 1 具身训练框架
 
@@ -183,7 +183,7 @@ loss, metrics = self.forward_model(inputs)
 
 [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) 已将冻结视频编码与可微的生成前向分开。噪声、时间步和目标可由模型目录中的函数按配方准备，支持固定输入回放。只有推理权重、缺少公开训练定义时，记录采用的假设与验证范围，暂不宣称复现官方训练。
 
-参考 VeOmni 的 [Qwen3-VL](https://github.com/ByteDance-Seed/VeOmni/blob/d9cfdb5fa41e6bf4e4459e503e5d511f05e057ef/veomni/models/transformers/qwen3_vl/modeling_qwen3_vl.py) 和 [Cosmos3 MoT](https://github.com/ByteDance-Seed/VeOmni/blob/d9cfdb5fa41e6bf4e4459e503e5d511f05e057ef/veomni/models/seed_omni/modules/cosmos3/mot/modeling.py)，把需要优化的计算保留在仓内，注明上游来源和版本。已有稳定实现的基础层直接复用。
+参考 VeOmni 的 [Qwen3-VL](https://github.com/ByteDance-Seed/VeOmni/blob/4aea3e00d0dfae436414ea6959e897d89d1c9943/veomni/models/transformers/qwen3_vl/modeling_qwen3_vl.py) 和 [Cosmos3 MoT](https://github.com/ByteDance-Seed/VeOmni/blob/4aea3e00d0dfae436414ea6959e897d89d1c9943/veomni/models/seed_omni/modules/cosmos3/mot/modeling.py)，前者复用 Transformers 配置、旋转位置编码和输出类型，自己组织多模态前向和训练损失。后者在模型中安排双流位置、注意力与逐层计算。这里按任务保留对应计算，直接复用稳定的基础层。
 
 **公共能力按需复用。** 优先使用已有训练循环和后端。模型特有的参数分组、调度或分片逻辑保留在模型目录。无需为接入增加统一基类、第二套训练循环或仅转发损失的包装。
 
@@ -298,7 +298,7 @@ sequenceDiagram
     end
 ```
 
-[OpenWAM-α 配方](../src/embodied/models/openwam_alpha/model.py)在组批时准备条件输入，`JointObjective.forward` 调用仓内 `compute_loss`。视频和动作权重只应用一次，分项损失仅用于日志。WorldTrainer 按累积窗口的有效计数缩放总损失。
+[OpenWAM-α 配方](../src/embodied/models/openwam_alpha/model.py)在组批时准备条件输入，[JointWAM.forward](../src/embodied/models/openwam_alpha/flow.py) 组织两路加噪、预测和掩码归约。视频和动作权重只应用一次，分项损失仅用于日志。WorldTrainer 按累积窗口的有效计数缩放总损失。
 
 GR00T 的有效动作数可能因卡而异。对需要全局均值的目标，DataPipeline 提供有效掩码，模型适配代码按目标定义提供计数。WorldTrainer 在反向前取得整个累积窗口的全局计数，结合后端梯度归约方式缩放。已按原生语义归约的目标不再重复归一化。
 
@@ -415,24 +415,22 @@ flowchart TD
 <a name="models"></a>
 ### 1.4 Models · 各训练任务的依赖与调整顺序
 
-下表依据 [standalone 18e12377](https://github.com/Cui-yshoho/hyper-parallel/tree/18e123776a4882aae05a9422f1acfa48d2b34646/embodied/src/embodied/models)。现有实测覆盖上游训练框架解耦。下一步重点检查仓内模型的训练前向、梯度路径和任务目标，继续使用 WorldTrainer。
+WorldTrainer 只接收可训练模型和批次。下表列出各模型负责的计算，以及外部参考与项目侧共享的组件。复跑范围和结果见[实验记录](../benchmarks/training/README.md#modeling)。
 
-| 训练任务 | 当前实现与依赖 | 下一步 |
+| 训练任务 | 仓内训练前向 | 复用与冻结范围 |
 | --- | --- | --- |
-| [Fast-WAM](../src/embodied/models/fastwam/model.py) · WAM | 仓内双专家、流匹配和 UMT5 已替代 FastWAM。当前 `Objective` 持有专家和状态投影，通过绑定方法调用 [Policy.training_loss](../src/embodied/models/fastwam/policy.py) | 先让可训练模块直接执行联合前向与损失，冻结编码器按原策略放置，保留原权重键 |
-| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) · VLA | 仓内构建采样窗口和 AdamW，复用 LeRobot 策略与处理器 | 仓内明确动作头前向、掩码与归约，复用成熟主干。核对有效动作计数和衰减分组 |
-| [π0.5](../src/embodied/models/pi05/model.py) · VLA | 复用 LeRobot PI05Policy，按配置选择损失归约 | 仓内实现动作专家与主干的联合训练前向，复用可兼容组件。分别回归 LeRobot 7 维与 OpenPI 32 维目标 |
-| [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | α 使用仓内双专家，Edge 使用 Diffusers 主干和仓内动作投影。共享联合目标，训练与重载均无需 OpenWAM | 让两种主干共用可直接调用的训练前向，复测分项损失、参数顺序与裁剪范数 |
-| [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | 使用 Diffusers 编码与位置构造，已完成 [100 步对照](../benchmarks/training/VIDEO.md) | 保留已有可微前向。固定噪声与时间步核对速度目标、位置和生成分支梯度，逐步减少私有接口依赖 |
-| [Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | 复用 SigLIP2 或 Qwen3-VL，共享仓内 VideoPhy-2 处理与学习率计划 | 直接构建问答模型，核对标签移位、有效 token 和视觉编码器冻结范围 |
-| [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | [仓内双专家](../src/embodied/models/cosmos3_nano/network.py)、三路视频输入、FSDP2 与分组 AdamW 已接入标准训练入口 | 保留八卡配方和专用 AdamW，改动时复查双专家梯度、分片裁剪、两组学习率、EMA 和 DCP 恢复 |
-| Cosmos-Predict2.5 · 动作条件 WM | Bridge 使用已知动作预测视频，待接入 | 与无动作输入的文生视频分开评测 |
+| [Fast-WAM](../src/embodied/models/fastwam/policy.py) | `FastWAM.forward` 追加状态 token，首帧作为条件，视频和动作分别采样时间、加噪和归约 | 组批时在线运行冻结的 UMT5 和 Diffusers VAE。只注册 `mot` 和 `proprio_encoder`，保持权重键和导出格式 |
+| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) | `GR00T.flow_loss` 组织状态丢弃、时间离散化、动作 DiT 和掩码均值。Isaac 模式直接选择对应的噪声采样 | LeRobot 提供处理器、权重、视觉语言主干、动作层及参数分组。主干冻结 |
+| [π0.5](../src/embodied/models/pi05/model.py) | `PI05.flow_loss` 组织前后缀、分块注意力掩码、位置、联合预测和速度损失。LeRobot 监督 7 维，OpenPI 监督 32 维 | 复用 LeRobot 的预处理、嵌入和联合注意力组件，冻结 PaliGemma，训练动作专家及投影 |
+| [OpenWAM-α](../src/embodied/models/openwam_alpha/alpha.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/backbone.py) | [JointWAM](../src/embodied/models/openwam_alpha/flow.py) 负责双路目标与归约。α 采用双专家，Edge 使用同一生成主干处理视频和动作 | α 冻结文本和 VAE，Edge 冻结理解分支和 VAE。保留动作优先的裁剪顺序，Edge 单独分片 FP32 时间投影 |
+| [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) | `Generator.forward` 对全部视频潜变量做速度回归，输入可固定噪声和时间步 | 复用 Diffusers 冻结 VAE、位置构造与 Transformer，只训练生成分支 |
+| [Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) | `Reasoner.forward` 执行视频问答，模型按各自序列布局移位标签，仅监督回答和结束符 | Edge 冻结 SigLIP2，训练投影和语言模型。Nano 冻结 Qwen3-VL 的视觉嵌入和块，保留视觉合并层梯度 |
+| [Cosmos3-Nano DROID](../src/embodied/models/cosmos3_nano/network.py) | `Nano.forward` 组织三路视频、动作及文本的联合训练，排除条件帧和补齐通道 | 冻结 Wan VAE，保留八卡分片、分组 AdamW、两组学习率、EMA 和 DCP |
+| Cosmos-Predict2.5 | Bridge 动作条件视频预测，待接入 | 与无动作输入的文生视频分开评测 |
 
-#### 开发顺序
+#### 进一步分片
 
-1. **Fast-WAM 先简化训练前向。** 将 `Objective` 通过绑定方法转发的联合计算收进 `FastWAM.forward` 及其内部函数。保留 `mot`、`proprio_encoder` 权重键、冻结编码器驻留策略及导出格式。用 WorldTrainer 检查视频、动作和状态投影分支的梯度，复跑[原有官方对照](../benchmarks/training/README.md#fastwam-standalone)。
-2. **扩展到共享 Wan 计算的模型。** [联合层](../src/embodied/models/wan/dit.py)直接调用两个专家的 `prepare` 和 `finish`。需要逐层分片时，将一对专家的一次联合计算放入可直接调用的模块，走 `block(...)`。先检查权重映射、前反向和续训，再比较显存与步时。当前根模块分片保留为基线。
-3. **按任务补齐训练逻辑。** π0.5 和 GR00T 优先处理动作监督和联合前向。已有训练能力的 Cosmos3 配方保留有效实现，按变更范围复测。相同逻辑在多个模型中出现后再提取公共代码。
+[Wan 联合层](../src/embodied/models/wan/dit.py)直接调用两个专家的 `prepare` 和 `finish`。当前保留根模块分片。若引入逐层分片，需先让成对的专家层经 `block(...)` 触发分片钩子，再核对权重映射、前反向、续训和性能。
 
 [配置](../src/embodied/config.py)和[断点](../src/embodied/checkpoint.py)中的模型专属校验随对应配方整理，保留旧断点兼容检查。
 
@@ -457,7 +455,7 @@ output_dir: outputs/groot_n17
 ```
 
 1. **读取轨迹。** [GR00T 配方](../src/embodied/models/groot_n17/model.py)通过仓内 `action_windows` 构建窗口，用元信息和统计量初始化 LeRobot 处理器。`Recipe.batch` 按 `action_mask` 统计有效动作坐标。
-2. **构建模型。** `groot_n17/model.py` 使用[基础权重与数据集元信息](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)构建策略。现有策略内部直接调用子模型的 `forward`，首版在最外层包装 FSDP2，训练时经 `model(batch)` 触发分片钩子。
+2. **构建模型。** `groot_n17/model.py` 使用[基础权重与数据集元信息](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/groot_n17/recipes/libero_spatial.yaml#L1-L32)构建策略。`GR00T.forward` 在 BF16 自动混合精度下执行动作监督。FSDP2 包装根模块，训练时经 `model(batch)` 触发分片钩子。
 3. **训练与交付。** 模型返回动作损失和日志指标。按有效坐标归约时，WorldTrainer 汇总各卡和累积窗口的计数后缩放损失。导出后重载策略与处理器，运行 LIBERO。
 
 <a name="openwam-integration"></a>
@@ -481,7 +479,7 @@ output_dir: outputs/openwam_alpha
 1. **读取轨迹。** `openwam_alpha/processor.py` 按[双相机配方](https://github.com/Cui-yshoho/hyper-parallel/blob/c0746b1fe0e789fffb1f2229ef300b24f0d5c243/hyper_parallel/models/openwam_alpha/recipes/libero.yaml#L63-L90)保留两路画面的时序，按步长 4 取 9 帧，配对 32 步动作。相机布局、动作表示、夹爪方向和归一化统计随配方保存。
 2. **构建模型。** [仓内加载器](../src/embodied/models/openwam_alpha/checkpoint.py)按配置构建 `Alpha`，转换 Wan VAE 权重名称，再严格加载完整权重。保留旧版导出与训练断点的键名映射。
 
-3. **联合更新。** 在外层模型内调用原生条件编码与 `compute_loss`，只对加权总损失反向。冻结编码器按固定次序使用和卸载，视频与动作分支共用一次更新。若后续需要跨微批异步调度，再按[Runtime 使用条件](#model-runtime)增加局部实现。
+3. **联合更新。** 组批时编码条件，`JointWAM` 在前向中调用主干。只对加权总损失反向。冻结编码器按固定次序使用和卸载，视频与动作分支共用一次更新。若后续需要跨微批异步调度，再按[Runtime 使用条件](#model-runtime)增加局部实现。
 4. **复测。** 用相同窗口、噪声和权重比较两套后端的分项指标与参数更新。GR00T 示例选用 Hyper、OpenWAM-α 示例选用 Torch，两套模型均计划在两个后端验证。
 
 #### 新模型接入时的职责划分
@@ -833,7 +831,7 @@ GR00T 用于形成经验。冻结工具和经验库后，选取未参与调优�
 
 | 阶段 | 交付内容 | 完成条件 |
 | --- | --- | --- |
-| 训练框架与策略评测 | 面向训练的模型实现、WorldTrainer 配方及单步样例 | 先完成 Fast-WAM 训练前向和官方回归，再按任务核验梯度与更新。WAM 闭环依赖另行验收 |
+| 训练框架与策略评测 | 面向训练的模型实现、WorldTrainer 配方及单步样例 | 九项训练已接入，变更后按任务核验梯度与更新。WAM 闭环依赖另行验收 |
 | Training Benchmark | 外部训练对照、精度记录与在线性能报告 | 固定原生配置和版本，分别复现精度、吞吐和显存，记录不可比条件 |
 | Embodied Infra Bench 联调 | Fast-WAM 公开自测、GR00T 候选任务、私有验收程序、昇腾执行适配 | 验证双卡启动、超时回收、候选转交、权限隔离和独立复跑 |
 | Embodied Infra Bench 发布 | 冻结题目与基线、正负例审计、首次 Agent 评测报告 | 数值与策略质量门槛完成标定，成绩可复核，失败轨迹可追溯 |

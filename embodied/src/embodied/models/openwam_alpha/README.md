@@ -2,6 +2,8 @@
 
 在 OpenWAM-LIBERO 上联合训练视频与动作。每路相机按 4 帧间隔采样 9 帧，拼成 384 × 320 画布。每个窗口含 32 步动作，投影到 80 维后仅前 10 维为原生控制量。文本编码器与 VAE 冻结，完成在线编码后卸载。
 
+[JointWAM.forward](flow.py) 直接调用[双专家](alpha.py)，分别监督首帧之后的潜变量和有效动作坐标。分项权重只应用一次。保留 `architecture.` 训练断点前缀以及动作优先的裁剪顺序。
+
 ## 环境与资产
 
 使用仓内双专家、UMT5 与流匹配，依赖 LeRobot Dataset、PyAV、Pillow、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训、导出和权重重载无需安装 OpenWAM。在 `$ASSET_ROOT` 下准备以下内容。

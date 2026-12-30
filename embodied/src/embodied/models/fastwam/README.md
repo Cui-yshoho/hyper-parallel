@@ -2,6 +2,8 @@
 
 在 LIBERO Spatial 上联合训练视频与动作专家。每个窗口取 33 步状态、32 步动作和 9 帧双相机画布。两路画面横向拼成 224 × 448。编码器冻结，在线计算文本条件和视频潜变量。
 
+[FastWAM.forward](policy.py) 直接接收冻结编码器输出、状态、动作和补齐掩码。状态投影保留梯度，首帧不参与视频损失。训练权重仅含 `mot` 和 `proprio_encoder`。重载策略使用同一组专家做动作去噪。
+
 ## 环境与资产
 
 使用项目内的 [LIBERO 配置](libero.yaml)、[双专家网络](dit.py)、[流匹配与动作生成](policy.py)和 [Wan 编码器适配](../wan/encoders.py)。UMT5 使用本地 PyTorch 前向，分词器使用 Transformers，VAE 使用 Diffusers 的 AutoencoderKLWan。数据读取使用 LeRobot Dataset 与 PyAV。仅官方对照进程需要 FastWAM `7faa7110`。在 `$ASSET_ROOT` 下准备以下内容。

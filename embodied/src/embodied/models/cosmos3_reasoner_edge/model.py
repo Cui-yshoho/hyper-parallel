@@ -37,11 +37,19 @@ class Reasoner(nn.Module):
         """Freeze the Edge visual tower, keeping its separate projector trainable."""
         self.backbone.visual.requires_grad_(False)
 
+    @staticmethod
+    def answer_loss(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        """Align each answer token with the preceding prediction, skipping masked prompts."""
+        return nn.functional.cross_entropy(logits[:, :-1].float().flatten(0, 1), labels[:, 1:].flatten())
+
     def forward(self, inputs: dict) -> tuple[torch.Tensor, dict]:
-        """Supervise only the tokens selected by the NVIDIA dialog processor."""
-        with torch.autocast(inputs["input_ids"].device.type, dtype=torch.bfloat16):
-            output = self.backbone(**inputs, use_cache=False, return_dict=True)
-        return output.loss, {}
+        """Run the multimodal backbone and supervise the answer and its end token."""
+        features = inputs.copy()
+        labels = features.pop("labels")
+        with torch.autocast(labels.device.type, dtype=torch.bfloat16):
+            output = self.backbone(**features, use_cache=False, return_dict=True)
+            loss = self.answer_loss(output.logits, labels)
+        return loss, {}
 
 
 class Recipe:

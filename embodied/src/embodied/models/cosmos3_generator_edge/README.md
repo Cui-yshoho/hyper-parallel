@@ -2,6 +2,8 @@
 
 [独立配方](../../recipes/cosmos3_generator_edge.yaml)学习根据文本描述生成视频。每个样本只需要一段视频及其描述。视频问答训练见 [Reasoner](../cosmos3_reasoner_edge/README.md)。
 
+[Generator.forward](model.py) 直接调用 Diffusers Transformer，按全部视频潜变量计算速度均方误差。冻结 VAE 和文本路径，更新生成分支。[训练复测](../../../../benchmarks/training/README.md#modeling)记录对照范围和计时。
+
 ## 模型和数据
 
 使用 [Cosmos3-Edge 09e9b121](https://huggingface.co/nvidia/Cosmos3-Edge/tree/09e9b1216e26fbd0e7e3e8472b0b5e5953335c81) 的 `model_index.json`、`transformer/`、`vae/`、`text_tokenizer/` 和 `scheduler/`。独立环境实测使用 PyTorch 2.10、torch-npu 2.10.0.post7、Transformers 5.22.2、PyAV、Pillow 和 [Diffusers 6ad35739](https://github.com/huggingface/diffusers/tree/6ad357395d936c4d27347463f938cdbb400a6e59)。配方依赖该版本的 `Cosmos3OmniPipeline` 及其视频编码和位置构造接口。与 Reasoner 使用不同的 Transformers 环境。

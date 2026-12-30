@@ -22,10 +22,12 @@ from pathlib import Path
 import torch
 from omegaconf import OmegaConf
 
-from ..wan.dit import rotary as rotary
+from ..wan.dit import rotary
 from .policy import Policy
 from .processor import build_dataset, load_processor, prepare
 from .prompt import PromptEncoder
+
+__all__ = ["Recipe", "load_export", "rotary", "settings"]
 
 
 def settings():
@@ -39,19 +41,6 @@ def load_export(path: Path, wan: Path, device: torch.device):
     processor = load_processor(config.data.train, path / "dataset_stats.json", training=False)
     policy = Policy(config.model, path / "policy.pt", wan, device)
     return policy.eval(), processor, config.data.train
-
-
-class Objective(torch.nn.Module):
-    """Register shared experts once and use the joint forward on those same modules."""
-
-    def __init__(self, policy):
-        super().__init__()
-        self.mot = policy.mot
-        self.proprio_encoder = policy.proprio_encoder
-        self.joint_loss = policy.training_loss
-
-    def forward(self, sample):
-        return self.joint_loss(sample)
 
 
 class Recipe:
@@ -71,13 +60,14 @@ class Recipe:
         self.wan = Path(cfg["model_args"]["wan_path"])
         self.policy = Policy(self.config.model, self.root / "libero_uncond_2cam224.pt", self.wan, device)
         self.prompt_encoder = PromptEncoder(self.policy, device, cfg.get("resident_encoders", []))
-        self.model = Objective(self.policy)
+        self.model = self.policy.network
 
     @torch.no_grad()
     def batch(self, samples: list) -> tuple[dict, int]:
-        """Encode prompts before gathering MoT shards, keeping the VAE online."""
+        """Encode frozen text and video conditions before gathering the trainable shards."""
         batch = torch.utils.data.default_collate([prepare(sample, self.processor) for sample in samples])
         batch["context"], batch["context_mask"], self.encoder_timings = self.prompt_encoder.encode(batch.pop("prompt"))
+        batch["latents"] = self.policy.encode_video(batch.pop("video"))
         return batch, len(samples)
 
     def optimizer(self, model):

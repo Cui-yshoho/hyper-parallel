@@ -32,6 +32,12 @@ class NanoReasoner(Reasoner):
         for module in (visual.patch_embed, visual.blocks, visual.pos_embed):
             module.requires_grad_(False)
 
+    @staticmethod
+    def answer_loss(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        """Preserve Qwen3-VL's full sequence layout with an ignored final prediction."""
+        targets = nn.functional.pad(labels, (0, 1), value=-100)[:, 1:]
+        return nn.functional.cross_entropy(logits.float().flatten(0, 1), targets.reshape(-1))
+
     def fsdp_units(self) -> tuple:
         """Limit the unsharded FP32 working set on each rank."""
         decoder = self.backbone.model.language_model

@@ -1,6 +1,6 @@
 # Cosmos3 视频训练对照
 
-[训练面板](EmbodiedBench.html) · [Edge Generator 配方](../../src/embodied/models/cosmos3_generator_edge/README.md) · [Nano Reasoner 配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [Edge Reasoner 三方对照](REASONER.md)
+[训练面板](EmbodiedBench.html) · [Edge Generator 配方](../../src/embodied/models/cosmos3_generator_edge/README.md) · [Nano Reasoner 配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [Edge Reasoner 三方对照](REASONER.md) · [仓内训练前向复测](README.md#modeling)
 
 两个任务均从原始视频开始，独立计入解码、组批、前反向、裁剪和优化器更新。视频生成按片段和有效帧计量，视频问答按对话计量。二者都没有机械臂、动作标签或闭环成功率。面板的 DrivingSDK 列仅显示同任务、同配方的实测。这里没有可匹配的第三方记录。
 

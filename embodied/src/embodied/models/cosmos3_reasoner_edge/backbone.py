@@ -27,10 +27,13 @@ from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 from transformers.activations import ACT2FN
 from transformers.integrations.sdpa_attention import sdpa_attention_forward
+from transformers.modeling_outputs import CausalLMOutput
 from transformers.models.qwen3_vl.modeling_qwen3_vl import (
     Qwen3VLModel, Qwen3VLTextRMSNorm, Qwen3VLTextRotaryEmbedding, apply_rotary_pos_emb,
 )
 from transformers.models.siglip2.modeling_siglip2 import Siglip2VisionConfig, Siglip2VisionTransformer
+
+from .model import Reasoner
 
 
 def native_name(key):
@@ -185,7 +188,7 @@ class EdgeReasoner(nn.Module):
     def language_model(self):
         return self.model.language_model
 
-    def forward(self, input_ids, labels, attention_mask, video_grid_thw, pixel_values_videos, **kwargs):
+    def forward(self, input_ids, attention_mask, video_grid_thw, pixel_values_videos, labels=None, **kwargs):
         (t, h, w), = video_grid_thw.tolist()
         pixels = pixel_values_videos.reshape(t, h * w, -1)
         shapes = torch.tensor([[h, w]]).expand(t, 2)
@@ -198,8 +201,8 @@ class EdgeReasoner(nn.Module):
                                                   attention_mask=attention_mask)
         hidden = self.language_model(x, positions, attention_mask)
         logits = self.lm_head(hidden).float()
-        loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.size(-1)), labels[:, 1:].reshape(-1))
-        return SimpleNamespace(loss=loss)
+        loss = None if labels is None else Reasoner.answer_loss(logits, labels)
+        return CausalLMOutput(logits=logits, loss=loss)
 
     def save_pretrained(self, path, state_dict):
         from huggingface_hub import save_torch_state_dict

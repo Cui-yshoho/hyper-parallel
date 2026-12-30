@@ -105,10 +105,7 @@ def _update(trainer):
 
     with ExitStack() as stack:
         target = getattr(trainer, "forward_target", trainer.model)
-        if target is None:
-            stack.enter_context(patch.object(trainer, "observe_rng", record_rng))
-        else:
-            stack.enter_context(target.register_forward_pre_hook(record_rng))
+        stack.enter_context(target.register_forward_pre_hook(record_rng))
         stack.enter_context(trainer.optimizer.register_step_pre_hook(before_step))
         stack.enter_context(patch.object(trainer.recipe, method, observe))
         row = trainer.update()

@@ -24,6 +24,33 @@ import torch
 
 @unittest.skipUnless(find_spec("einops") and find_spec("transformers"), "Wan components required")
 class AlphaTest(unittest.TestCase):
+    def test_masked_flow_weights(self):
+        """Check the clean frame, masked elements, modality weights and video-only path."""
+        from embodied.models.openwam_alpha.flow import JointWAM
+
+        def corrupt(x):
+            return x.clone(), torch.zeros_like(x), torch.ones(1), torch.tensor([2.])
+
+        class Predictor(torch.nn.Module):
+            video_scheduler = action_scheduler = SimpleNamespace(corrupt=corrupt)
+
+            def forward(self, video, action, t, u):
+                return video, action
+
+        inputs = dict(input_latents=torch.tensor([0., 2., 99.]).view(1, 1, 3, 1, 1),
+                      first_frame_latents=torch.full((1, 1, 1, 1, 1), 9.),
+                      actions=torch.tensor([[[3., 99.]]]), action_is_pad=torch.tensor([[[False, True]]]),
+                      video_is_pad=torch.tensor([[False, True]]))
+        net = Predictor()
+        loss, parts = JointWAM(net, dict(video_weight=3., action_weight=5.))(inputs)
+        self.assertEqual(loss.item(), 114.)
+        self.assertEqual(parts["loss_video"].item(), 24.)
+        self.assertEqual(parts["loss_action"].item(), 90.)
+        net.action_scheduler = None
+        loss, parts = JointWAM(net, dict(video_weight=3., action_weight=0.))(inputs)
+        self.assertEqual(loss.item(), 24.)
+        self.assertEqual(parts["loss_action"].item(), 0.)
+
     def test_mutual_attention(self):
         from embodied.models.openwam_alpha.alpha import ActionExpert, mutual_mask
         from embodied.models.wan.dit import Expert, frequencies, joint_forward

@@ -28,6 +28,21 @@ import torch
 class TestCosmosNano(unittest.TestCase):
     """Exercise the interface without requiring NVIDIA's runtime."""
 
+    def test_flow_loss(self):
+        """The clean frame contributes to the divisor, padded action channels never contribute."""
+        from embodied.models.cosmos3_nano.network import flow_loss
+
+        prediction = torch.ones(2, 10, requires_grad=True)
+        target = torch.zeros(3, 10)
+        target[0] = 99
+        target[:, 8:] = 42
+        loss = flow_loss(prediction, target, channels=8)
+        torch.testing.assert_close(loss, torch.tensor(2 / 3))
+        loss.backward()
+        expected = torch.zeros_like(prediction)
+        expected[:, :8] = 2 / (3 * 8)
+        torch.testing.assert_close(prediction.grad, expected)
+
     def test_materialization_and_reload(self):
         """Exercise both checkpoint kinds after to_empty, including nonpersistent frequencies."""
         from benchmarks.training.adapters.cosmos_droid import initialize_and_restore

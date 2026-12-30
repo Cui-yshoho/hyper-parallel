@@ -2,6 +2,8 @@
 
 在 LIBERO Spatial 上微调动作策略。视觉和语言主干冻结，更新动作模块与投影。原始 7 维动作经过处理器后按有效坐标计算损失。策略和处理器使用 LeRobot 组件，仓内配方直接读取 LeRobot Dataset，按策略的衰减分组构建 PyTorch AdamW。复现 NVIDIA 模型数值时使用 Isaac 配方。
 
+[GR00T.forward](model.py) 在仓内组织状态丢弃、动作加噪、时间离散化和 DiT 预测。噪声位于时间零点，速度目标为动作减噪声。`action_mask` 同时决定损失分母与 WorldTrainer 的有效坐标数。Isaac 路径在动作头单独选择 `randn`。
+
 ## 环境与资产
 
 准备 LeRobot `b07adcc5` 的数据集、GR00T 策略和处理器组件及其依赖。WorldTrainer 无需 LeRobot 训练脚本或 Isaac-GR00T 源码。在 `$ASSET_ROOT` 下准备以下内容。

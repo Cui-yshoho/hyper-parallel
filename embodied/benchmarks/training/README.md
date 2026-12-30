@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新的训练数值对照见下表。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。九项训练和两组输入回放的最新结果见[仓内模型训练复测](#modeling)。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
 | π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 1,000 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
-| [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | 独立实现与 NVIDIA 对齐，三轮中位数 0.767 样本/秒。保留原版首次偏差记录。DrivingSDK 仅供性能参考 |
-| [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧 | 三轮中位数 0.996 段/秒，8.964 帧/秒 |
+| [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | 独立实现与 NVIDIA 对齐，本轮三轮中位数 0.765 条对话/秒。保留原版首次偏差记录。DrivingSDK 仅供性能参考 |
+| [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧 | 本轮三轮中位数 0.973 段/秒，8.761 帧/秒 |
 | [Cosmos3-Nano Reasoner](VIDEO.md) · 视频问答 | Qwen3-VL 八卡，800 条对话、100 步逐步一致 | 参考端使用 NVIDIA 处理器和调度，两端共用 PyTorch FSDP2 |
 | Cosmos3-Nano · DROID | [八卡独立训练](#nano-standalone)与 NVIDIA 逐步核对 100 步 | 保留[共享执行器](#nano-droid)历史结果与 DrivingSDK 性能参考 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
@@ -22,11 +22,60 @@
 | --- | --- | --- |
 | [GR00T N1.7](configs/native/groot.yaml) | LeRobot 的 [update_policy](https://github.com/huggingface/lerobot/blob/b07adcc5e3ce42c26a248236dbb3571f84c28c43/src/lerobot/scripts/lerobot_train.py#L181-L323) | LeRobot GR00T |
 | [π0.5](configs/native/pi05.yaml) | LeRobot 的 update_policy，直接调用 π0.5 policy | LeRobot π0.5 |
-| [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器和联合损失，Accelerate 执行更新 | OpenWAM scripts/train.py |
-| [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，原生 training_loss 和 Accelerate 更新 | FastWAM scripts/train.py |
-| [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | OpenWAM 单系统联合视频与动作损失 | OpenWAM 的 Cosmos3-Edge 配方 |
+| [OpenWAM-α](configs/native/openwam_alpha.yaml) | [OpenWAMTrainer](https://github.com/OpenWAM-Official/OpenWAM/blob/74457862cd39f4f0147e99eced627931a5617ed1/openwam/train/openwam_trainer.py) 的优化器，仓内 JointWAM 前向，Accelerate 执行更新 | OpenWAM scripts/train.py |
+| [Fast-WAM](configs/native/fastwam.yaml) | [Wan22Trainer](https://github.com/yuantianyuan01/FastWAM/blob/7faa71108368fbb3b6885649f112af607427a2d4/src/fastwam/trainer.py) 的训练模块选择，仓内 FastWAM 前向，Accelerate 执行更新 | FastWAM scripts/train.py |
+| [Cosmos3-Edge](configs/native/cosmos3_edge.yaml) | 仓内单系统联合前向和 OpenWAM 优化器 | OpenWAM 的 Cosmos3-Edge 配方 |
 
-默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。GR00T 的单卡 NPU 100 步原生训练对照已跑通，其余模型的短程对照见下表。
+默认使用 `--track native`。两边在独立进程中从原始数据开始，分别使用上游训练脚本和 WorldTrainer 的数据集、处理器与训练循环。GR00T 和 π0.5 的参考是开源 LeRobot。可选 `--track reference` 共用项目配方和数据处理，仅用于定位更新差异。两条路径的成绩分别归档。
+
+<a id="modeling"></a>
+## 仓内模型训练复测 · 2026-12-30
+
+在 `35a1292b` 上改造[模型训练前向](../../docs/EMBODIED_RSI.md#models)。九项任务用 WorldTrainer 执行反向、裁剪和更新。每项先按原协议核对 100 步，均逐步通过，未放宽容差。另用 Isaac-GR00T 和 OpenPI 回放模型输入，单独计时。下表每格均按**参考端 / WorldTrainer** 排列。
+
+| 训练任务 | 对照范围 | 吞吐（样本/秒） | 步时（毫秒） | 峰值（GiB/卡） |
+| --- | --- | ---: | ---: | ---: |
+| [Fast-WAM](#fastwam-standalone) | FastWAM · 双专家 | 0.523 / 0.522 | 1912.2 / 1914.7 | 56.97 / 56.97 |
+| [OpenWAM-α](#alpha-standalone) | OpenWAM · 双专家 | 0.329 / 0.235 | 3035.9 / 4255.7 | 56.97 / 46.07 |
+| [Edge WAM](#edge-wam-standalone) | OpenWAM · 单系统 | 1.289 / 1.238 | 775.6 / 808.1 | 15.32 / 15.32 |
+| GR00T N1.7 | LeRobot · 独立取数 | 1.763 / 1.764 | 567.3 / 567.0 | 30.95 / 30.95 |
+| π0.5 | LeRobot · 独立取数 | 2.209 / 2.153 | 452.8 / 464.5 | 22.48 / 22.48 |
+| [Nano DROID](#nano-standalone) · 8 卡 | NVIDIA 原生训练步骤 | 2.426 / 3.107 | 3297.5 / 2575.0 | 30.20 / 25.03 |
+| Edge Reasoner | NVIDIA · VideoPhy-2 | 0.700 / 0.765 | 1429.3 / 1307.4 | 34.60 / 34.51 |
+| Nano Reasoner · 8 卡 | Qwen3-VL · VideoPhy-2 | 3.307 / 3.258 | 2418.8 / 2455.6 | 36.37 / 36.33 |
+| Edge Generator | Diffusers · 文生视频 | 0.957 / 0.973 | 1044.9 / 1027.3 | 31.23 / 31.23 |
+| GR00T N1.7 | Isaac-GR00T · 输入回放 | 2.732 / 2.619 | 366.0 / 381.8 | 30.95 / 30.95 |
+| π0.5 | OpenPI · 输入回放 | 2.895 / 3.681 | 345.4 / 271.7 | 18.70 / 22.47 |
+
+Ascend 910，除两个八卡任务外均为单卡。每端独立启动三次，每次预热 10 步、计时 50 步，取中位耗时和所有卡、所有轮次的最大分配显存。视频问答按对话计数，生成按 9 帧片段计数。输入回放从已准备的模型输入开始，吞吐不与原始数据训练横比。
+
+- **LIBERO 单卡。** 五个配方的候选端重新训练，与本日归档的原生训练轨迹逐步比较。100 步最大绝对损失差均为 0，参数终点、冻结权重与梯度更新抽检通过。计时双端均复跑，其中 Fast-WAM 文本常驻、2 个读取进程、预取 1 批。计时沿用连续随机流，诊断逐步设种子。六次计时的 60 步损失在同一配方内逐步一致。OpenWAM-α 的候选端峰值少约 10.9 GiB，吞吐低约 29%，本轮没有分解瓶颈。
+- **VLA 回放。** [GR00T 与 π0.5](#vla-standalone)重新采集输入并分别对照 Isaac-GR00T `83485ee4` 和 OpenPI `215abfb2`。各 100 步核对模型输入、损失、梯度与参数更新，另核对终点。π0.5 的 OpenPI 目标包含 32 维，LeRobot 目标只含 7 维。
+- **视频与 DROID。** [Edge Generator](VIDEO.md)双端复跑。两个 [Reasoner](REASONER.md) 和 [DROID](#nano-standalone) 复跑候选端，复核归档参考端的逐步记录与计时，参考端与本轮候选端运行时间不同。DROID 对照 100 步 × 8 卡的输入、分项损失、范数和每卡 410 个参数的权重、梯度与 Adam 两阶矩摘要。Nano Reasoner 的参考使用 HF 骨干及 NVIDIA 数据处理和调度。Generator 参考范围仅为 Diffusers 组件的训练循环。
+- **第三方性能。** [面板](EmbodiedBench.html)复核既有 DrivingSDK 记录。GR00T 与 π0.5 对应输入回放，DROID 对应历史共享执行器，Edge 与 Nano 的视频问答单独建档。DrivingSDK 的损失差用于提示可比范围。Edge Generator 和 Nano Reasoner 缺少同任务第三方记录。既有长程训练、策略成功率和旧架构计时保留在下文，本次没有复测闭环或长期收敛。
+
+### Fast-WAM 单步与负例
+
+两个独立进程读取第 0 条轨迹第 0 帧。视频损失 0.01136671、动作损失 0.02506908、总损失 0.03643578。视频输出头、动作输出头和状态投影的裁剪前梯度摘要一致，范数依次为 0.01138383、1.56012225、0.00620054。1,651 个训练张量的梯度、更新与 Adam 状态抽检一致，438 个冻结张量摘要一致。[负例](../../docs/TRAINING_BENCHMARK.md#model-step)只断开动作损失的梯度，检查器在前向损失相同时仍检出缺失分支。共用输入的 `fastwam_step` 单步更新对照也通过。另跑公开自测 `quick` 四步，三项损失与裁剪前范数最大相对误差均为 0。
+
+按 [Fast-WAM 复跑说明](../../src/embodied/models/fastwam/README.md#复现训练对照)准备环境和资产。候选端在 `embodied/` 运行，`REF_PYTHON` 指向已安装上游实现的解释器，`OUT` 为新目录。
+
+```bash
+mkdir -p "$OUT"
+sed 's/device: cuda/device: npu/' benchmarks/training/configs/native/fastwam.yaml > "$OUT/fastwam-one.yaml"
+python -m benchmarks.training.accuracy "$OUT/fastwam-one.yaml" \
+  --output "$OUT/fixed-fastwam" --reference-python "$REF_PYTHON" --steps 1
+bash benchmarks/infra/fastwam-training/self_test.sh quick \
+  --output "$OUT/public-quick" --reference-python "$REF_PYTHON"
+```
+
+### 独立环境、续训和重载
+
+候选端使用 Python 3.12、PyTorch 2.10.0、torch_npu 2.10.0.post7，模块搜索路径不含上游训练仓。未安装 FastWAM、OpenWAM、Cosmos Framework、Isaac-GR00T、OpenPI 或 LeRobot 训练脚本。基础环境保留 LeRobot 数据与模型组件、Transformers 5.22.2 和 Diffusers 0.37.0。两个 Reasoner 使用 Transformers 4.57.1，Edge Generator 和 Edge WAM 使用 Diffusers `6ad35739`。
+
+按各模型配方开启确定性算法，比较连续两次更新与首步保存后恢复至第二步的样本、损失、模型、优化器和随机状态，再检查导出重载。DROID 沿用同日相同模型与 Trainer 的[八卡续训和 DCP 重载记录](#nano-standalone)。Fast-WAM 和 π0.5 重载后在窗口 96 输出 32 × 7 和 50 × 7 的动作，分别仅有 14 步有效。Edge Generator 重载后生成 9 帧 192 × 320 的有限、非恒定 RGB 视频。
+
+Nano Reasoner 另用 16 条对话、全局 batch 8 和 50 步学习率周期验证续训。默认通信配置下有两次独立启动在首步发生设备流同步超时，换卡后仍可复现。首步断点由默认配置保存，连续两步和从断点恢复的进程设置 `HCCL_OP_EXPANSION_MODE=HOST`。两次更新的损失分别为 0.36366475 和 0.39101368。连续训练与恢复训练的样本、损失、梯度范数、学习率、每卡 750 个模型张量、1,269 个优化器张量、参数组和随机状态均一致。重载 HF 导出后，全部 750 个权重张量与八卡断点对应分片逐元素一致。100 步精度和三轮计时均沿用原通信配置。超时根因尚未确定。
 
 ## 2026-12-28 训练精度基线
 

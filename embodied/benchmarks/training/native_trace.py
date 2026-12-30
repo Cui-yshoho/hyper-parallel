@@ -78,6 +78,7 @@ class Trace:
         self.optimizer = None
         self.probes = None
         self.losses = {}
+        self.pre_clip = {}
 
     def loader(self, loader):
         """Set only sampling order. Keep upstream readers, transforms and collate functions."""
@@ -143,21 +144,29 @@ class Trace:
         self.previous = None
         self.work = {}
         if self.model == "fastwam":
+            if hasattr(model, "network"):
+                # Capture the camera input before the recipe replaces it with frozen features.
+                encode_video = model.encode_video
+
+                def record_video(video):
+                    self.inputs["sample"] = _input({"video": video})
+                    return encode_video(video)
+
+                self.stack.enter_context(patch.object(model, "encode_video", record_video))
+                model = model.network
             modules = torch.nn.ModuleDict({"mot": model.mot, "proprio_encoder": model.proprio_encoder})
             build = model.build_inputs
 
             def build_inputs(sample, *args, **kwargs):
                 self.work = supervision(self.model, sample)
-                self.inputs["sample"] = _input({k: sample[k] for k in (
-                    "video", "proprio", "action", "action_is_pad", "image_is_pad")})
+                fields = ("video", "proprio", "action", "action_is_pad", "image_is_pad")
+                self.inputs.setdefault("sample", {}).update(_input({k: sample[k] for k in fields if k in sample}))
                 result = build(sample, *args, **kwargs)
                 self.inputs["encoded"] = _input(result)
                 self.seed_forward()
                 return result
 
             self.stack.enter_context(patch.object(model, "build_inputs", build_inputs))
-            # WorldTrainer caches a bound training_loss at construction time.
-            # Observe the wrapper actually called, leaving the cached method intact.
             if objective is not None:
                 model, method = objective, "forward"
             else:
@@ -178,6 +187,8 @@ class Trace:
                 return prepare(batch, *args, **kwargs)
 
             self.stack.enter_context(patch.object(model, "prepare_inputs", prepare_inputs))
+            if objective is not None:
+                model, method = objective, "forward"
         else:
             modules, method = model, "forward"
         self.params = {id(p): n for n, p in modules.named_parameters() if p.requires_grad}
@@ -192,7 +203,9 @@ class Trace:
             self.start_state()
             if self.model != "fastwam":
                 batch = kwargs if method == "compute_loss" else args[0]
-                if method == "forward" and isinstance(batch, dict):
+                if method == "forward" and self.model in ("openwam_alpha", "cosmos3_edge"):
+                    batch = dict(batch, lambda_video=model.video_weight, lambda_action=model.action_weight)
+                elif method == "forward" and isinstance(batch, dict):
                     # Only this non-training diagnostic field is excluded.
                     batch = {k: v for k, v in batch.items() if k != "logging_id"}
                     if "action_mask" in batch or "action" in batch:
@@ -220,9 +233,21 @@ class Trace:
     def start_state(self):
         if self.previous is None:
             self.frozen = frozen_snapshot(self.full_model)
+            if self.model == "fastwam":
+                # A single backward per update makes the leaf gradients the pre-clipping values.
+                for name in ("mot.mixtures.video.head.head.weight", "mot.mixtures.action.head.weight",
+                             "proprio_encoder.weight"):
+                    if name in self.trainable:
+                        self.stack.enter_context(self.trainable[name].register_hook(self._gradient_hook(name)))
         self.before = {n: digest(p) for n, p in self.trainable.items()}
         if self.previous is not None and self.before != self.previous:
             raise ValueError("Trainable state changed between updates")
+
+    def _gradient_hook(self, name):
+        def record(grad):
+            self.pre_clip[name] = grad.detach().clone()
+
+        return record
 
     def seed_forward(self):
         seed = self.plan["seed"] + self.steps
@@ -287,6 +312,10 @@ class Trace:
         row = dict(frozen=self.frozen, inactive=inactive, work={k: int(v) for k, v in self.work.items()},
                    role=self.role, metrics=dict(step=self.steps, grad_norm=self.norm, **self.losses),
                    sources=[self.sources.pop(0)], inputs=self.inputs, rng=self.rng, probes=self.probes)
+        if self.pre_clip:
+            row["pre_clip"] = {name: dict(sha256=digest(grad), norm=float(grad.float().norm()))
+                               for name, grad in self.pre_clip.items()}
+            self.pre_clip.clear()
         print(json.dumps(row, allow_nan=False), file=self.stream, flush=True)
         self.inputs, self.losses, self.probes = {}, {}, None
 

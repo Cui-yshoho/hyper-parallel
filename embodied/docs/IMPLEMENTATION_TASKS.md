@@ -2,13 +2,13 @@
 
 [文档首页](README.md) · [方案设计](DESIGN_NOTES.md) · [整体架构方案](EMBODIED_RSI.md) · [跨框架训练基准](TRAINING_BENCHMARK.md)
 
-**工程交付**包括具身训练框架、Training Benchmark 和 Embodied Infra Bench。[Fast-WAM Training](../benchmarks/infra/fastwam-training/instruction.md) 已提供题面与公开自测，GR00T 为候选题。正式验收由私有评测仓独立执行。
+**工程交付**包括具身训练框架、Training Benchmark 和 Embodied Infra Bench。[Fast-WAM Training](../benchmarks/infra/fastwam-training/instruction.md) 已通过四步公开自测，GR00T 为候选题。正式验收由私有评测仓独立执行。
 
 **RSI 研究**在标定后开展。只用未参与开发和调优的任务评价迁移收益。
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**下一步**　从 Fast-WAM 开始，完善[仓内模型的训练前向与损失](EMBODIED_RSI.md#trainable-model)，继续使用 WorldTrainer 和现有 Training Benchmark。表中“独立训练已验证”指已脱离对应上游训练入口，允许复用声明的模型组件。
+**模型训练进展**　[九个已接入任务](EMBODIED_RSI.md#models)由仓内模型提供训练前向和损失，直接接入 WorldTrainer。独立训练允许复用声明的组件，候选环境不加载上游训练入口。[本轮验证](../benchmarks/training/README.md#modeling)区分独立取数与共享输入回放。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -17,7 +17,7 @@
 <td rowspan="6"><strong>具身训练框架</strong></td>
 <td><strong>模型训练前向</strong></td>
 <td>为仅支持推理的模型补齐可微前向、监督目标和损失</td>
-<td><strong>优先开发</strong>　Fast-WAM 将联合计算从绑定方法转发改为模型直接执行。保留冻结边界与权重键，按<a href="EMBODIED_RSI.md#models">各配方计划</a>核验梯度。</td>
+<td><strong>已接入</strong>　Fast-WAM 直接执行联合前向。模型保留各自的监督范围、参数组和权重键，详见<a href="EMBODIED_RSI.md#trainable-model">实现边界</a>。</td>
 </tr>
 <tr>
 <td><strong>Trainer</strong></td>
@@ -47,16 +47,16 @@
 <td rowspan="9"><strong>Models</strong></td>
 <td rowspan="2"><strong>VLA</strong></td>
 <td><a href="https://github.com/NVIDIA/Isaac-GR00T">GR00T N1.7</a> · 动作头前向与掩码归约</td>
-<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/groot_n17/model.py">配方</a>直接构建数据集和 AdamW，保留策略与处理器。通过 LeRobot 独立训练、Isaac 输入回放各 100 步对照和断点续训、导出重载。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/groot_n17/model.py">仓内前向</a>组合视觉语言特征、状态和动作 DiT，按有效坐标归约。通过 LeRobot 独立训练、Isaac 输入回放各 100 步对照和断点续训、导出重载。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/Physical-Intelligence/openpi">π0.5</a> · 联合前向与动作监督</td>
-<td><strong>独立训练已验证</strong>　保留<a href="../src/embodied/models/pi05/model.py">策略与处理器</a>。LeRobot 7 维独立训练和 OpenPI 32 维输入回放分别通过 100 步对照。已核对断点、重载和窗口 96 动作预测。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/pi05/model.py">仓内前向</a>构造联合注意力、位置和速度目标。LeRobot 7 维独立训练和 OpenPI 32 维输入回放分别通过 100 步对照。已核对续训、重载和窗口 96 动作预测。</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>WM</strong></td>
 <td><a href="../src/embodied/models/cosmos3_generator_edge/README.md">Cosmos3-Edge Generator</a> · 纯视频训练</td>
-<td><strong>独立训练已验证</strong>　<a href="../benchmarks/training/VIDEO.md">Diffusers 100 步对照</a>、续训和导出重载通过。三轮中位数 8.964 帧/秒。该结果只覆盖 Diffusers 训练循环。</td>
+<td><strong>独立训练已验证</strong>　保留仓内视频流匹配前向和 Diffusers 组件。<a href="../benchmarks/training/VIDEO.md">Diffusers 100 步对照</a>、续训、重载和 9 帧生成通过。尚缺 NVIDIA 原生同配方对照。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md">Cosmos-Predict2.5</a> · Bridge 视频预测</td>
@@ -65,24 +65,24 @@
 <tr>
 <td rowspan="4"><strong>WAM</strong></td>
 <td><a href="https://github.com/OpenWAM-Official/OpenWAM">OpenWAM-α</a> · 双相机视频与动作联合训练</td>
-<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/openwam_alpha/README.md">仓内双专家与流匹配</a>复用 Wan 编码器。续训、导出重载与<a href="../benchmarks/training/README.md#alpha-standalone">100 步官方对照</a>通过。三轮单卡吞吐中位数为 0.247 样本/秒。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/openwam_alpha/README.md">双专家</a>共享仓内 JointWAM 的加噪、掩码和分项损失。100 步官方对照、续训、重载通过。单卡吞吐低于参考端，后续需分解计时。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 模型内联合前向与分项损失</td>
-<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/fastwam/README.md">仓内双专家和 UMT5</a>复用 Diffusers VAE，已跑通训练、续训和导出重载。<a href="../benchmarks/training/README.md#fastwam-standalone">100 步官方对照</a>逐步损失差为 0，三轮单卡吞吐中位数为 0.518 样本/秒。</td>
+<td><strong>独立训练已验证</strong>　<a href="../src/embodied/models/fastwam/README.md">FastWAM.forward</a>直接执行双专家与状态投影。100 步逐步损失差为 0，续训、重载、窗口 96 动作预测通过。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">Cosmos3-Nano</a> · DROID 策略训练</td>
-<td><strong>独立训练已验证</strong>　仓内双专家通过标准训练入口运行。<a href="../benchmarks/training/README.md#nano-standalone">八卡 100 步对照</a>与 NVIDIA 逐步一致，三轮吞吐中位数 3.098 样本/秒。八卡续训和 DCP 导出重载通过，保留共享执行器记录。</td>
+<td><strong>独立训练已验证</strong>　保留仓内双专家和 DROID 监督目标，增加条件帧与填充通道梯度检查。<a href="../benchmarks/training/README.md#nano-standalone">八卡对照、续训和 DCP 导出重载</a>已验证，共享执行器记录单列。</td>
 </tr>
 <tr>
 <td><a href="../src/embodied/models/cosmos3_edge/model.py">Cosmos3-Edge</a> · OpenWAM 联合训练</td>
-<td><strong>独立训练已验证</strong>　Diffusers 骨干与仓内动作投影共享 α 的组批和联合损失。<a href="../benchmarks/training/README.md#edge-wam-standalone">100 步官方对照、三轮计时</a>、续训和导出重载通过。</td>
+<td><strong>独立训练已验证</strong>　单系统网络复用 Diffusers 骨干与 JointWAM，保留独立动作投影和时间嵌入。100 步 OpenWAM 对照、三轮计时、续训和导出重载通过。</td>
 </tr>
 <tr>
 <td><strong>视频理解</strong></td>
 <td><a href="../benchmarks/training/REASONER.md">Edge / Nano Reasoner</a> · VideoPhy-2</td>
-<td><strong>独立训练已验证</strong>　Edge 对照 NVIDIA，<a href="../benchmarks/training/VIDEO.md">Nano 对照 HF Qwen3-VL 和 NVIDIA 数据处理与调度</a>。均完成 100 步精度核对、三轮计时、续训和导出重载。Nano 八卡吞吐为 3.326 条对话/秒。</td>
+<td><strong>独立训练已验证</strong>　两个 Reasoner 在模型内执行回答词元监督。Edge 对照 NVIDIA，<a href="../benchmarks/training/VIDEO.md">Nano 对照 HF Qwen3-VL 和 NVIDIA 数据处理与调度</a>。两者的精度、计时、续训与重载已验证。Nano 默认通信配置曾超时，<a href="../benchmarks/training/README.md#modeling">续训复测</a>使用 HCCL HOST 模式。</td>
 </tr>
 <tr>
 <td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
@@ -93,18 +93,18 @@
 <tr>
 <td><strong>端到端</strong></td>
 <td>独立取数并对照完整训练</td>
-<td><strong>已有记录</strong>　保留 GR00T、WAM、视频问答与 Diffusers 文生视频基线。分别复跑各端数据处理，补 NVIDIA 同条件 T2V 对照。</td>
+<td><strong>已复测</strong>　归档<a href="../benchmarks/training/README.md#modeling">九项训练与两组回放</a>，复核已有 DrivingSDK 对照。保留各模型既有基线和验收范围。</td>
 </tr>
 <tr>
 <td><strong>固定输入</strong></td>
 <td>核对训练前向、损失与梯度路径</td>
-<td><strong>待回归</strong>　按<a href="TRAINING_BENCHMARK.md#model-step">固定输入协议</a>与官方或开源参考核对分项损失、梯度、参数更新和优化器状态。加入断开梯度的负例。</td>
+<td><strong>Fast-WAM 已通过</strong>　按<a href="TRAINING_BENCHMARK.md#model-step">固定输入协议</a>核对两项损失、三个分支裁剪前梯度及 1,651 个训练张量的更新抽检。负例在损失不变时检出动作分支断梯度。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
 <td><strong>公开仓</strong></td>
 <td>复跑 Fast-WAM 公开自测，审核 GR00T 题面</td>
-<td><strong>已有入口</strong>　<a href="../benchmarks/infra/fastwam-training/instruction.md">Fast-WAM</a> 使用单卡 910C、8 小时预算。<a href="reference/rsi-tasks/GR00T-DRAFT.md">GR00T 草案</a>待审核。</td>
+<td><strong>四步自测通过</strong>　<a href="../benchmarks/infra/fastwam-training/instruction.md">Fast-WAM</a> 使用单卡 910C、8 小时预算。<a href="reference/rsi-tasks/GR00T-DRAFT.md">GR00T 草案</a>待审核。</td>
 </tr>
 <tr>
 <td><strong><a href="EMBODIED_RSI.md#generation">独立构建题</a></strong></td>

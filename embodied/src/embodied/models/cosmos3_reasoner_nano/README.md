@@ -2,6 +2,8 @@
 
 [独立配方](../../recipes/cosmos3_reasoner_nano.yaml)读取视频和问题，训练模型自回归生成文本回答。沿用 [Edge 的 VideoPhy-2 数据与环境](../cosmos3_reasoner_edge/README.md)，使用 Transformers 4.57.1 的 Qwen3-VL 及仓内预处理与学习率调度。冻结视觉主干，训练 merger、深层视觉投影、语言模型及输出头。八卡 FSDP2 在前向后重新分片词嵌入、各解码层和输出头，控制 FP32 主权重的显存开销。
 
+[NanoReasoner](model.py) 复用 [Reasoner.forward](../cosmos3_reasoner_edge/model.py)，沿用 Qwen3-VL 的完整序列布局。标签左移一位，末位填 `-100`。冻结视觉嵌入、位置和编码块，视觉合并层及语言分支保留梯度。
+
 ## 权重
 
 默认目录为 `$ASSET_ROOT/hf_weights/Cosmos3-Nano-Reasoner`，使用包含视觉及语言权重的完整 Hugging Face Qwen3-VL 目录。加载时拒绝缺失或多余的权重。已准备好此目录时直接训练。
@@ -28,4 +30,6 @@ torchrun --standalone --nproc_per_node=8 -m embodied.train cosmos3_reasoner_nano
     --set data.path="$VIDEO_DATA" --steps 2 --output-dir outputs/nano-reasoner-smoke
 ```
 
-八卡实测全局 batch 8，保留 50 步学习率周期。两次更新的损失为 0.363665、0.392183，单卡峰值约 36.37 GiB。观察到投影层权重变化，8 个冻结探针保持不变。该次短程实验保留。后续在独立环境下完成[八卡 100 步精度对照、续训与导出重载](../../../../benchmarks/training/VIDEO.md)。
+首次短程实验使用八卡全局 batch 8，保留 50 步学习率周期。两次更新的损失为 0.363665、0.392183，单卡峰值约 36.37 GiB。观察到投影层权重变化，8 个冻结探针保持不变。该次短程实验保留。后续在独立环境下完成[八卡 100 步精度对照、续训与导出重载](../../../../benchmarks/training/VIDEO.md)。
+
+在本轮八卡续训验证中，两次独立启动在首步遇到设备流同步超时。复跑时可在 `torchrun` 前设置 `HCCL_OP_EXPANSION_MODE=HOST`。这项设置只用于排查续训，未改变默认配方或计时设置。[实测与限制](../../../../benchmarks/training/README.md#modeling)

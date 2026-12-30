@@ -21,6 +21,8 @@ from pathlib import Path
 
 import torch
 from lerobot.configs.policies import PreTrainedConfig
+from lerobot.policies.common.flow_matching import FlowConvention, make_flow_matching_inputs
+from lerobot.policies.common.vla_utils import make_att_2d_masks, prepare_attention_masks_4d
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.policies.pi05.modeling_pi05 import PI05Policy
 from lerobot.processor.rename_processor import RenameObservationsProcessorStep
@@ -49,31 +51,45 @@ def load_policy(path: Path, tokenizer: str | None = None) -> PI05Policy:
     return policy
 
 
-class Objective(torch.nn.Module):
-    """Keep the native scalar loss and omit vector diagnostics from scalar logging."""
+class PI05(torch.nn.Module):
+    """Joint PaliGemma and action-expert training for LIBERO (LeRobot b07adcc5)."""
 
-    def __init__(self, policy):
+    def __init__(self, policy: PI05Policy, reduction: str):
         super().__init__()
         self.policy = policy
+        cfg = policy.config
+        if cfg.rtc_training_max_delay or cfg.n_obs_steps != 1:
+            raise ValueError("LIBERO training expects a single observation and no RTC prefix")
+        self.action_dim = cfg.max_action_dim if reduction == "openpi" else cfg.output_features["action"].shape[0]
 
-    def forward(self, inputs):
-        loss, _ = self.policy(inputs)
-        return loss, {}
+    def flow_loss(self, images: list, masks: list, tokens: torch.Tensor, token_mask: torch.Tensor,
+                  actions: torch.Tensor, noise: torch.Tensor, time: torch.Tensor) -> torch.Tensor:
+        """Run a fixed flow draw through both streams, supervising only the configured coordinates."""
+        core = self.policy.model
+        noisy, target, t = make_flow_matching_inputs(actions, noise, time, convention=FlowConvention.NOISE_AT_ONE)
+        prefix, valid, blocks = core.embed_prefix(images, masks, tokens, token_mask)
+        suffix, action_valid, action_blocks, cond = core.embed_suffix(noisy, t)
+        valid = torch.cat((valid, action_valid), dim=1)
+        blocks = torch.cat((blocks, action_blocks), dim=1)
+        attention = prepare_attention_masks_4d(make_att_2d_masks(valid, blocks))
+        (_, hidden), _ = core.paligemma_with_expert(
+            attention_mask=attention, position_ids=valid.cumsum(1) - 1,
+            inputs_embeds=[prefix, suffix], adarms_cond=[None, cond], use_cache=False,
+        )
+        velocity = core.action_out_proj(hidden[:, -actions.shape[1]:].float())
+        error = torch.nn.functional.mse_loss(target, velocity, reduction="none")
+        return error[..., :self.action_dim].mean()
 
-
-class OpenPIObjective(Objective):
-    """Use OpenPI's mean over the entire padded flow target, including inactive motors."""
-
-    def forward(self, inputs):
-        policy = self.policy
-        images, masks = policy._preprocess_images(inputs)
-        actions = policy.prepare_action(inputs)
-        core = policy.model
+    def forward(self, inputs: dict) -> tuple[torch.Tensor, dict]:
+        """Sample a fresh flow per window and keep repeated final actions in the mean."""
+        images, masks = self.policy._preprocess_images(inputs)
+        actions = self.policy.prepare_action(inputs)
+        core = self.policy.model
         noise = core.sample_noise(actions.shape, actions.device)
         time = core.sample_time(actions.shape[0], actions.device)
-        losses = core(images, masks, inputs["observation.language.tokens"],
-                      inputs["observation.language.attention_mask"], actions, noise, time)
-        return losses.mean(), {}
+        loss = self.flow_loss(images, masks, inputs["observation.language.tokens"],
+                              inputs["observation.language.attention_mask"], actions, noise, time)
+        return loss, {}
 
 
 class Recipe:
@@ -95,8 +111,7 @@ class Recipe:
         if not isinstance(self.pre.steps[0], RenameObservationsProcessorStep):
             raise ValueError("Expected the LeRobot observation rename step first")
         self.pre.steps[0] = rename
-        objective = OpenPIObjective if cfg["model_args"].get("loss_reduction") == "openpi" else Objective
-        self.model = objective(policy).to(device).train()
+        self.model = PI05(policy, cfg["model_args"]["loss_reduction"]).to(device).train()
 
     def host_batch(self, samples: list) -> tuple[dict, int]:
         """π0.5 includes the repeated final actions in its native training mean."""

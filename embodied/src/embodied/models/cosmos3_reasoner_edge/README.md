@@ -2,6 +2,8 @@
 
 [独立配方](../../recipes/cosmos3_reasoner_edge.yaml)使用 [NVIDIA VideoPhy-2 任务](https://github.com/NVIDIA/cosmos-framework/blob/b52271d822c7559a255a7874011e6a2e115735fc/docs/training.md#L125-L170)。输入一段视频和物理常识问题，模型自回归生成 1 到 5 的文本评分。训练目标是回答和结束标记的下一词交叉熵。视频只作为输入，不需要机器人轨迹、动作头、VAE 或仿真环境。
 
+[Reasoner.forward](model.py) 将特征送入仓内视觉语言主干，按前一位置的 logits 与下一位置的标签计算交叉熵。条件和补齐标签为 `-100`，仅回答及结束符参与监督。SigLIP2 冻结，投影与语言模型参与更新。
+
 ## 资产与环境
 
 在独立 Python 环境中安装本项目、Transformers、Hugging Face Hub、safetensors、einops、torchvision、PyAV 和 Pillow。仓内实现交替注意力与 MLP，复用 HF SigLIP2、Qwen3-VL 的视频处理和多模态旋转位置编码。训练、续训与导出重载均无需 Cosmos Framework。实测使用 Python 3.12、Transformers 4.57.1、PyTorch 2.10、torch-npu 2.10.0.post7 和 CANN 9.1.0。与使用 Transformers 5 的其他配方分开安装。

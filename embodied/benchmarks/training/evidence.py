@@ -113,8 +113,25 @@ def digest(tensor):
     return h.hexdigest()
 
 
-def frozen_snapshot(model):
-    return {n: digest(p) for n, p in model.named_parameters() if not p.requires_grad}
+def frozen_parameters(model) -> dict:
+    """Use the original Wan checkpoint names for frozen Diffusers VAE tensors."""
+    frozen = {n: p for n, p in model.named_parameters() if not p.requires_grad}
+    if not hasattr(model, "vae_names"):
+        return frozen
+    prefix = "vae." if hasattr(model, "vae") else "video_backbone.vae."
+    remapped = {}
+    for name, param in frozen.items():
+        if name.startswith(prefix):
+            name = prefix + "model." + model.vae_names[name[len(prefix):]]
+        if name in remapped:
+            raise ValueError(f"Duplicate frozen Wan parameter name: {name}")
+        remapped[name] = param
+    return remapped
+
+
+def frozen_snapshot(model) -> dict:
+    """Fingerprint every frozen parameter, including encoders outside the sharded model."""
+    return {name: digest(param) for name, param in frozen_parameters(model).items()}
 
 
 def observe_draws(stack, model, policy):
@@ -145,10 +162,12 @@ def observe_draws(stack, model, policy):
     elif model == "groot_n17":
         head = getattr(getattr(policy, "_groot_model", None), "action_head", None)
         if head is not None:
-            watch(sys.modules[type(head).__module__], "sample_noise", "noise")
+            owner = policy if hasattr(policy, "sample_noise") else sys.modules[type(head).__module__]
+            watch(owner, "sample_noise", "noise")
             watch(head, "sample_time", "time")
     elif model == "fastwam":
         watch(torch, "randn_like", "noise")
+        policy = getattr(policy, "network", policy)
         for branch in ("train_video_scheduler", "train_action_scheduler"):
             watch(getattr(policy, branch, None), "sample_training_t", "time")
     elif model in ("openwam_alpha", "cosmos3_edge"):

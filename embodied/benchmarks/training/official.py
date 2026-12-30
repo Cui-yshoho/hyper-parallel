@@ -78,7 +78,7 @@ def _capture(root, target, steps):
                        **{k: g[k] for k in ("lr", "betas", "eps", "weight_decay")})
                   for g in trainer.optimizer.param_groups]
         _write(root / "groups.json", groups)
-        original = core.forward
+        original = trainer.model.flow_loss
 
         def save_inputs(*args, **kwargs):
             if kwargs or len(args) != (7 if pi else 1):
@@ -87,7 +87,7 @@ def _capture(root, target, steps):
             torch.save(batch, root / "batches" / f"{trainer.step + 1}.pt")
             return original(*args, **kwargs)
 
-        with patch.object(core, "forward", save_inputs):
+        with patch.object(trainer.model, "flow_loss", save_inputs):
             record = world_trace(trainer, plan, folder, trajectory=True)
         _write(folder / "capture.json", dict(steps=record["steps"], scope="shared_model_inputs"))
 

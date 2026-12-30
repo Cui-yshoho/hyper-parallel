@@ -25,6 +25,7 @@ from unittest.mock import patch
 import torch
 
 from .capture import fingerprint
+from .evidence import frozen_parameters
 from .native_trace import Trace
 from .policy_convergence import _split, _write
 
@@ -128,16 +129,7 @@ class Trajectory(Trace):
             self.names = sorted(self.trainable)
             self.parameters = [self.trainable[key] for key in self.names]
             self.manifest = {n: (list(p.shape), str(p.dtype)) for n, p in self.trainable.items()}
-            self.frozen = {n: p for n, p in self.full_model.named_parameters() if not p.requires_grad}
-            if self.model in ("fastwam", "openwam_alpha") and hasattr(self.full_model, "vae_names"):
-                # Diffusers stores the same frozen Wan tensors under different module names.
-                names = self.full_model.vae_names
-                prefix = "vae." if self.model == "fastwam" else "video_backbone.vae."
-                remapped = {(prefix + "model." + names[k[len(prefix):]] if k.startswith(prefix) else k): v
-                            for k, v in self.frozen.items()}
-                if len(remapped) != len(self.frozen):
-                    raise ValueError("Duplicate frozen Wan parameter name")
-                self.frozen = remapped
+            self.frozen = frozen_parameters(self.full_model)
             _write(self.output / "initial.json", dict(trainable=self.manifest,
                    values=state_digests(self.trainable), frozen=state_digests(self.frozen)))
             self.schedule = json.loads((self.output / "schedule.json").read_text())["windows"]

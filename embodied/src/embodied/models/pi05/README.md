@@ -2,6 +2,8 @@
 
 在 LIBERO Spatial 上训练动作专家和投影，冻结 PaliGemma。训练窗口为 50 步。LeRobot 按 7 维动作求均值，OpenPI 按补齐后的 32 维求均值。两条曲线和吞吐分别记录。
 
+[PI05.forward](model.py) 采样噪声和扩散时间，`flow_loss` 按掩码与位置连接视觉语言前缀和动作后缀。噪声位于时间终点，速度目标为噪声减动作。复用 LeRobot 的输入处理、嵌入和联合注意力层，保留单观测、无 RTC 前缀的训练配方。
+
 ## 环境与资产
 
 训练使用 LeRobot `b07adcc5` 的数据集、π0.5 策略和处理器组件、Transformers 5.22.2 和 PaliGemma 分词器。无需 LeRobot 训练脚本或 OpenPI 源码。在 `$ASSET_ROOT` 下准备以下内容。

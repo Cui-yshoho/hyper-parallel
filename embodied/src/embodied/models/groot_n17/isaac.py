@@ -15,10 +15,7 @@
 
 """Numerics for the NVIDIA N1.7 checkpoint trained with Qwen3-VL in Transformers 4.57."""
 
-from functools import wraps
-
 import torch
-from torch.overrides import TorchFunctionMode
 
 
 def position_weights(grid, side, merge):
@@ -51,22 +48,6 @@ def _fp32_patch(_module, _args, output):
     return output.float()
 
 
-class _ActionNoise(TorchFunctionMode):
-    """Use Isaac's randn kernel for the standard-normal action tensor on this thread."""
-
-    def __init__(self, shape):
-        super().__init__()
-        self.shape = shape
-
-    def __torch_function__(self, func, types, args=(), kwargs=None):
-        kwargs = kwargs or {}
-        if (func is torch.normal and not args and kwargs.get("size") == self.shape
-                and kwargs.get("mean") == 0 and kwargs.get("std") == 1
-                and set(kwargs) == {"mean", "std", "size", "device", "dtype"}):
-            return torch.randn(self.shape, device=kwargs["device"], dtype=kwargs["dtype"])
-        return func(*args, **kwargs)
-
-
 def use_isaac_numerics(policy):
     """Keep the checkpoint layout and the LeRobot reader, including its supervised mask."""
     core = policy._groot_model
@@ -76,12 +57,3 @@ def use_isaac_numerics(policy):
             raise ValueError("Unsupported Qwen3-VL position interpolation")
         visual.patch_embed.register_forward_hook(_fp32_patch)
         visual.register_forward_pre_hook(_grid, with_kwargs=True)
-    head = core.action_head
-    forward = head.forward
-
-    @wraps(forward)
-    def sample(backbone_output, action_input):
-        with _ActionNoise(action_input.action.shape):
-            return forward(backbone_output, action_input)
-
-    head.forward = sample

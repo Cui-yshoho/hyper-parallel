@@ -135,9 +135,11 @@ def run(args, cfg, b):
     inputs = {}
 
     def capture(module, args, kwargs):
-        inputs.update({key: value for key, value in kwargs.items() if torch.is_tensor(value)})
+        # The training model owns the labels, while its Qwen backbone receives only features.
+        batch = args[0] if world else kwargs
+        inputs.update({key: value for key, value in batch.items() if torch.is_tensor(value)})
 
-    net.register_forward_pre_hook(capture, with_kwargs=True)
+    (recipe.model if world else net).register_forward_pre_hook(capture, with_kwargs=True)
     torch.manual_seed(1993 + b.rank)
     for step in range(args.steps):
         index = step * b.size + b.rank

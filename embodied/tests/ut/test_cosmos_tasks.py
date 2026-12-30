@@ -18,6 +18,7 @@
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 import torch
@@ -26,7 +27,8 @@ from torch import nn
 from benchmarks.training.reasoner import SDK_DIFF, NVIDIA, digest
 from benchmarks.training.reasoner_report import compare, read_run, report
 from embodied.config import check_assets, load_config
-from embodied.models.cosmos3_generator_edge.model import CaptionedVideos, flow_pair, generation_parameter
+from embodied.models.cosmos3_generator_edge.model import CaptionedVideos, Generator, flow_pair, generation_parameter
+from embodied.models.cosmos3_reasoner_edge.model import Reasoner
 from embodied.models.cosmos3_reasoner_nano.convert import source_key
 from embodied.models.cosmos3_reasoner_nano.model import NanoReasoner
 from embodied.models.registry import get_model
@@ -76,6 +78,37 @@ class TestCosmosTasks(unittest.TestCase):
         sample, velocity = flow_pair(clean, noise, torch.tensor(0.4))
         torch.testing.assert_close(sample - 0.4 * velocity, clean)
         torch.testing.assert_close(sample + 0.6 * velocity, noise)
+
+    def test_answer_gradients(self):
+        """Only predictions immediately preceding valid answer tokens get supervision."""
+        labels = torch.tensor([[-100, -100, 2, 4, -100]])
+        for model in (Reasoner, NanoReasoner):
+            logits = torch.randn(1, 5, 6, requires_grad=True)
+            loss = model.answer_loss(logits, labels)
+            expected = nn.functional.cross_entropy(logits[0, 1:3], labels[0, 2:4])
+            torch.testing.assert_close(loss, expected)
+            loss.backward()
+            self.assertEqual(logits.grad.abs().sum(-1).ne(0).tolist(), [[False, True, True, False, False]])
+
+    def test_video_gradient(self):
+        """The velocity target reaches the generator and leaves the context stream frozen."""
+        class Predictor(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.proj_in = nn.Linear(3, 3)
+                self.context = nn.Linear(3, 3)
+
+            def forward(self, noisy):
+                return SimpleNamespace(sample=[self.proj_in(self.context(noisy))])
+
+        net = Predictor()
+        model = Generator(net)
+        x, target = flow_pair(torch.zeros(2, 3), torch.ones(2, 3), torch.tensor(.25))
+        loss, _ = model(dict(packed=dict(noisy=x), target=target))
+        loss.backward()
+        self.assertTrue(net.proj_in.weight.grad.isfinite().all())
+        self.assertGreater(net.proj_in.bias.grad.abs().sum(), 0)
+        self.assertIsNone(net.context.weight.grad)
 
     def test_video_parameters(self):
         for name in ("proj_in.weight", "layers.3.mlp_moe_gen.up_proj.weight", "layers.0.self_attn.add_q_proj.weight",

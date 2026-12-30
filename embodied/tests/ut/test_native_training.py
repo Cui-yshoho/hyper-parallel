@@ -320,7 +320,7 @@ class TestNative(unittest.TestCase):
             self.assertEqual([row["frame"] for row in trace.sources], [8, 1])
 
     def test_wam_updates(self):
-        """Exercise both native loss calls and the candidate's cached FastWAM bound method."""
+        """Observe raw and encoded inputs across the independent WAM forward boundaries."""
         class Wam(torch.nn.Module):
             def __init__(self):
                 super().__init__()
@@ -333,7 +333,7 @@ class TestNative(unittest.TestCase):
             def build_inputs(self, sample):
                 return dict(actions=sample["action"], states=sample["proprio"])
 
-            def compute_loss(self, actions, states):
+            def compute_loss(self, actions, states, lambda_video=1., lambda_action=1.):
                 video = self.mot(actions).square().mean()
                 action = self.proprio_encoder(states).square().mean()
                 return dict(loss=video + action, loss_video=video, loss_action=action)
@@ -342,15 +342,19 @@ class TestNative(unittest.TestCase):
                 result = self.compute_loss(**self.build_inputs(sample))
                 return result.pop("loss"), result
 
-        class CachedObjective(torch.nn.Module):
+            def forward(self, sample):
+                return self.training_loss(sample)
+
+        class Joint(torch.nn.Module):
+            video_weight = action_weight = 1.
+
             def __init__(self, policy):
                 super().__init__()
-                self.mot = policy.mot
-                self.proprio_encoder = policy.proprio_encoder
-                self.native_loss = policy.training_loss
+                self.architecture = policy
 
-            def forward(self, sample):
-                return self.native_loss(sample)
+            def forward(self, inputs):
+                result = self.architecture.compute_loss(**inputs)
+                return result.pop("loss"), result
 
         from benchmarks.training.native_trace import world_trace
 
@@ -368,7 +372,7 @@ class TestNative(unittest.TestCase):
                 torch.manual_seed(42)
                 policy = Wam()
                 optimizer = torch.optim.AdamW(policy.parameters())
-                model = CachedObjective(policy) if name == "fastwam" else SimpleNamespace(architecture=policy)
+                model = policy if name == "fastwam" else Joint(policy)
                 source = dict(episode=0, frame=0)
 
                 def update():
@@ -376,7 +380,11 @@ class TestNative(unittest.TestCase):
                         fn = model if part == "candidate" else policy.training_loss
                         loss, _ = fn(sample)
                     else:
-                        loss = policy.compute_loss(**policy.prepare_inputs([sample]))["loss"]
+                        inputs = policy.prepare_inputs([sample])
+                        if part == "reference":
+                            loss = policy.compute_loss(**inputs, lambda_video=1., lambda_action=1.)["loss"]
+                        else:
+                            loss, _ = model(inputs)
                     loss.backward()
                     optimizer.step()
                     optimizer.zero_grad()

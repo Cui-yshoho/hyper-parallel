@@ -256,6 +256,11 @@ def compare_native_step(plan, step, left, right, report, previous, samples, atol
 
     for key in ("sources", "inputs", "work", "rng", "frozen", "inactive", "metrics"):
         check(key, left[key], right[key], exact=key not in ("metrics", "inputs"))
+    if "pre_clip" in left or "pre_clip" in right:
+        def gradients(entry):
+            return {k: v["norm"] if atol or rtol else v for k, v in entry.get("pre_clip", {}).items()}
+
+        check("pre_clip", gradients(left), gradients(right))
     _align_names(left["probes"], right["probes"])
     for key in ("shape", "dtype", "initial", "lr", "grad", "delta", "moments", "final"):
         check(key, *({name: item[key] for name, item in entry["probes"].items()}

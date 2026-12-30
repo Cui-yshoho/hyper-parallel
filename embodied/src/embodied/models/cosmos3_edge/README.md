@@ -2,6 +2,8 @@
 
 使用对齐 OpenWAM `single_system/vanilla` 的仓内单系统实现 在 OpenWAM-LIBERO 上联合训练视频与动作。每个窗口输入初始状态、9 帧双相机画布和 32 步动作。理解分支与 VAE 冻结。时间投影保持 FP32，其余训练参数用 BF16。
 
+[EdgeWAM](model.py) 复用 [JointWAM.forward](../openwam_alpha/flow.py) 的加噪、掩码与分项归约。预测使用[单系统主干](backbone.py)，时间投影单独分片。
+
 ## 环境与资产
 
 使用 [Diffusers 6ad35739](https://github.com/huggingface/diffusers/tree/6ad357395d936c4d27347463f938cdbb400a6e59) 的 Cosmos3OmniTransformer 和 Wan VAE，另需 Transformers 5.22.2、LeRobot Dataset、PyAV、Pillow、einops、OmegaConf 和 Accelerate。独立训练、续训与导出重载均无需安装 OpenWAM。历史导出若缺少模型配置，需同时提供下述基座。在 `$ASSET_ROOT` 下准备以下内容。

@@ -40,12 +40,12 @@ def _device(batch):
 class _PiLoss(torch.nn.Module):
     """Receive the already transformed image, text and flow tensors at the model boundary."""
 
-    def __init__(self, core):
+    def __init__(self, model):
         super().__init__()
-        self.core = core
+        self.model = model
 
     def forward(self, inputs):
-        return self.core(*inputs).mean(), {}
+        return self.model.flow_loss(*inputs), {}
 
 
 def _world(root, out, stack, pi, batches):
@@ -62,7 +62,7 @@ def _world(root, out, stack, pi, batches):
         raise ValueError("Replay requires a single device and sequential batches")
     recipe = get_model(cfg["model"])(cfg, backend.device)
     core = recipe.model.policy.model if pi else recipe.model._groot_model
-    model = _PiLoss(core) if pi else recipe.model
+    model = _PiLoss(recipe.model) if pi else recipe.model
 
     def prepare(samples):
         batch, = samples

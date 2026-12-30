@@ -2,6 +2,8 @@
 
 [八卡训练配方](../../recipes/cosmos3_nano.yaml)从 DROID 三个相机和一条指令构建视频、初态与 32 步动作目标。每卡一个窗口，全局 batch 8。文生视频用[独立的 Generator 配方](../cosmos3_generator_edge/README.md)，视频理解用 [Nano Reasoner](../cosmos3_reasoner_nano/README.md)。
 
+[Nano.forward 和 flow_loss](network.py) 在仓内完成双专家计算与视频、动作监督。条件帧误差为零，仍计入时间分母。补齐的动作通道不参与监督。[训练复测](../../../../benchmarks/training/README.md#modeling)记录对照范围和计时。
+
 ## 训练、续训与导出
 
 在 `embodied/` 下安装本项目和基础组件。已验证 PyTorch 2.10.0、torch-npu 2.10.0.post7、Transformers 5.22.2、Diffusers 0.37.0、LeRobot Dataset 与 PyAV。准备下表中的本地资产，可设置 `ASSET_ROOT` 使用默认目录，或通过 `--set` 覆盖路径。训练进程无需 NVIDIA 训练包或源码。
