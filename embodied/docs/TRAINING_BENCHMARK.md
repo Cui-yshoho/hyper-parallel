@@ -6,7 +6,7 @@
 
 训练适配和性能优化覆盖具身模型与世界模型的 PT、SFT。每条基线绑定具体任务和配方。先与开源实现对齐训练精度，再核对该任务的效果，分开记录吞吐、步时和显存。纯视频预测核对固定条件下的预测损失和生成质量。输出动作的策略另做双端闭环评测。单侧调参和控制器试验用于排障，单独保存，不替换跨框架基线。
 
-[现有入口与基线状态](../benchmarks/training/README.md)按配方保存记录。Cosmos3-Nano 的 DROID 对照共用 NVIDIA 执行器，LIBERO 动作微调单独登记。Cosmos3-Edge 的文生视频、OpenWAM 联合训练与视频问答分别建立基线。
+[当前实测](../benchmarks/training/README.md)按任务与实现版本登记。Cosmos3-Nano DROID 已在无 NVIDIA Cosmos Framework 的候选环境完成[八卡独立对照](../benchmarks/training/README.md#nano-standalone)，参考端沿用原生运行记录。共享执行器结果仅供历史追溯。LIBERO 动作微调、视频生成和视频问答分别登记。
 
 **先检查评测本身。** 手工给出双相机窗口的帧序、补齐、动作槽位和归一化预期。正例包含只更新少量位置和参数改名，负例包含梯度翻转、冻结参数改写、非有限值和计时期漏更新。每次改动判定规则后，先跑[回归用例](../tests/ut/test_benchmark_integrity.py)，再用实际训练记录复核影响。日常诊断结果不能直接作为 Agent 的正式成绩。
 
@@ -22,7 +22,7 @@
 | WAM | FastWAM | [官方实现](https://github.com/yuantianyuan01/FastWAM)、[LeRobot](https://huggingface.co/docs/lerobot/fastwam)、LoongForge | 视频采样、双相机拼图、VAE 与文本编码缓存 |
 | 多模态大脑 | [Qwen3-Omni-30B-A3B](https://github.com/QwenLM/Qwen3-Omni) | [ms-swift LoRA SFT](https://github.com/modelscope/ms-swift/blob/main/examples/models/qwen3_omni/transformers.sh) | 训练子模块、音视频采样、有效 token、MoE 负载和长序列 |
 | 纯视频 WM | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/README.md) | [NVIDIA Vision SFT](https://github.com/NVIDIA/cosmos-framework/blob/main/cosmos_framework/configs/base/experiment/sft/vision_sft_edge.py) 的 T2V 子任务，待对齐 | 文本、帧序、归一化、时空位置、噪声、视频目标 |
-| WAM | Cosmos3-Edge、Nano | Edge 对照 OpenWAM，Nano 对照 NVIDIA DROID | 各自核对视频和动作分项损失，标明共享执行器 |
+| WAM | Cosmos3-Edge、Nano | Edge 对照 OpenWAM，Nano 对照 NVIDIA DROID | 独立组批，分别检查视频与动作目标、分项损失和参数更新 |
 | 视频理解 | [Edge / Nano Reasoner](../benchmarks/training/REASONER.md) | 按主干分别核对 VideoPhy-2 配方 | 文本标签、掩码、有效 token、学习率 |
 | 动作条件 WM | Cosmos-Predict2.5 Bridge | NVIDIA 官方配方，候选 | 已知动作只作条件，核对视频预测 |
 
@@ -48,7 +48,22 @@
 
 **独立性检查。** 独立进程仍可能调用同一处理器、损失函数或执行器。报告列出共享部分。对共用处理器手工核对双相机帧号、动作起点和补齐位，对共用损失用小样本核对分母。缺少独立依据时缩小结论范围。
 
-**优先建立纯视频基线。** 两端从相同文本与原始视频各自解码。将 NVIDIA 参考限定为仅以文本为条件的 T2V，记录相对官方混合配方的调整。先确认初始权重映射、可训练参数、裁剪与帧率一致，再固定噪声和扩散时间核对视频损失、梯度及更新。计时恢复在线编码，报告有效视频帧每秒、步时和峰值显存。生成质量另用留出提示词和固定采样设置评估。当前短程导出与采样仅证明链路可用。
+**纯视频基线。** [已有 Diffusers 对照](../benchmarks/training/VIDEO.md)覆盖 100 段视频、短程续训与导出重载，两端共享 VAE、位置构造及主干。补充 NVIDIA 参考时，仅选文本条件 T2V，固定帧序、裁剪、噪声和时间步，复测视频损失、更新、有效帧吞吐与显存。生成质量用留出提示词另测。
+
+<a name="model-step"></a>
+
+### 同一模型的 PyTorch 与 WorldTrainer 更新对照
+
+这是固定输入对照的一种用法。首个任务采用 Fast-WAM。两端使用相同模型源码和初始权重，分别在新进程中执行。PyTorch 样例直接调用模型和优化器，进程不加载 WorldTrainer 或上游训练入口。允许复用模型构建、处理器和参数分组，记录实际导入路径。
+
+| 检查 | 通过条件 |
+| --- | --- |
+| 更新前 | 批次、条件编码、掩码、噪声、时间步和有效计数一致。核对可训练参数、分组顺序和学习率 |
+| 首次更新 | 比较总损失、视频和动作分项、裁剪前梯度与范数、参数变化及 Adam 状态。冻结参数保持不变 |
+| 连续更新 | 沿用该配方已有步数及容差，核对累积、学习率及适用的 EMA。重构后复跑原有续训和导出重载检查 |
+| 外部回归 | 按原基线从原始数据独立取数，对照官方或开源实现，单独计时。报告吞吐、步时和峰值显存 |
+
+两条更新路径共享模型，结果一致仅说明训练调度与更新相符。外部对照仍需独立执行。记录首个差异、检查覆盖范围和缺失证据。八卡 DROID 可直接使用 PyTorch FSDP2 与 DCP，无需降为单卡。
 
 运行前生成逐项差异表。核对全局 batch 等于单个数据并行副本的 micro-batch × 数据并行度 × 累积步数。张量并行卡数不计入样本数。逐项检查权重、归一化统计、样本顺序、数据增强、窗口、可训练参数、损失归约、精度、裁剪、学习率调度、并行策略、重计算和编译选项。配置不支持时记录原因，缺少关键证据的结果不计算对齐加速比。
 

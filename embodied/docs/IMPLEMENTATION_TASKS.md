@@ -8,13 +8,18 @@
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**开发顺序**　先复用成熟组件建立基线，按[模型依赖边界](EMBODIED_RSI.md#model-dependencies)整理公共配置与续训逻辑。Fast-WAM 已解除源码目录依赖，纯视频训练已建立 Diffusers 对照。只有组件限制独立运行或优化时，再逐项改为原生 PyTorch 实现。
+**下一步**　先用 Fast-WAM 验证[同一个模型直接用 PyTorch 和 WorldTrainer 训练](EMBODIED_RSI.md#trainable-model)，再推广到其他任务。表中“独立训练已验证”指运行时已脱离对应上游训练入口，仍可复用声明的模型组件。脱离 WorldTrainer 的验证单独记录。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
 <tbody>
 <tr>
-<td rowspan="5"><strong>具身训练框架</strong></td>
+<td rowspan="6"><strong>具身训练框架</strong></td>
+<td><strong>可训练模型</strong></td>
+<td>提供不依赖 WorldTrainer 的 PyTorch 更新样例</td>
+<td><strong>优先开发</strong>　从 Fast-WAM 开始，把联合前向和损失放入可直接调用的模型，保留冻结边界和权重键。按<a href="EMBODIED_RSI.md#models">各配方计划</a>逐个验收。</td>
+</tr>
+<tr>
 <td><strong>Trainer</strong></td>
 <td>整理 <a href="EMBODIED_RSI.md#unified-trainer">WorldTrainer</a> 更新与续训</td>
 <td><strong>已跑通</strong>　已有分片、裁剪和更新。将模型默认值、资产校验与旧断点规则移回配方，回归参数组、学习率和续训。</td>
@@ -26,8 +31,8 @@
 </tr>
 <tr>
 <td rowspan="2"><strong><a href="EMBODIED_RSI.md#evaluation">推理与评测</a></strong></td>
-<td>核对 GR00T 导出前后的动作，接通 OpenWAM-α 离线预测</td>
-<td><strong>部分验证</strong>　四套模型均已<a href="../src/embodied/evaluation/reload.py">重载</a>，π0.5 和 Fast-WAM 已验证<a href="../src/embodied/evaluation/predict.py">单窗口动作预测</a>。用固定观测核对 GR00T 动作还原和夹爪方向。将 OpenWAM-α 的动作与视频预测接入<a href="../src/embodied/evaluation/errors.py">误差统计</a>。</td>
+<td>核对 GR00T 动作，解除 WAM 闭环对 OpenWAM 的依赖</td>
+<td><strong>部分验证</strong>　保留已有重载和预测结果。替换<a href="../src/embodied/evaluation/wam_libero.py">闭环入口</a>的上游加载与去噪调度，对照固定观测的动作和配对回合。</td>
 </tr>
 <tr>
 <td>运行 GR00T 在 LIBERO Spatial 的多任务评测</td>
@@ -82,18 +87,18 @@
 <tr>
 <td rowspan="3"><strong><a href="EMBODIED_RSI.md#training-benchmark">Training Benchmark</a></strong></td>
 <td><strong>训练入口</strong></td>
-<td>支持外部脚本和 Agent 提交</td>
-<td><strong>部分实现</strong>　保留现有采集工具，将 <a href="../benchmarks/training/worker.py">Worker</a> 的框架名分支移至接入配置，先验证一套外部脚本可独立运行。</td>
+<td>接入 PyTorch 最小样例和外部训练脚本</td>
+<td><strong>待补齐</strong>　复用现有采集工具，在不导入 WorldTrainer 的进程中运行模型。逐步移除 Worker 对框架名称的限制。</td>
 </tr>
 <tr>
 <td><strong>端到端</strong></td>
 <td>独立取数并对照完整训练</td>
-<td><strong>已有记录</strong>　GR00T 已有八卡对照。补纯视频基线及共用处理器的独立样例，固定窗口测预取前后收益。</td>
+<td><strong>已有记录</strong>　保留 GR00T、WAM、视频问答与 Diffusers 文生视频基线。分别复跑各端数据处理，补 NVIDIA 同条件 T2V 对照。</td>
 </tr>
 <tr>
 <td><strong>固定输入</strong></td>
-<td>重放前反向与参数更新</td>
-<td><strong>已有回放</strong>　用固定输入核对组件替换、分片或重计算前后的分项损失、梯度及参数更新。再按<a href="TRAINING_BENCHMARK.md#component-change">同一配方复测端到端表现</a>。</td>
+<td>同一模型对照两条更新路径</td>
+<td><strong>待验收</strong>　按<a href="TRAINING_BENCHMARK.md#model-step">固定输入协议</a>比较 PyTorch 与 WorldTrainer 的分项损失、梯度、参数和优化器状态，再回归官方或开源参考。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
@@ -138,7 +143,7 @@
 </tr>
 <tr>
 <td>发布模型 AGENTS.md、单步样例与贡献指南</td>
-<td><strong>逐项补齐</strong>　注明核心前向、上游组件、权重来源、最小命令及基线。新模型按需拆分处理器和配方文件。</td>
+<td><strong>逐项补齐</strong>　按模型注明直接训练入口、允许复用的组件、资产、卡数及对应实测。沿用已有样例，按需拆分文件。</td>
 </tr>
 </tbody>
 </table>
