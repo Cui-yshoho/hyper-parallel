@@ -101,6 +101,8 @@ class Backend:
                 raise ValueError("No gradients")
             return torch.nn.utils.clip_grad_norm_(params, limit, error_if_nonfinite=True).item()
         self.impl.finish_backward()
+        if hasattr(model, "clip_sharded_gradients"):
+            return model.clip_sharded_gradients(limit)
         grads = [local(p.grad) for p in model.parameters() if p.grad is not None]
         if not grads:
             raise ValueError("No gradients")

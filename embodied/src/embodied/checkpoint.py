@@ -40,6 +40,14 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cfg["model"] == "cosmos3_nano":
+        frequencies = Path(cfg["pretrained"]) / "frequencies.json"
+        if frequencies.is_file():
+            descriptors[frequencies.name] = hashlib.sha256(frequencies.read_bytes()).hexdigest()
+        for root, name in ((cfg["pretrained"], "model/.metadata"),
+                           (cfg["model_args"]["tokenizer_path"], "chat_template.jinja"),
+                           (cfg["data"]["path"], "success/meta/info.json")):
+            descriptors[name] = hashlib.sha256((Path(root) / name).read_bytes()).hexdigest()
     if cfg["model"] in REASONERS:
         for name in ("tokenizer.json", "tokenizer_config.json", "preprocessor_config.json",
                      "video_preprocessor_config.json", "chat_template.jinja", "chat_template.json"):

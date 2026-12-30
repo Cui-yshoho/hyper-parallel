@@ -428,6 +428,40 @@ const measured = {
           ]
         ]
       }
+    },
+    "independent": {
+      "source": "2026-12-30 · NVIDIA b52271d8 · DROID 独立训练",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            164.8741145459935,
+            32426670080
+          ],
+          [
+            167.31129100359976,
+            32426670080
+          ],
+          [
+            158.86658863257617,
+            32426670080
+          ]
+        ],
+        "worldtrainer": [
+          [
+            126.76577685121447,
+            26875407872
+          ],
+          [
+            129.13222470134497,
+            26875407872
+          ],
+          [
+            131.4567733304575,
+            26875407872
+          ]
+        ]
+      }
     }
   },
   "groot_n17": {
@@ -1001,6 +1035,7 @@ const variants=id=>Object.keys(measured[id]||{}).filter(k=>k.startsWith('native/
 const chosen=ids.map(id=>{
   const tracks=measured[id]||{},extra=variants(id);
   if(location.hash==='#'+id && extra.length)return extra[extra.length-1];
+  if(tracks.independent)return 'independent';
   return tracks.official?'official':tracks.native?'native':tracks.reference?'reference':extra[0];
 });
 function value(rows,batch){
@@ -1018,6 +1053,7 @@ function render(){
     const item=measured[id]?.[key],sdk=matchedDriving(id);
     const ref=old?'LeRobot':key==='official'?official[i]:upstream[i];
     const types={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:nano?'8 卡 FSDP2 · 共享执行器':'单卡 · 共享输入',ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
+    if(nano)types.independent='8 卡 FSDP2 · 独立训练';
     if(id==='cosmos3_reasoner_edge')types.reference='单卡 · VideoPhy-2 SFT';
     if(id==='cosmos3_reasoner_nano')types.reference='8 卡 FSDP2 · VideoPhy-2 SFT';
     if(id==='cosmos3_generator_edge')types.reference='单卡 · 文生视频 · 9 帧';
@@ -1036,7 +1072,7 @@ function render(){
     const batch=ddp?16:(nano||id==='cosmos3_reasoner_nano')?8:1;
     const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,nano?8:1);
     const sdkLabel=sdk && sdk.track!==key
-      ? (sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
+      ? (nano?'另测 · 8 卡共享执行器':sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
     return {name:names[i],pick,ref,base,wt,patch,sdkLabel,diff:base&&wt?100*(wt/base-1):null,
       checks:[ddp?'1,500':old?'100':item?.steps??'—',sdk?Number(sdk.max_abs.toPrecision(4)):'—',id==='cosmos3_reasoner_edge'&&item?'复测一致':item||old?'一致':'—',ddp?'18 / 100':old?'0 / 100':'—']};
   });

@@ -8,7 +8,7 @@
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**开发顺序**　先复用成熟组件建立基线，按[模型依赖边界](EMBODIED_RSI.md#model-dependencies)整理公共配置与续训逻辑。优先处理 Fast-WAM 的源码目录依赖，并行补齐纯视频基线。只有组件限制独立运行或优化时，再逐项改为原生 PyTorch 实现。
+**开发顺序**　先复用成熟组件建立基线，按[模型依赖边界](EMBODIED_RSI.md#model-dependencies)整理公共配置与续训逻辑。Fast-WAM 已解除源码目录依赖，纯视频训练已建立 Diffusers 对照。只有组件限制独立运行或优化时，再逐项改为原生 PyTorch 实现。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -51,7 +51,7 @@
 <tr>
 <td rowspan="2"><strong>WM</strong></td>
 <td><a href="../src/embodied/models/cosmos3_generator_edge/README.md">Cosmos3-Edge Generator</a> · 纯视频训练</td>
-<td><strong>独立训练已验证</strong>　<a href="../benchmarks/training/VIDEO.md">Diffusers 100 步对照</a>、续训和导出重载通过。三轮中位数 8.964 帧/秒。NVIDIA 原生训练对照另列。</td>
+<td><strong>独立训练已验证</strong>　<a href="../benchmarks/training/VIDEO.md">Diffusers 100 步对照</a>、续训和导出重载通过。三轮中位数 8.964 帧/秒。该结果只覆盖 Diffusers 训练循环。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/nvidia-cosmos/cosmos-predict2.5/blob/main/docs/post-training_video2world_action.md">Cosmos-Predict2.5</a> · Bridge 视频预测</td>
@@ -68,7 +68,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">Cosmos3-Nano</a> · DROID 策略训练</td>
-<td><strong>专用入口</strong>　<a href="../benchmarks/training/cosmos3_nano.py">八卡对照</a>共用执行器。核对调度、EMA 和裁剪顺序，补独立训练与续训验证。</td>
+<td><strong>独立训练已验证</strong>　仓内双专家通过标准训练入口运行。<a href="../benchmarks/training/README.md#nano-standalone">八卡 100 步对照</a>与 NVIDIA 逐步一致，三轮吞吐中位数 3.098 样本/秒。八卡续训和 DCP 导出重载通过，保留共享执行器记录。</td>
 </tr>
 <tr>
 <td><a href="../src/embodied/models/cosmos3_edge/model.py">Cosmos3-Edge</a> · OpenWAM 联合训练</td>

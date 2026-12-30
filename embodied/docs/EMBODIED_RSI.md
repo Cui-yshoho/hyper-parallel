@@ -77,7 +77,7 @@ embodied/
 │   │   ├── fastwam/
 │   │   ├── cosmos3_generator_edge/ # 纯视频生成
 │   │   ├── cosmos3_edge/           # OpenWAM 联合训练
-│   │   ├── cosmos3_nano/           # NVIDIA DROID 专用路径
+│   │   ├── cosmos3_nano/           # DROID 八卡联合训练
 │   │   ├── cosmos3_reasoner_edge/  # 视频理解
 │   │   └── cosmos3_reasoner_nano/
 │   ├── data/
@@ -214,7 +214,7 @@ with init_backend(cfg["distributed"]) as backend:
 | 梯度裁剪 | 累积完成后由后端按分片布局计算全局范数，裁剪一次 | 裁剪范围及阈值。NVIDIA 已管理的设备组沿用原有归约 |
 | Checkpoint | 保存与恢复参数、优化器、步数和随机状态，校验续训兼容性 | 权重映射、资产清单、旧版本默认值和额外状态。导出权重单独处理 |
 
-当前 `learning_rate(step)` 会为所有参数组写入同一学习率，仅适用于单一曲线。有独立倍率时须逐组验证。Cosmos3-Nano 的 NVIDIA 路径已在内部推进调度器和 EMA 相关回调，迁出前保留原顺序，避免重复更新。
+当前 `learning_rate(step)` 会为所有参数组写入同一学习率，仅适用于单一曲线。有独立倍率时须逐组验证。Cosmos3-Nano 的仓内 AdamW 保留动作头的五倍学习率。每次更新后保存 EMA 和下一步的两组学习率，随优化器一起恢复。
 <a name="model-runtime"></a>
 
 #### Runtime 的使用条件
@@ -400,7 +400,7 @@ flowchart TD
 | [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | α 使用[仓内双专家](../src/embodied/models/openwam_alpha/alpha.py)和 [Wan 编码器](../src/embodied/models/wan/encoders.py)。两者共享组批和按动作、视频、其他模块排序的参数分组。Edge 用 [Diffusers 组件和仓内动作投影](../src/embodied/models/cosmos3_edge/backbone.py)，两者的训练与重载均无需 OpenWAM | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
 | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | Diffusers 加载组件，组批调用私有视频编码、文本与位置构造方法 | 已用 100 段原始视频对照 Diffusers 训练、续训并重载导出结果。优先采用稳定组件接口 |
 | [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Edge 复用 HF SigLIP2，Nano 复用 Qwen3-VL。两者共享仓内 VideoPhy-2 输入处理与学习率计划，均无需 NVIDIA 训练框架 | Edge 对照 NVIDIA，Nano 对照 HF 训练循环与 NVIDIA 处理器、调度器。均已验证逐步学习率、精度、吞吐及续训 |
-| [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | [专用入口](../benchmarks/training/cosmos3_nano.py)复用 NVIDIA 数据、执行器、分片、优化器和裁剪，未走普通注册入口 | 保留共享执行器对照。独立核对一次完整更新及续训状态后，再逐项接管调度和分片 |
+| [Cosmos3-Nano](../src/embodied/models/cosmos3_nano/model.py) · DROID 联合训练 | LeRobot Dataset 读取三相机窗口，Diffusers 编码视频，仓内双专家和训练配方通过普通入口运行 | [八卡逐步对照](../benchmarks/training/cosmos3_nano.py)覆盖自有数据处理、PyTorch FSDP2 和参数更新。共享执行器保留为历史对照 |
 | Cosmos-Predict2.5 · 动作条件 WM | Bridge 使用已知动作预测视频，待接入 | 与无动作输入的文生视频分开评测 |
 
 **先改公共文件中的模型分支。** [config.py](../src/embodied/config.py) 集中了模型参数、驻留选项与资产校验，[checkpoint.py](../src/embodied/checkpoint.py) 还处理 Fast-WAM 旧版 Adam 参数和 OpenWAM 数据描述。先把这些规则移到对应模型目录，公共代码继续负责执行检查。配置预检应能在未安装模型依赖时运行，旧断点仍须拒绝不兼容的参数。
@@ -574,7 +574,7 @@ Agent 先检查退出状态和摘要，再比较窗口标识、监督计数及�
 
 **统一按训练入口接入。** 固定上游版本，在各自环境运行原生脚本，保存配置、补丁和指标。现有 [Worker](../benchmarks/training/worker.py) 内部调用适配代码。后续将启动和采集从框架名判断中分离，具体见[基准方案](TRAINING_BENCHMARK.md)。上游完整工程由原仓维护。
 
-[当前记录](../benchmarks/training/README.md)中，GR00T 与 LeRobot 已有八卡 1,500 步和 100 对闭环回合对照。Isaac-GR00T 和 OpenPI 的输入回放只验证模型更新。Cosmos3-Nano 两侧共用 NVIDIA 执行器，结论限于更新路径。
+[当前记录](../benchmarks/training/README.md)中，GR00T 与 LeRobot 已有八卡 1,500 步和 100 对闭环回合对照。Isaac-GR00T 和 OpenPI 的输入回放只验证模型更新。Cosmos3-Nano 的[独立 DROID 对照](../benchmarks/training/README.md#nano-standalone)涵盖原始数据到优化器更新，未评估策略成功率。
 
 ### 2.2 从训练记录到评测基线
 

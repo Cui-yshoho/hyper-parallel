@@ -182,7 +182,7 @@ def nano_history(root):
 def train(root, steps, warm_start=None, export_steps=(), terminal_probability=0.0):
     """Start from NVIDIA's base or a complete Spatial endpoint with a fresh optimizer."""
     cfg = initialize(CONFIG)
-    from embodied.models.cosmos3_nano.model import CosmosBackend, Recipe
+    from benchmarks.training.adapters.cosmos_droid import CosmosBackend, Recipe
     from embodied.trainer import WorldTrainer
 
     rank, size = dist.get_rank(), dist.get_world_size()

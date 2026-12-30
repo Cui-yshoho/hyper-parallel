@@ -30,7 +30,7 @@ import torch.distributed as dist
 from benchmarks.training import cosmos3_nano as bench
 from benchmarks.training.adapters.cosmos_npu import configure
 from benchmarks.training.drivingsdk import COMMITS
-from embodied.models.cosmos3_nano import model
+from benchmarks.training.adapters import cosmos_droid as model
 
 
 def _initialize(toml):

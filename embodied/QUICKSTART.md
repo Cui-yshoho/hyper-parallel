@@ -29,7 +29,7 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用仓内单系统架构、Diffusers `6ad35739` 的 NVIDIA Transformer 和 VAE，以及本地分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
 
-[Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用独立的八卡 DROID 对照入口。需要 NVIDIA Cosmos Framework、DCP 基座和三相机数据。执行 `python -m benchmarks.training.cosmos3_nano --help` 查看选项。
+[Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用 `torchrun --standalone --nproc-per-node=8 -m embodied.train cosmos3_nano` 进行 DROID 联合训练。准备 DCP 基座、分词器、Wan2.2 VAE 和三相机数据。只有复跑 NVIDIA 参考端时才需要 Cosmos Framework。
 
 将 `ASSET_ROOT` 指向已有资产的公共父目录。可按 [GR00T 配方说明](src/embodied/models/groot_n17/README.md) 和 [OpenWAM 配方说明](src/embodied/models/openwam_alpha/README.md) 准备以下目录。
 

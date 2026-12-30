@@ -11,7 +11,7 @@
 | [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | 独立实现与 NVIDIA 对齐，三轮中位数 0.767 样本/秒。保留原版首次偏差记录。DrivingSDK 仅供性能参考 |
 | [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧 | 三轮中位数 0.996 段/秒，8.964 帧/秒 |
 | [Cosmos3-Nano Reasoner](VIDEO.md) · 视频问答 | Qwen3-VL 八卡，800 条对话、100 步逐步一致 | 参考端使用 NVIDIA 处理器和调度，两端共用 PyTorch FSDP2 |
-| Cosmos3-Nano · DROID | [八卡共享执行器](#nano-droid)在初始化修正后复核 100 步 | 已按修正后的初始化重测三轮 |
+| Cosmos3-Nano · DROID | [八卡独立训练](#nano-standalone)与 NVIDIA 逐步核对 100 步 | 保留[共享执行器](#nano-droid)历史结果与 DrivingSDK 性能参考 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
 世界模型训练适配与性能优化按任务建立基线。纯视频预测核对视频窗口、条件帧、噪声、扩散时间、视频损失和参数更新，记录有效帧吞吐、步时和峰值显存，策略成功率不适用。面板将文生视频与视频问答、DROID 联合训练单独列出。
@@ -128,6 +128,28 @@ python -m benchmarks.training.cosmos3_nano --accuracy-steps 100 --output outputs
 python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HEAD)" \
   --output outputs/EmbodiedBench.html outputs/gr-replay outputs/pi-replay outputs/edge-bench outputs/droid-bench
 ```
+
+<a id="nano-standalone"></a>
+### Cosmos3-Nano 独立 DROID 训练 · 2026-12-30
+
+使用[独立配方](../../src/embodied/models/cosmos3_nano/README.md)和 [NVIDIA b52271d8](https://github.com/NVIDIA/cosmos-framework/tree/b52271d822c7559a255a7874011e6a2e115735fc) 的 DROID 实现。保留 12 月 28 日原生参考端的逐卡记录与计时，候选端改为仓内数据处理、双专家、分片与优化器。在无 Cosmos Framework 包或源码的环境中使用 PyTorch 2.10.0、torch-npu 2.10.0.post7、LeRobot Dataset、Diffusers Wan2.2 编码器和 HF 分词器。
+
+在 8 张 Ascend 910 上使用 PyTorch FSDP2、全局 batch 8、种子 42 和确定性算法。沿用 27 条轨迹的数据切片，每卡每步一组三相机视频、提示和 32 步动作目标。第 1、100 步总损失为 26.365686、1.346688。对照 800 组输入及每步每卡 410 个可训练参数分片，共核验 328,000 组梯度、权重和 Adam 两阶矩抽样。总损失、分项损失、梯度范数及全部抽样均逐步一致，绝对和相对容差均为 0。此检查不覆盖完整权重的跨框架逐元素比较、长期收敛或策略成功率。
+
+排查中，Wan 的 4 帧默认分块、旋转频率和扩散强度的计算设备、投影前的填充位、动作投影的梯度累加方式都会影响结果。最终采用 1、24、8 帧编码，保留填充位参与投影并在注意力中隔离，按原配方在设备上计算频率与时间偏移，使用 PyTorch grouped_mm。两端使用相同的基座 DCP，独立初始化动作投影与模态嵌入。
+
+每轮从同一基座启动，预热 10 步后计时 50 步。每卡计入原始数据解码、VAE 编码、梯度规约、裁剪和模型更新。800 份精度记录与三轮计时分开采集。每轮核实各卡更新计数从 10 到 60，核对 400 个样本的帧数、像素数、动作步数和提示长度。以最慢卡的窗口耗时计算吞吐，峰值分配显存取全部卡与轮次的最大值。
+
+| 实现 | 三轮 50 步耗时（秒） | 样本/秒 | 毫秒/步 | GiB/卡 |
+|---|---|---:|---:|---:|
+| NVIDIA 原生训练步骤 · 12 月 28 日 | 164.874、167.311、158.867 | 2.426 | 3297.5 | 30.200 |
+| WorldTrainer 独立训练 · 12 月 30 日 | 126.766、129.132、131.457 | 3.098 | 2582.6 | 25.030 |
+
+本次中位吞吐较历史参考高 27.7%，每卡峰值低 5.170 GiB。两端硬件型号、PyTorch、DCP 元数据、初始化频率及训练量一致。运行时间不同，节点有并行作业，不能把差值直接归因于某个优化。面板保留原有[共享执行器及 DrivingSDK 记录](#training-performance-1228)，不将其作为本轮独立候选的复测。
+
+另用常规入口开启确定性算法，对比连续两步与第 1 步保存后重启进程再训练一步。各卡 807 个模型张量、1,640 个优化器状态张量（包含 EMA）、参数组、随机状态、逐步损失、梯度范数和窗口编号均一致。另起八卡进程、更换初始化种子后重载导出的 DCP，逐元素核对每卡全部 807 个张量和两组频率签名。导出是本项目 DROID 训练权重，不包含视觉问答头或独立的仿真部署包。
+
+[复跑说明](../../src/embodied/models/cosmos3_nano/README.md)中，`--standalone-python` 指定独立候选端，参考端保留自己的源码目录与依赖。共享执行器仍可用原命令复现。
 
 <a id="vla-standalone"></a>
 ### GR00T 和 π0.5 独立训练 · 2026-12-30

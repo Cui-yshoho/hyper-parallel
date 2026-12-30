@@ -14,7 +14,7 @@
 | [Cosmos3-Nano Reasoner](src/embodied/models/cosmos3_reasoner_nano/README.md) | VideoPhy-2 视频问答 SFT，八卡 FSDP2 | [HF Qwen3-VL、NVIDIA 处理器与调度](benchmarks/training/VIDEO.md) |
 | [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) | 独立文生视频训练与导出 | [Diffusers Cosmos3OmniPipeline](benchmarks/training/VIDEO.md) |
 | [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) | OpenWAM-LIBERO 单系统联合训练 | OpenWAM |
-| [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) | DROID 八卡联合训练 | NVIDIA Cosmos Framework 共享执行器 |
+| [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) | DROID 八卡联合训练 | [NVIDIA Cosmos Framework 独立对照](benchmarks/training/README.md#nano-standalone)，保留共享执行器记录 |
 
 | 用途 | 版本与范围 |
 | --- | --- |

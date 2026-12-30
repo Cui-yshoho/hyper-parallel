@@ -1,0 +1,10 @@
+model: cosmos3_nano
+pretrained: ${ASSET_ROOT}/hf_weights/Cosmos3-Nano-DCP
+model_args:
+  wan_path: ${ASSET_ROOT}/hf_weights/Wan2.2-TI2V-5B
+  tokenizer_path: ${ASSET_ROOT}/hf_weights/Cosmos3-Nano/text_tokenizer
+data:
+  path: ${ASSET_ROOT}/data/benchmark_slices/first_complete/droid_plus_lerobot_640x360_20260412
+distributed: {backend: torch, device: npu, strategy: fsdp2}
+training: {steps: 60, micro_batch: 1, accumulation: 1, seed: 42, shuffle: false}
+output_dir: outputs/cosmos3_nano

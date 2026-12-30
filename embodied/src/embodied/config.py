@@ -87,6 +87,7 @@ def load_config(source: str, overrides: list[str]) -> dict:
                                                 "chunk_size": 40, "numerics": "lerobot"},
                       "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"},
                       "fastwam": {"wan_path": "", "adam_beta2": 0.95},
+                      "cosmos3_nano": {"wan_path": "", "tokenizer_path": ""},
                       "cosmos3_generator_edge": {"frames": 9, "height": 192, "width": 320, "lr": 1e-5},
                       "cosmos3_edge": {"video_weight": 1.0, "action_weight": 1.0},
                       "openwam_alpha": {"video_weight": 1.0, "action_weight": 1.0}}
@@ -112,6 +113,12 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "cosmos3_nano":
+        if (train["micro_batch"] != 1 or train["accumulation"] != 1 or train["shuffle"]
+                or train["steps"] > 100000 or cfg["loader"]["async_h2d"]
+                or cfg["distributed"] != dict(device="npu", backend="torch", strategy="fsdp2")):
+            raise ValueError("DROID requires NPU torch FSDP2, one ordered window per rank, "
+                             "synchronous transfer and at most 100000 steps")
     if model == "cosmos3_generator_edge":
         args = cfg["model_args"]
         if train["micro_batch"] != 1:
@@ -173,16 +180,20 @@ def check_assets(cfg: dict) -> None:
     required = {"pretrained": cfg["pretrained"], "data.path": cfg["data"].get("path")}
     if cfg["model"] == "groot_n17":
         required["model_args.processor_path"] = cfg["model_args"].get("processor_path")
-    if cfg["model"] == "pi05":
+    if cfg["model"] in ("pi05", "cosmos3_nano"):
         required["model_args.tokenizer_path"] = cfg["model_args"]["tokenizer_path"]
-    if cfg["model"] == "fastwam":
+    if cfg["model"] in ("fastwam", "cosmos3_nano"):
         required["model_args.wan_path"] = cfg["model_args"]["wan_path"]
     missing = [f"{k}={v}" for k, v in required.items() if not v or not Path(v).is_dir()]
     for key, value in required.items():
         if not value or not Path(value).is_dir():
             continue
         root = Path(value)
-        if cfg["model"] in REASONERS:
+        if cfg["model"] == "cosmos3_nano":
+            files = {"pretrained": ["model/.metadata"], "data.path": ["success/meta/info.json"],
+                     "model_args.wan_path": ["Wan2.2_VAE.pth"],
+                     "model_args.tokenizer_path": ["tokenizer.json", "tokenizer_config.json", "chat_template.jinja"]}[key]
+        elif cfg["model"] in REASONERS:
             files = ["meta.json"] if key == "data.path" else _reasoner_files(root, cfg["model"])
         elif cfg["model"] == "cosmos3_generator_edge":
             if key == "data.path":

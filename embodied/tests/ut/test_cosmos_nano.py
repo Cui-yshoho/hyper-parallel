@@ -30,7 +30,7 @@ class TestCosmosNano(unittest.TestCase):
 
     def test_materialization_and_reload(self):
         """Exercise both checkpoint kinds after to_empty, including nonpersistent frequencies."""
-        from embodied.models.cosmos3_nano.model import initialize_and_restore
+        from benchmarks.training.adapters.cosmos_droid import initialize_and_restore
 
         class Network(torch.nn.Module):
             def __init__(self):
@@ -74,7 +74,7 @@ class TestCosmosNano(unittest.TestCase):
 
     def test_invalid_frequencies(self):
         """Reject missing, uninitialized and incorrectly cast rotary or timestep buffers."""
-        from embodied.models.cosmos3_nano.model import frequency_signature
+        from embodied.models.cosmos3_nano.network import frequency_signature
 
         net = torch.nn.Module()
         net.register_buffer("inv_freq", torch.tensor([1., 0.1]), persistent=False)
@@ -157,7 +157,7 @@ class TestCosmosNano(unittest.TestCase):
 
     def test_trained_restore_includes_action_head(self):
         """A warm start must ignore exclusions intended only for the base checkpoint."""
-        from embodied.models.cosmos3_nano.model import restore
+        from benchmarks.training.adapters.cosmos_droid import restore
 
         pipeline = SimpleNamespace(net=torch.nn.Module(), config=SimpleNamespace(ema=SimpleNamespace(enabled=False)))
         pipeline.net.action2llm = torch.nn.Linear(3, 2, bias=False)
@@ -174,7 +174,7 @@ class TestCosmosNano(unittest.TestCase):
 
     def test_packed_rank_assignment(self):
         """Avoid accidental reshuffling of already partitioned NVIDIA windows."""
-        from embodied.models.cosmos3_nano.model import PackedWindows
+        from benchmarks.training.adapters.cosmos_droid import PackedWindows
 
         with patch("torch.distributed.get_rank", return_value=3), \
                 patch("torch.distributed.get_world_size", return_value=8):
@@ -189,7 +189,7 @@ class TestCosmosNano(unittest.TestCase):
 
     def test_base_restore_keeps_action_initialization(self):
         """Load all shared layers and keep newly initialized action weights untouched."""
-        from embodied.models.cosmos3_nano.model import restore
+        from benchmarks.training.adapters.cosmos_droid import restore
 
         pipeline = SimpleNamespace(net=torch.nn.Module(), config=SimpleNamespace(ema=SimpleNamespace(enabled=False)))
         pipeline.net.action2llm = torch.nn.Linear(3, 2, bias=False)

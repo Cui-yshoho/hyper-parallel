@@ -125,7 +125,7 @@ class NanoPolicy:
         if not (path / "model/.metadata").is_file():
             raise FileNotFoundError("Missing DCP model metadata")
         cfg = initialize(CONFIG, inference=True)
-        from embodied.models.cosmos3_nano.model import initialize_and_restore
+        from benchmarks.training.adapters.cosmos_droid import initialize_and_restore
         from cosmos_framework.utils.lazy_config import instantiate
 
         pipeline = instantiate(cfg.model)

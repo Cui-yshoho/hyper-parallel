@@ -36,6 +36,23 @@ def _read(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _check_nano_step(evidence):
+    """Require all supervised inputs and the four samples from every trainable shard."""
+    def valid_tensor(x):
+        return bool(x.get("shape") and x.get("dtype") and re.fullmatch("[0-9a-f]{64}", x.get("sha256", "")))
+
+    probes, inputs = evidence["probes"], evidence["inputs"]
+    if (set(inputs) != {"video", "action", "text_token_ids"}
+            or any(not valid_tensor(item[0][0]) for item in inputs.values())
+            or inputs["video"][0][0]["shape"] != [3, 33, 544, 736]
+            or inputs["action"][0][0]["shape"] != [33, 64]
+            or set(evidence["metrics"]) != {"loss", "loss_video", "loss_action", "grad_norm"}
+            or any(not 0 <= value < float("inf") for value in evidence["metrics"].values())
+            or len(probes) != 410 or any(set(probe) != {"weight", "grad", "first", "second"}
+                                       or not all(map(valid_tensor, probe.values())) for probe in probes.values())):
+        raise ValueError("Incomplete DROID input, loss or optimizer probes")
+
+
 def _nano(root: Path) -> tuple:
     """Recompute the eight-rank DROID result from all raw step and timing records."""
     plan = _read(root / "plan.json")
@@ -48,7 +65,7 @@ def _nano(root: Path) -> tuple:
             or plan["measurement"] != dict(mode="end_to_end_online", warmup=10, updates=50, repeats=3)):
         raise ValueError("Expected the complete eight-rank DROID panel plan")
     gate = _read(root / "accuracy/accuracy.json")
-    if (gate["scope"] != "shared_executor" or gate["status"] != "sampled_match"
+    if (gate["scope"] not in ("shared_executor", "independent") or gate["status"] != "sampled_match"
             or type(gate["steps"]) is not int or gate["steps"] < PUBLISH_STEPS
             or gate["atol"] != 0 or gate["rtol"] != 0 or not gate["environment"]["deterministic"]
             or gate.get("distinct_ranks") is not True):
@@ -62,6 +79,8 @@ def _nano(root: Path) -> tuple:
                     or evidence.get("frequencies") != gate["environment"].get("frequencies")
                     or evidence != _read(paths[1])):
                 raise ValueError(f"DROID divergence on rank {rank} step {step}")
+            if gate["scope"] == "independent":
+                _check_nano_step(evidence)
             batch = evidence["inputs"]
             signatures[step].add(json.dumps([batch["video"], batch["action"]], sort_keys=True))
     if any(len(keys) != 8 for keys in signatures.values()):
@@ -74,6 +93,11 @@ def _nano(root: Path) -> tuple:
         for repeat in raw:
             for row in repeat:
                 optimizer = row["optimizer"]
+                if gate["scope"] == "independent" and (
+                        optimizer["active"] != 410 or optimizer["groups"] != 2
+                        or any(item["frames"] != 33 or item["pixels"] != 33 * 544 * 736
+                               or item["action_steps"] != 32 or item["prompt_tokens"] <= 0 for item in row["work"])):
+                    raise ValueError("Incomplete DROID optimizer or supervision")
                 if (row["environment"] != gate["environment"] or optimizer["start"] != 10
                         or optimizer["end"] != 60 or optimizer["changed"] <= 0 or len(row["work"]) != 50):
                     raise ValueError("Unverified DROID update window")
@@ -82,7 +106,8 @@ def _nano(root: Path) -> tuple:
         if summary != comparison[name] or any(window != work[0] for window in work):
             raise ValueError("DROID measurements or supervision differ")
         runs[key] = [[row["elapsed_s"], row["peak_allocated_bytes"]] for row in summary["runs"]]
-    return "cosmos3_nano", "reference", dict(steps=gate["steps"], runs=runs)
+    track = "independent" if gate["scope"] == "independent" else "reference"
+    return "cosmos3_nano", track, dict(steps=gate["steps"], runs=runs)
 
 
 def measure(root: Path) -> tuple:

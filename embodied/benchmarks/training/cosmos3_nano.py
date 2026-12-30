@@ -53,13 +53,18 @@ def _check_distinct(inputs):
         raise ValueError("Repeated video/action window across data-parallel ranks")
 
 
-def _snapshot(recipe):
+def _snapshot(recipe, trainer=None):
     """Probe every active parameter shard and both Adam moments without gathering the model."""
-    state = {p: entry for opt in recipe.update.inner for p, entry in opt.state.items()}
+    if trainer is None:
+        state = {p: entry for opt in recipe.update.inner for p, entry in opt.state.items()}
+    else:
+        state = {p: trainer.optimizer.state[view] for p, view in trainer.shards}
     result = {}
     for name, p in recipe.model.named_parameters():
         if not p.requires_grad:
             continue
+        if trainer is not None:
+            name = "pipeline.net." + name.replace("time_embedder.", "time_embedder._checkpoint_wrapped_module.")
         entry = state.get(p, {})
         values = {"weight": p, "grad": p.grad, "first": entry.get("exp_avg"), "second": entry.get("exp_avg_sq")}
         result[name] = {k: fingerprint(_sample(v)) for k, v in values.items() if v is not None}
@@ -99,48 +104,92 @@ def _reference(recipe, rank, step, *, device=None):
     return dict(metrics, grad_norm=norm.item())
 
 
-def _worker(root, name, diagnostic, warmup, updates):
-    cfg = initialize(CONFIG)
-    from embodied.models.cosmos3_nano.model import CosmosBackend, Recipe
+def _standalone(checkpoint, steps):
+    """Build the normal training recipe in a process with no NVIDIA source tree."""
+    from embodied.config import check_assets, load_config
+    from embodied.distributed.backend import Backend
+    from embodied.models.cosmos3_nano.network import frequency_signature
+    from embodied.models.registry import get_model
     from embodied.trainer import WorldTrainer
 
+    if Path(os.environ["WAN_VAE_PATH"]).name != "Wan2.2_VAE.pth":
+        raise ValueError("Use the Wan2.2_VAE.pth file required by the standalone recipe")
+    cfg = load_config("cosmos3_nano", [
+        f"pretrained={checkpoint}", f"training.steps={steps}", "data.path=" + os.environ["DROID_ROOT"],
+        f"model_args.wan_path={Path(os.environ['WAN_VAE_PATH']).parent}",
+        f"model_args.tokenizer_path={Path(os.environ['COSMOS_CKPT']) / 'text_tokenizer'}",
+    ])
+    check_assets(cfg)
+    backend = Backend(cfg["distributed"])
+    dist.init_process_group("hccl")
+    recipe = get_model(cfg["model"])(cfg, backend.device)
+    trainer = WorldTrainer(cfg, recipe, backend)
+    if "cosmos_framework" in sys.modules:
+        raise RuntimeError("Unexpected NVIDIA training framework in the independent worker")
+    return recipe, trainer, frequency_signature(recipe.model)
+
+
+def _worker(root, name, diagnostic, warmup, updates, standalone=False):
+    steps = warmup + updates
+    checkpoint = Path(os.environ["BASE_CHECKPOINT_PATH"])
+    if standalone:
+        _seed(42)
+        torch.use_deterministic_algorithms(True)
+        recipe, trainer, frequencies = _standalone(checkpoint, steps)
+        backend, update = trainer.backend, trainer.optimizer
+    else:
+        cfg = initialize(CONFIG)
+        from benchmarks.training.adapters.cosmos_droid import CosmosBackend, Recipe
+        from embodied.trainer import WorldTrainer
+
+        _seed(42)
+        torch.use_deterministic_algorithms(True)
+        recipe = Recipe(cfg, steps, checkpoint)
+        backend, update, frequencies = CosmosBackend(recipe), recipe.update, recipe.frequencies
+        if name == "worldtrainer":
+            settings = dict(steps=steps, micro_batch=1, accumulation=1, shuffle=False, seed=42, max_grad_norm=1.0)
+            trainer = WorldTrainer(dict(training=settings, output_dir=str(root)), recipe, backend)
     if dist.get_world_size() != 8:
         raise ValueError("The DROID plan uses eight ranks")
     rank = dist.get_rank()
-    _seed(42)
-    torch.use_deterministic_algorithms(True)
-    steps = warmup + updates
-    checkpoint = Path(os.environ["BASE_CHECKPOINT_PATH"])
-    recipe = Recipe(cfg, steps, checkpoint)
-    if any(x != recipe.frequencies for x in CosmosBackend(recipe).gather(recipe.frequencies)):
+    if any(x != frequencies for x in backend.gather(frequencies)):
         raise ValueError("Different Nano frequency buffers across ranks")
-    settings = dict(steps=steps, micro_batch=1, accumulation=1, shuffle=False, seed=42, max_grad_norm=1.0)
-    if name == "worldtrainer":
-        trainer = WorldTrainer(dict(training=settings, output_dir=str(root)), recipe, CosmosBackend(recipe))
-    evidence = {"frequencies": recipe.frequencies}
+    evidence = {"frequencies": frequencies}
     proof = WindowProof(dict(measurement=dict(warmup=warmup, updates=updates)))
-    iterator = recipe.dataset.iterator
 
-    def observed():
-        for index, sample in enumerate(iterator):
-            if diagnostic:
-                evidence["inputs"] = fingerprint({k: sample[k] for k in ("video", "action", "text_token_ids")})
-                _check_distinct(evidence["inputs"])
-            elif index >= warmup:
-                video, = sample["video"][0]
-                action, = sample["action"][0]
-                tokens, = sample["text_token_ids"][0]
-                if video.shape[1] != 33 or action.shape != (33, 64):
-                    raise ValueError("Incomplete DROID window")
-                proof.work.append(dict(frames=video.shape[1], pixels=video.numel() // 3,
-                                       action_steps=action.shape[0] - 1, prompt_tokens=tokens.numel()))
-            yield sample
+    def record(index, video, action, tokens):
+        if diagnostic:
+            evidence["inputs"] = fingerprint(dict(video=[[video]], action=[[action]], text_token_ids=[[tokens]]))
+            _check_distinct(evidence["inputs"])
+        elif index >= warmup:
+            if video.shape[1] != 33 or action.shape != (33, 64):
+                raise ValueError("Incomplete DROID window")
+            proof.work.append(dict(frames=video.shape[1], pixels=video.numel() // 3,
+                                   action_steps=action.shape[0] - 1, prompt_tokens=tokens.numel()))
 
-    recipe.dataset.iterator = observed()
+    if standalone:
+        prepare = recipe.batch
+
+        def observed_batch(samples):
+            sample, = samples
+            record(sample["step"], sample["video"], sample["action"], sample["text_token_ids"])
+            return prepare(samples)
+
+        recipe.batch = observed_batch
+    else:
+        iterator = recipe.dataset.iterator
+
+        def observed():
+            for index, sample in enumerate(iterator):
+                ((video,),), ((action,),), ((tokens,),) = (sample[k] for k in ("video", "action", "text_token_ids"))
+                record(index, video, action, tokens)
+                yield sample
+
+        recipe.dataset.iterator = observed()
     for step in range(steps):
         if step == warmup:
             if not diagnostic:
-                proof.boundary(step, recipe.update)
+                proof.boundary(step, update)
             torch.npu.synchronize()
             torch.npu.reset_peak_memory_stats()
             dist.barrier()
@@ -149,7 +198,7 @@ def _worker(root, name, diagnostic, warmup, updates):
         metrics = trainer.update() if name == "worldtrainer" else _reference(recipe, rank, step)
         if diagnostic:
             evidence["metrics"] = {k: metrics[k] for k in ("loss", "loss_video", "loss_action", "grad_norm")}
-            evidence["probes"] = _snapshot(recipe)
+            evidence["probes"] = _snapshot(recipe, trainer if standalone else None)
             path = root / f"rank-{rank}-step-{step + 1}.json"
             path.write_text(json.dumps(evidence, allow_nan=False), encoding="utf-8")
             if name == "worldtrainer":
@@ -168,20 +217,20 @@ def _worker(root, name, diagnostic, warmup, updates):
     result["environment"] = dict(
         torch=str(torch.__version__), device=torch.npu.get_device_name(rank),
         dcp_metadata=hashlib.sha256((checkpoint / "model/.metadata").read_bytes()).hexdigest(),
-        config=hashlib.sha256(CONFIG.read_bytes()).hexdigest(), seed=42, frequencies=recipe.frequencies,
+        config=hashlib.sha256(CONFIG.read_bytes()).hexdigest(), seed=42, frequencies=frequencies,
         deterministic=torch.are_deterministic_algorithms_enabled(),
     )
     if not result["environment"]["deterministic"]:
         raise RuntimeError("DROID deterministic algorithms were disabled")
     if not diagnostic:
-        proof.finish(recipe.update, result)
+        proof.finish(update, result)
         if not result["optimizer"]["changed"]:
             raise ValueError("No measured optimizer change")
     (root / f"rank-{rank}.json").write_text(json.dumps(result, allow_nan=False), encoding="utf-8")
     dist.destroy_process_group()
 
 
-def _launch(root, name, diagnostic, warmup, updates):
+def _launch(root, name, diagnostic, warmup, updates, standalone_python=None):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=False)
     command = [sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node=8",
@@ -190,8 +239,17 @@ def _launch(root, name, diagnostic, warmup, updates):
     if diagnostic:
         command.append("--accuracy")
     env = dict(os.environ, TORCH_COMPILE_DISABLE="1", TORCHDYNAMO_DISABLE="1", PYTHONHASHSEED="42")
+    cwd = None
+    if standalone_python and name == "worldtrainer":
+        command[0] = str(standalone_python.absolute())
+        command.append("--independent-worker")
+        cwd = Path(__file__).resolve().parents[2]
+        env["PYTHONPATH"] = os.pathsep.join([str(cwd), str(cwd / "src")])
+        env["PYTHONNOUSERSITE"] = "1"
+        for key in ("COSMOS_CKPT", "BASE_CHECKPOINT_PATH", "WAN_VAE_PATH", "DROID_ROOT"):
+            env[key] = str(Path(env[key]).absolute())
     with (directory / "run.log").open("x", encoding="utf-8") as log:
-        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, env=env)
+        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, env=env, cwd=cwd)
     return [json.loads((directory / f"rank-{i}.json").read_text(encoding="utf-8")) for i in range(8)]
 
 
@@ -204,11 +262,15 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--accuracy", action="store_true", help="Run only the alignment check")
     parser.add_argument("--accuracy-steps", type=int, default=2)
+    parser.add_argument("--standalone-python", type=Path, help="Run WorldTrainer in an independent Python environment")
+    parser.add_argument("--independent-worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", choices=BACKENDS, help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.output.resolve()
+    if args.independent_worker and args.worker != "worldtrainer":
+        parser.error("--independent-worker is for the WorldTrainer worker")
     if args.worker:
-        _worker(root, args.worker, args.accuracy, args.warmup, args.updates)
+        _worker(root, args.worker, args.accuracy, args.warmup, args.updates, args.independent_worker)
         return
     if args.accuracy_steps < 2:
         parser.error("Expected at least two alignment updates")
@@ -228,12 +290,13 @@ def main():
     (root / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     environment = None
     for name in BACKENDS:
-        records = _launch(root / "accuracy", name, True, 0, args.accuracy_steps)
+        records = _launch(root / "accuracy", name, True, 0, args.accuracy_steps, args.standalone_python)
         if environment is None:
             environment = records[0]["environment"]
         if any(row["environment"] != environment for row in records):
             raise ValueError("DROID checkpoint or runtime changed during alignment")
-    gate = dict(status="sampled_match", scope="shared_executor", distinct_ranks=True, steps=args.accuracy_steps,
+    scope = "independent" if args.standalone_python else "shared_executor"
+    gate = dict(status="sampled_match", scope=scope, distinct_ranks=True, steps=args.accuracy_steps,
                 atol=0, rtol=0, environment=environment, quality_verified=False)
     (root / "accuracy/accuracy.json").write_text(json.dumps(gate, indent=2), encoding="utf-8")
     print(f"Cosmos3-Nano DROID matched {args.accuracy_steps} updates on eight ranks", flush=True)
@@ -242,7 +305,7 @@ def main():
     runs = {name: [] for name in BACKENDS}
     for repeat in range(args.repeats):
         for name in BACKENDS:
-            records = _launch(root / "performance" / str(repeat), name, False, args.warmup, args.updates)
+            records = _launch(root / "performance" / str(repeat), name, False, args.warmup, args.updates, args.standalone_python)
             if any(row["environment"] != environment for row in records):
                 raise ValueError("DROID checkpoint or runtime changed after alignment")
             runs[name].append(records)

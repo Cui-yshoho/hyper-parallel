@@ -18,7 +18,8 @@
 from importlib import import_module
 
 
-MODELS = {"cosmos3_generator_edge": "cosmos3_generator_edge.model",
+MODELS = {"cosmos3_nano": "cosmos3_nano.model",
+          "cosmos3_generator_edge": "cosmos3_generator_edge.model",
           "cosmos3_reasoner_nano": "cosmos3_reasoner_nano.model",
           "cosmos3_reasoner_edge": "cosmos3_reasoner_edge.model",
           "groot_n17": "groot_n17.model", "openwam_alpha": "openwam_alpha.model",
