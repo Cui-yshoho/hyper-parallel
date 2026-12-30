@@ -157,11 +157,11 @@ python -m benchmarks.training.suite --device npu --spatial --models fastwam open
 python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --output outputs/both
 python -m benchmarks.training.suite --device npu --spatial --models openwam_alpha --resident-encoders text_encoder vae --loader '{num_workers: 2, prefetch_factor: 1}' --output outputs/prefetch
 python -m benchmarks.training.suite --device npu --spatial --models fastwam --resident-encoders text_encoder --loader '{num_workers: 2, prefetch_factor: 1}' --output outputs/fast-prefetch
-python -m benchmarks.training.panel --merge --variant '常驻 + 预取' --source "$(git rev-parse --short HEAD)" --output outputs/fastwam.html outputs/fast-prefetch/fastwam
+python -m benchmarks.training.panel --merge --source "$(git rev-parse --short HEAD)" --output outputs/fastwam.html outputs/fast-prefetch/fastwam
 python -m benchmarks.training.panel --source "$(git rev-parse --short HEAD)" --output outputs/resident.html outputs/text/fastwam outputs/both/openwam_alpha
 ```
 
-`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。原生训练结果可用 `--variant` 命名，配合 `--merge` 将新配置加入同一行的下拉菜单。同名配置会被更新。打开 HTML 时在地址末尾加 `#fastwam` 可直接查看最后添加的 Fast-WAM 配置。DrivingSDK 只与来源和三轮数据均匹配的历史结果同列显示。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
+`--spatial` 默认先运行 100 步零容差独立对照，再按同一种子和前 60 个窗口预热 10 步、计时 50 步，独立重复三轮。长程实验可加 `--steps 1000`。独立环境用 `--reference-python` 指定参考端。主面板只展示 Fast-WAM 吞吐最高的已验证配置，其他配置保留在[实测表](#fastwam-performance)中。更新时使用 `--merge` 覆盖原生结果。需要在本地比较多组配置时可另加 `--variant` 命名。DrivingSDK 只与来源和三轮数据均匹配的结果同列显示。面板需要完整的 accuracy 和 performance 目录，包括原始轨迹、采样计划、归档和逐轮损失。保留原有历史数字，未经复测不更新。
 
 普通两步自测只用于排查。新发布的单卡原生结果要求 Spatial 轨迹，其他面板路径也至少验证 100 步。零学习率步骤允许权重不变，整个验证窗口仍须有真实更新。工作量或资产不匹配、缺失更新和证据不足均阻止发布。热路径的主机计时包含异步等待，不可直接相加。驻留时对应的迁入、迁出字段应消失，`conditioning_host_ms` 仍保留。
 
