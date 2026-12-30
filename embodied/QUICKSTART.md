@@ -21,6 +21,8 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [π0.5](src/embodied/models/pi05/README.md) 使用同一 LeRobot 版本的 pi05 扩展、Transformers 5.22.2 和 PaliGemma 分词器。[Fast-WAM](src/embodied/models/fastwam/README.md) 依赖 LeRobot、PyAV、Hydra 和 [FastWAM 7faa7110](https://github.com/yuantianyuan01/FastWAM/tree/7faa71108368fbb3b6885649f112af607427a2d4)，按上游准备环境后使用 `python -m pip install --no-deps -e /path/to/FastWAM` 保留配置目录。按需准备相应模型的依赖和资产。
 
+[Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) 使用独立的 VideoPhy-2 视频问答配方。准备完整 Edge 快照和视频对话后，执行 `embodied-train cosmos3_reasoner_edge --check` 检查资产。
+
 [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用 OpenWAM 的单系统架构、NVIDIA 的 Transformer、VAE 和分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
 
 [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用独立的八卡 DROID 对照入口。需要 NVIDIA Cosmos Framework、DCP 基座和三相机数据。执行 `python -m benchmarks.training.cosmos3_nano --help` 查看选项。

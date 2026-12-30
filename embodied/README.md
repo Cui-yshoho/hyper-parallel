@@ -10,6 +10,7 @@
 | [π0.5](src/embodied/models/pi05/README.md) | LIBERO Spatial 动作策略 | OpenPI 回放、LeRobot 在线 |
 | [Fast-WAM](src/embodied/models/fastwam/README.md) | LIBERO Spatial 视频与动作联合训练 | FastWAM |
 | [OpenWAM-α](src/embodied/models/openwam_alpha/README.md) | OpenWAM-LIBERO 视频与动作联合训练 | OpenWAM |
+| [Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) | VideoPhy-2 视频问答 SFT，生成物理合理性评分 | NVIDIA Cosmos Framework |
 | [Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) | OpenWAM-LIBERO 单系统联合训练 | OpenWAM |
 | [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) | DROID 八卡联合训练 | NVIDIA Cosmos Framework 共享执行器 |
 

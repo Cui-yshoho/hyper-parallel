@@ -31,14 +31,15 @@ import yaml
 from .checkpoint import descriptor_hashes, export
 from .config import check_assets, load_config
 from .distributed.backend import init_backend
-from .models.registry import get_model
+from .models.registry import MODELS, get_model
 from .trainer import WorldTrainer
 
 
 def provenance(cfg: dict) -> dict:
     """Identify actual imports and the data and model descriptors used by this process."""
     packages = {}
-    for name in ("torch", "torch_npu", "hyper_parallel", "lerobot", "openwam", "fastwam", "embodied"):
+    for name in ("torch", "torch_npu", "hyper_parallel", "lerobot", "openwam", "fastwam", "embodied",
+                 "cosmos_framework", "transformers"):
         module = sys.modules.get(name)
         if not module or not module.__file__:
             continue
@@ -49,7 +50,7 @@ def provenance(cfg: dict) -> dict:
             version = None
         location = Path(module.__file__).resolve()
         packages[name] = dict(version=version, path=str(location))
-        if name in ("embodied", "hyper_parallel", "lerobot", "openwam", "fastwam"):
+        if name in ("embodied", "hyper_parallel", "lerobot", "openwam", "fastwam", "cosmos_framework"):
             try:
                 git = subprocess.run(["git", "rev-parse", "HEAD"], cwd=location.parent,
                                      capture_output=True, text=True, check=False, timeout=5)
@@ -111,7 +112,7 @@ def run(cfg: dict, resume: Path | None = None) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Expose the same arguments to console scripts and model examples."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recipe", help="smoke, groot_n17, pi05, openwam_alpha, cosmos3_edge, fastwam or a YAML path")
+    parser.add_argument("recipe", help=f"{', '.join(MODELS)} or a YAML path")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--output-dir")
     parser.add_argument("--steps", type=int, help="Absolute number of optimizer updates")

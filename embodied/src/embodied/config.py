@@ -15,6 +15,7 @@
 
 """Strict recipe loading. Paths can be supplied with ASSET_ROOT or CLI overrides."""
 
+import json
 import math
 import os
 from pathlib import Path
@@ -78,7 +79,8 @@ def load_config(source: str, overrides: list[str]) -> dict:
             cfg[key] = {**default, **value}
         else:
             cfg.setdefault(key, default)
-    model_defaults = {"smoke": {}, "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
+    model_defaults = {"cosmos3_reasoner_edge": {"lr": 1e-6, "schedule_steps": 50}, "smoke": {},
+                      "groot_n17": {"embodiment_tag": "libero_sim", "processor_path": "",
                                                 "chunk_size": 40, "numerics": "lerobot"},
                       "pi05": {"tokenizer_path": "", "loss_reduction": "lerobot"},
                       "fastwam": {"wan_path": "", "adam_beta2": 0.95},
@@ -106,6 +108,14 @@ def load_config(source: str, overrides: list[str]) -> dict:
         minimum = 0 if field in ("seed", "save_every") else 1
         if type(train[field]) is not int or train[field] < minimum:
             raise ValueError(f"training.{field} must be an integer >= {minimum}")
+    if model == "cosmos3_reasoner_edge":
+        if train["micro_batch"] != 1:
+            raise ValueError("VideoPhy-2 requires training.micro_batch=1. Use accumulation for larger batches.")
+        horizon, lr = cfg["model_args"]["schedule_steps"], cfg["model_args"]["lr"]
+        if type(horizon) is not int or horizon <= 5 or horizon < train["steps"]:
+            raise ValueError("model_args.schedule_steps must exceed warmup (5) and cover training.steps")
+        if type(lr) not in (int, float) or not 0 < lr < float("inf"):
+            raise ValueError("Expected positive finite model_args.lr")
     if model == "fastwam":
         beta2 = cfg["model_args"]["adam_beta2"]
         if type(beta2) is not float or not 0 <= beta2 < 1:
@@ -158,7 +168,9 @@ def check_assets(cfg: dict) -> None:
         if not value or not Path(value).is_dir():
             continue
         root = Path(value)
-        if key == "data.path":
+        if cfg["model"] == "cosmos3_reasoner_edge":
+            files = ["meta.json"] if key == "data.path" else _reasoner_files(root)
+        elif key == "data.path":
             files = ["meta/info.json"]
             if cfg["model"] in ("openwam_alpha", "cosmos3_edge"):
                 files += ["meta/conversion.json", "meta/libero_normalization_stats.npy"]
@@ -187,3 +199,19 @@ def check_assets(cfg: dict) -> None:
         missing.extend(str(root / file) for file in files if not (root / file).exists())
     if missing:
         raise FileNotFoundError("Set ASSET_ROOT or override missing directories: " + ", ".join(missing))
+
+
+def _reasoner_files(root: Path) -> list[str]:
+    """Validate the native VLM snapshot, whose root index references shared shards."""
+    files = ["config.json", "model.safetensors.index.json", "tokenizer.json", "tokenizer_config.json",
+             "preprocessor_config.json", "video_preprocessor_config.json", "chat_template.jinja"]
+    config = root / "config.json"
+    if config.is_file() and json.loads(config.read_text()).get("model_type") != "cosmos3_edge":
+        raise ValueError("Expected a native Cosmos3-Edge Reasoner snapshot")
+    index = root / "model.safetensors.index.json"
+    if index.is_file():
+        mapping = json.loads(index.read_text()).get("weight_map")
+        if not isinstance(mapping, dict) or not mapping or "vision_encoder/model.safetensors" not in mapping.values():
+            raise ValueError("Incomplete Cosmos3-Edge Reasoner weight index")
+        files.extend(sorted(set(mapping.values())))
+    return files

@@ -40,6 +40,11 @@ def descriptor_hashes(cfg: dict) -> dict:
                 path = Path(root) / name
                 if path.is_file():
                     descriptors[f"{field}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if cfg["model"] == "cosmos3_reasoner_edge":
+        for name in ("tokenizer.json", "tokenizer_config.json", "preprocessor_config.json",
+                     "video_preprocessor_config.json", "chat_template.jinja"):
+            descriptors[name] = hashlib.sha256((Path(cfg["pretrained"]) / name).read_bytes()).hexdigest()
+        descriptors["meta.json"] = hashlib.sha256((Path(cfg["data"]["path"]) / "meta.json").read_bytes()).hexdigest()
     if cfg["model"] == "cosmos3_edge" and cfg["pretrained"]:
         for name in ("transformer/config.json", "transformer/diffusion_pytorch_model.safetensors.index.json",
                      "vae/config.json", "text_tokenizer/tokenizer.json", "text_tokenizer/tokenizer_config.json"):

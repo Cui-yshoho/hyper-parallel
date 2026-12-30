@@ -102,6 +102,12 @@ class WorldTrainer:
                 if shard.numel():
                     probes.append((name, param, shard.flatten()[:128].clone()))
                     remaining[param.requires_grad] -= 1
+        schedule = getattr(self.recipe, "learning_rate", None)
+        if schedule is not None:
+            # The completed update count is restored by checkpoint.load.
+            lr = schedule(self.step)
+            for group in self.optimizer.param_groups:
+                group["lr"] = lr
         self.optimizer.step()
         if not self.checks:
             changed = [name for name, param, before in probes
@@ -116,6 +122,8 @@ class WorldTrainer:
         b.synchronize()
         duration = time.perf_counter() - start
         row = {k: b.reduce(v) / total for k, v in metrics.items()}
+        if schedule is not None:
+            row["lr"] = lr
         row.update(step=self.step, grad_norm=norm, window_ids=sum(b.gather(ids), []),
                    step_time_ms=b.reduce(duration, dist.ReduceOp.MAX) * 1000,
                    data_wait_ms=b.reduce(wait, dist.ReduceOp.MAX) * 1000,
