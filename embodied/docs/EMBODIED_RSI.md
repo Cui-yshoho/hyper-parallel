@@ -51,7 +51,7 @@ flowchart TD
 <a name="layout"></a>
 #### 代码目录
 
-包名暂用 `embodied`。框架维护公共训练流程，每个模型的构建、处理器、损失和导出约定集中在自己的目录。新模型先增加模型目录、配方、单步样例和测试，再在 `registry.py` 登记名称。只有本模型使用的逻辑留在该目录。
+包名暂用 `embodied`。每个模型在自己的目录中定义输入、前向、损失和导出。新模型提供训练配方、单步样例和测试，在 `registry.py` 登记名称。下图展示仓库布局，各模型目录按实际需要组织。
 
 ```text
 embodied/
@@ -114,7 +114,11 @@ embodied/
 └── docs/
 ```
 
-`config.py`、`eval.py`、`runtime.py` 等模型专用文件按需增加。公共 `checkpoint.py` 保存本次训练进度，模型目录中的同名文件负责上游权重格式转换。两者可以独立演进。
+**模型目录从 `model.py` 和 `AGENTS.md` 开始。** 模型结构、前向、损失和简单的权重加载可以放在一起，让开发者和 Agent 从一个文件读懂主要计算。能直接调用的上游组件就地使用。
+
+- 数据处理涉及多视角拼接、时序对齐或动作变换时，单独放入 `processor.py`。
+- 构建与训练配置较长、影响阅读前向逻辑时，再拆出 `recipe.py`。简单配置和参数分组可与模型放在一起。
+- 复杂权重映射可拆出模型专用的 `checkpoint.py`。公共 `checkpoint.py` 负责训练状态和续训。
 
 | 新仓模块（拟） | 维护职责 | 与其他项目的关系 |
 | --- | --- | --- |
@@ -133,16 +137,24 @@ embodied/
 
 #### 模型实现与外部依赖
 
-**每个训练任务维护一份实现。** 保留最自然、最高效的模型代码。多卡分片、算子替换和异步预取通过同一配方开关比较。不同任务可共享主干，分别定义输入和训练目标。同一功能在多个任务中出现、行为一致后，再提取公共实现。
+**先复用成熟组件建立基线，再按需用原生 PyTorch 实现核心计算。** 每个训练任务只维护一份主要实现。替换在同一条训练路径上逐步完成，旧版本按提交号复跑。无需预设 `native/hf` 开关，也无需为不同后端复制模型。
+
+| 阶段 | 开发重点 | 进入下一步的依据 |
+| --- | --- | --- |
+| 接入 | 加载官方权重，复用成熟主干和处理器，由 WorldTrainer 推进更新 | 与外部参考核对训练语义，记录精度、吞吐和显存 |
+| 替换组件 | 针对具体问题，用 PyTorch 实现受限的前向、损失或注意力计算 | 复测表明训练结果符合容差，且原有依赖冲突或优化限制已解决 |
+| 性能优化 | 在同一份模型上启用算子、分片、重计算或图编译 | 固定训练量，逐项比较性能和显存，保留可复跑的基线 |
+
+若上游组件稳定、高效，也能满足并行和编译需求，就继续使用。只有多个任务出现相同需求且行为一致时，再提取公共代码。
 
 | 依赖 | 取舍 |
 | --- | --- |
 | PyTorch、PyYAML、NumPy | 保持[基础安装](../pyproject.toml)简洁。[注册表](../src/embodied/models/registry.py)只导入选中的配方 |
-| Transformers、Diffusers、LeRobot | 按配方安装。可直接使用成熟的主干、Tokenizer、VAE、数据集和处理器。注明版本及共用组件，无需为同一任务另写纯 PyTorch 版 |
+| Transformers、Diffusers、LeRobot | 按配方安装。兼容所需的 HF 权重、配置和分词器，按需复用主干、VAE、数据集和处理器。记录版本和共享范围 |
 | 上游训练框架 | 完整训练入口用于 Benchmark。现有配方若依赖上游训练配置、执行器或私有函数，先明确影响，再逐项替换妨碍独立运行、升级或优化的部分 |
 | 本地代码 | 掌握样本窗口、监督目标、冻结与参数分组、更新顺序及导出。模型特有代码可以直接调用所需组件，避免为每个外部包再套一层接口 |
 
-接入时先在仅含该任务依赖的环境验证构建、一次更新和重载。若加载模型还要求克隆上游训练仓，文档要写明具体原因。先保留已验证版本作对照，替换组件后复测相同输入和原始数据两条路径。
+先在仅安装该任务依赖的环境中验证构建、一次更新和重载。若还需克隆上游训练仓，写明依赖的入口和原因。替换时按[组件替换的验证要求](TRAINING_BENCHMARK.md#component-change)复测。
 
 **发布与评测分开推进。** 训练包按模型配方和回归结果发布。首题通过基线标定、隔离检查和判题审计后再开放计分，详见[实施顺序](#release-plan)。
 
@@ -384,7 +396,7 @@ flowchart TD
 | --- | --- | --- |
 | [Fast-WAM](../src/embodied/models/fastwam/model.py) · WAM | 从 FastWAM 源码目录读取两份配置，调用 `create_fastwam` 和 `training_loss` | 先把有效配置写入本地配方，验证脱离原目录布局后仍可构建与重载。保留网络和损失，核对视频和动作分项损失及参数更新 |
 | [GR00T N1.7](../src/embodied/models/groot_n17/model.py) · VLA | LeRobot 的训练配置参与建数据集，策略预设同时决定优化器 | 先解除数据读取对 `TrainPipelineConfig` 的依赖，保留策略与处理器，核对动作掩码和参数组 |
-| [π0.5](../src/embodied/models/pi05/model.py) · VLA | 直接使用 LeRobotDataset、PI05Policy 和处理器，配方构建 AdamW | 保留组件。明确 LeRobot 与 OpenPI 监督维度和归约，分开保存基线 |
+| [π0.5](../src/embodied/models/pi05/model.py) · VLA | 直接使用 LeRobotDataset、PI05Policy 和处理器，配方构建 AdamW | 先保留策略和处理器，分开记录 LeRobot 与 OpenPI 的归约口径。若联合注意力限制分片，再局部替换，继续复用成熟主干 |
 | [OpenWAM-α](../src/embodied/models/openwam_alpha/model.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/model.py) · WAM | 两者共享组批、联合损失和上游参数分组。Edge 继承 α 配方，[α 加载器](../src/embodied/models/openwam_alpha/checkpoint.py)又按配置导入 Edge 位置逻辑 | 共享联合训练步骤，分别处理骨干构建与位置编码。保留历史权重兼容，逐组检查参数顺序 |
 | [Cosmos3-Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) · 纯视频 WM | Diffusers 加载组件，组批调用私有视频编码、文本与位置构造方法 | 固定视频与文本样例，核对 latent、位置、噪声和有效监督量。优先采用稳定组件接口 |
 | [Cosmos3-Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) · 视频理解 | Nano 使用 Transformers 的 Qwen3-VL，继承 Edge 初始化后仍依赖 NVIDIA 的 VideoPhy-2 处理器和学习率调度器 | 共享视频问答处理，分开加载主干。先对齐逐步学习率，再移除对上游 Trainer 调度工具的依赖 |
@@ -393,7 +405,9 @@ flowchart TD
 
 **先改公共文件中的模型分支。** [config.py](../src/embodied/config.py) 集中了模型参数、驻留选项与资产校验，[checkpoint.py](../src/embodied/checkpoint.py) 还处理 Fast-WAM 旧版 Adam 参数和 OpenWAM 数据描述。先把这些规则移到对应模型目录，公共代码继续负责执行检查。配置预检应能在未安装模型依赖时运行，旧断点仍须拒绝不兼容的参数。
 
-**首个模型用 Fast-WAM。** 固定现有权重、双相机窗口与随机输入。先移除源码相对路径，再评估是否替换模型工厂。每次只改一项，复核独立取数、分项损失、梯度、更新和导出重载。若上游组件可独立使用且满足优化需求，就继续复用。
+**Fast-WAM 先解决配置依赖。** 当前 `settings()` 从上游源码位置查找两份 YAML，`Objective.forward()` 调用上游 `training_loss`。先将生效配置移入项目配方，保留模型工厂、冻结编码器和原损失。检查更换上游安装位置后能否加载相同权重、完成训练和导出重载。
+
+若联合注意力限制分片或算子替换，再固定视频与动作输入，用本地 PyTorch 实现该段计算。保持 VAE、文本编码器和优化器不变，分别核对视频与动作分项损失、梯度和参数变化。配置迁移与计算替换分开提交，便于定位首次差异。
 
 <a name="groot-integration"></a>
 #### GR00T N1.7 · 从 LIBERO 观测到动作监督
@@ -510,7 +524,7 @@ sequenceDiagram
 
 #### 每个模型一份 AGENTS.md
 
-`src/embodied/models/<模型名>/AGENTS.md` 只写模型特有信息。列出上游版本和关键文件、输入输出的形状与单位、冻结范围和损失归约规则，并给出样例命令、必需资产、预期结果和已知限制。通用安装步骤链接到仓库文档。
+`src/embodied/models/<模型名>/AGENTS.md` 标明核心前向入口、直接复用的组件与版本、输入输出形状与单位、冻结范围和损失归约。给出最小样例、必需资产、预期结果及对应基线。通用安装步骤链接到仓库文档。
 
 | 模型 | 修改前应了解的约定 | 单步样例应检查的结果 |
 | --- | --- | --- |

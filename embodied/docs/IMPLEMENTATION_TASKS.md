@@ -8,7 +8,7 @@
 
 进展依据[训练基准记录](../benchmarks/training/README.md)和[上手说明](../QUICKSTART.md)。[旧分支验证](reference/STATUS.md)仅供追溯。
 
-**开发顺序**　先整理公共配置与续训逻辑，用 Fast-WAM 验证[模型依赖边界](EMBODIED_RSI.md#model-dependencies)，并行补齐纯视频基线。每个任务维护一份训练实现，保留可复用组件，优化通过配置开关对照。
+**开发顺序**　先复用成熟组件建立基线，按[模型依赖边界](EMBODIED_RSI.md#model-dependencies)整理公共配置与续训逻辑。优先处理 Fast-WAM 的源码目录依赖，并行补齐纯视频基线。只有组件限制独立运行或优化时，再逐项改为原生 PyTorch 实现。
 
 <table>
 <thead><tr><th>方向</th><th>任务项</th><th>任务子项</th><th>目前进展</th></tr></thead>
@@ -64,7 +64,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/yuantianyuan01/FastWAM">Fast-WAM</a> · 在线 VAE 联合训练</td>
-<td><strong>优先整理</strong>　<a href="../src/embodied/models/fastwam/model.py">模型构建</a>依赖源码目录。固定生效配置，移除相对路径查找，复测分项损失、更新与导出重载。</td>
+<td><strong>优先整理</strong>　移除<a href="../src/embodied/models/fastwam/model.py">上游 YAML 路径依赖</a>，保留编码器和原损失，复测更新与重载。联合注意力限制分片时再单独替换。</td>
 </tr>
 <tr>
 <td><a href="https://github.com/NVIDIA/cosmos-framework/blob/main/docs/action_policy_droid_posttrain.md">Cosmos3-Nano</a> · DROID 策略训练</td>
@@ -93,7 +93,7 @@
 <tr>
 <td><strong>固定输入</strong></td>
 <td>重放前反向与参数更新</td>
-<td><strong>已有回放</strong>　标明共用组件与计时起点。用同一批输入检查分片、重计算及后端切换前后的梯度与续训结果。</td>
+<td><strong>已有回放</strong>　用固定输入核对组件替换、分片或重计算前后的分项损失、梯度及参数更新。再按<a href="TRAINING_BENCHMARK.md#component-change">同一配方复测端到端表现</a>。</td>
 </tr>
 <tr>
 <td rowspan="6"><strong><a href="EMBODIED_RSI.md#rsi-benchmark">Embodied Infra Bench</a></strong></td>
@@ -138,7 +138,7 @@
 </tr>
 <tr>
 <td>发布模型 AGENTS.md、单步样例与贡献指南</td>
-<td><strong>待建设</strong>　先为 GR00T 和 OpenWAM-α 提供资产准备、运行命令与预期结果，注明硬件、依赖版本和评测步骤。</td>
+<td><strong>逐项补齐</strong>　注明核心前向、上游组件、权重来源、最小命令及基线。新模型按需拆分处理器和配方文件。</td>
 </tr>
 </tbody>
 </table>
