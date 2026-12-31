@@ -6,7 +6,7 @@
 
 ## 环境与资产
 
-使用仓内双专家、UMT5 与流匹配，依赖 LeRobot Dataset、PyAV、Pillow、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训、导出和权重重载无需安装 OpenWAM。在 `$ASSET_ROOT` 下准备以下内容。
+使用仓内双专家、UMT5 与流匹配，依赖 PyArrow、PyAV、Pillow、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训、导出和权重重载无需安装 OpenWAM。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/OpenWAM-Alpha-Pretrain-Foundation-Model/` 放完整的预训练目录及配置。
 - `data/OpenWAM-LIBERO/` 需要转换后的 `native_delta_eef10` 动作、`meta/conversion.json` 和可信来源的 `meta/libero_normalization_stats.npy`。后者含 NumPy 对象。原始 7 维轨迹需要先转换，夹爪范围为 −1 至 +1。

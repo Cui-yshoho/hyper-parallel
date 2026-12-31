@@ -1,6 +1,6 @@
 # Cosmos3-Nano Reasoner 视频问答 SFT
 
-[独立配方](../../recipes/cosmos3_reasoner_nano.yaml)读取视频和问题，训练模型自回归生成文本回答。沿用 [Edge 的 VideoPhy-2 数据与环境](../cosmos3_reasoner_edge/README.md)，使用 Transformers 4.57.1 的 Qwen3-VL 及仓内预处理与学习率调度。冻结视觉主干，训练 merger、深层视觉投影、语言模型及输出头。八卡 FSDP2 在前向后重新分片词嵌入、各解码层和输出头，控制 FP32 主权重的显存开销。
+[独立配方](../../recipes/cosmos3_reasoner_nano.yaml)读取视频和问题，训练模型自回归生成文本回答。沿用 [Edge 的 VideoPhy-2 数据与环境](../cosmos3_reasoner_edge/README.md)，使用[仓内 Qwen3-VL](../modeling_qwen3_vl.py) 和 Transformers 4.57.1 的基础组件，预处理与学习率调度由配方负责。冻结视觉主干，训练 merger、深层视觉投影、语言模型及输出头。八卡 FSDP2 在前向后重新分片词嵌入、各解码层和输出头，控制 FP32 主权重的显存开销。
 
 [NanoReasoner](model.py) 复用 [Reasoner.forward](../cosmos3_reasoner_edge/model.py)，沿用 Qwen3-VL 的完整序列布局。标签左移一位，末位填 `-100`。冻结视觉嵌入、位置和编码块，视觉合并层及语言分支保留梯度。
 

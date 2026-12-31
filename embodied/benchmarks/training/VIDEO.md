@@ -2,7 +2,7 @@
 
 [训练面板](EmbodiedBench.html) · [Edge Generator 配方](../../src/embodied/models/cosmos3_generator_edge/README.md) · [Nano Reasoner 配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [Edge Reasoner 三方对照](REASONER.md) · [仓内训练前向复测](README.md#modeling)
 
-两个任务均从原始视频开始，独立计入解码、组批、前反向、裁剪和优化器更新。视频生成按片段和有效帧计量，视频问答按对话计量。二者都没有机械臂、动作标签或闭环成功率。面板的 DrivingSDK 列使用同任务、同配方的实测，损失差按补丁版减 HF 计算。
+两个任务均从原始视频开始，独立计入解码、组批、前反向、裁剪和优化器更新。视频生成按片段和有效帧计量，视频问答按对话计量。二者都没有机械臂、动作标签或闭环成功率。以下为历史对照。面板在“全部实验”保留当时与 DrivingSDK 匹配的三方实测，损失差按补丁版减 HF 计算。[最新复测](MODELING.md)使用仓内 Qwen3-VL 与 Cosmos3 MoT 主干。
 
 ## 2026-12-31 DrivingSDK 对照
 

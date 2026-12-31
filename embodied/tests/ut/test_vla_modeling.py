@@ -52,7 +52,9 @@ class ModelingTest(unittest.TestCase):
                 else:
                     continue
                 for name in names:
-                    self.assertFalse(name.startswith(("lerobot.policies", "lerobot.processor")), str(path))
+                    if "evaluation" not in path.parts:
+                        self.assertNotIn(name.split(".")[0], {"lerobot", "openpi", "gr00t", "cosmos_framework",
+                                                               "openwam", "fastwam"}, str(path))
 
     def test_model_options(self):
         for name in ("pi05", "groot_n17"):

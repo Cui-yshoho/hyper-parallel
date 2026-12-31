@@ -6,7 +6,7 @@
 
 ## 资产与环境
 
-在独立 Python 环境中安装本项目、Transformers、Hugging Face Hub、safetensors、einops、torchvision、PyAV 和 Pillow。仓内实现交替注意力与 MLP，复用 HF SigLIP2、Qwen3-VL 的视频处理和多模态旋转位置编码。训练、续训与导出重载均无需 Cosmos Framework。实测使用 Python 3.12、Transformers 4.57.1、PyTorch 2.10、torch-npu 2.10.0.post7 和 CANN 9.1.0。与使用 Transformers 5 的其他配方分开安装。
+在独立 Python 环境中安装本项目、Transformers、Hugging Face Hub、safetensors、einops、torchvision、PyAV 和 Pillow。仓内实现[SigLIP2 编码器和注意力](../modeling_siglip.py)、交替注意力与 MLP，复用 HF 图像嵌入、视频处理和多模态旋转位置编码。训练、续训与导出重载均无需 Cosmos Framework。实测使用 Python 3.12、Transformers 4.57.1、PyTorch 2.10、torch-npu 2.10.0.post7 和 CANN 9.1.0。与使用 Transformers 5 的其他配方分开安装。
 
 将 [Cosmos3-Edge 原生快照](https://huggingface.co/nvidia/Cosmos3-Edge/tree/09e9b1216e26fbd0e7e3e8472b0b5e5953335c81) 放在 `$ASSET_ROOT/hf_weights/Cosmos3-Edge`。保留根目录的配置、分词器、处理器、对话模板和 `model.safetensors.index.json`，以及索引引用的 `transformer/` 和 `vision_encoder/` 权重。仅有 OpenWAM 训练所需的子目录无法加载 Reasoner。
 

@@ -17,9 +17,11 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 ## 2. 准备模型和数据
 
-首批配方用于 LIBERO 微调。推荐在模型各自的训练环境里安装本包。底层依赖参考 [LeRobot b07adcc5](https://github.com/huggingface/lerobot/tree/b07adcc5e3ce42c26a248236dbb3571f84c28c43) 的数据集组件、GR00T 所用的 OpenCV、Transformers 5.22.2、Diffusers 0.37.0 及 [OpenWAM 74457862](https://github.com/OpenWAM-Official/OpenWAM/tree/74457862cd39f4f0147e99eced627931a5617ed1)。[OpenWAM-α](src/embodied/models/openwam_alpha/README.md) 复用下述 Fast-WAM 的基础组件，另需 Pillow。该配方的训练、续训和导出无需安装 OpenWAM，官方参考端和策略服务仍使用上游环境。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。不要在训练过程中切换依赖。
+按任务选择环境。九个配方的 WorldTrainer 训练均无需安装 LeRobot、Isaac-GR00T、OpenPI、FastWAM、OpenWAM 或 Cosmos Framework。只有跑参考端或 LIBERO 仿真时才准备相应的外部依赖。使用 Hyper 后端时另行安装当前 HyperParallel 仓库。
 
-[π0.5](src/embodied/models/pi05/README.md) 使用 LeRobot Dataset、Transformers 5.22.2 和 PaliGemma 分词器。π0.5 与 GR00T 的训练、导出和动作预测均无需 LeRobot Policy。[Fast-WAM](src/embodied/models/fastwam/README.md) 使用 LeRobot Dataset、PyAV、torchvision、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。训练、续训和导出均无需安装 FastWAM 或下载其源码。按需准备相应模型的依赖和资产。
+LIBERO 和 DROID 使用[本地读取器](src/embodied/data/lerobot_v3.py)，通过 PyArrow 和 PyAV 读取 LeRobot v3 的 Parquet、任务、分段视频与统计量。它支持本项目使用的完整轨迹和按时间递增的帧偏移。视频缺帧或轨迹索引错位会报错。无需复制数据或转换格式。
+
+[π0.5](src/embodied/models/pi05/README.md) 使用 Transformers 5.22.2 和 PaliGemma 分词器。[GR00T](src/embodied/models/groot_n17/README.md) 另需 OpenCV 和 Diffusers 0.37.0。[Fast-WAM](src/embodied/models/fastwam/README.md) 与 [OpenWAM-α](src/embodied/models/openwam_alpha/README.md) 使用 torchvision、Pillow、einops、OmegaConf、Transformers 5.22.2 和 Diffusers 0.37.0。
 
 [Cosmos3-Edge Reasoner](src/embodied/models/cosmos3_reasoner_edge/README.md) 使用独立的 VideoPhy-2 视频问答配方。准备完整 Edge 快照和视频对话后，执行 `embodied-train cosmos3_reasoner_edge --check` 检查资产。
 
@@ -27,7 +29,7 @@ python -m embodied.evaluation.reload smoke outputs/restart/export
 
 [Cosmos3-Edge Generator](src/embodied/models/cosmos3_generator_edge/README.md) 按视频和文本描述训练视频生成分支。使用单独的 Diffusers 环境，可导出并重载生成流水线。三个视频任务均不需要机器人数据。Edge Reasoner 的三方实测见[训练对照](benchmarks/training/REASONER.md)。
 
-[Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用仓内单系统架构、Diffusers `6ad35739` 的 NVIDIA Transformer 和 VAE，以及本地分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
+[Cosmos3-Edge](src/embodied/models/cosmos3_edge/README.md) 使用仓内单系统架构、[仓内 MoT](src/embodied/models/modeling_cosmos3.py) 和 Diffusers `6ad35739` 的 VAE，以及本地分词器，在 OpenWAM-LIBERO 上联合训练视频与动作。
 
 [Cosmos3-Nano](src/embodied/models/cosmos3_nano/README.md) 使用 `torchrun --standalone --nproc-per-node=8 -m embodied.train cosmos3_nano` 进行 DROID 联合训练。准备 DCP 基座、分词器、Wan2.2 VAE 和三相机数据。只有复跑 NVIDIA 参考端时才需要 Cosmos Framework。
 

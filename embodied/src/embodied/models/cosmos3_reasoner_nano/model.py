@@ -51,7 +51,7 @@ class Recipe(VideoRecipe):
 
     def load_backbone(self) -> nn.Module:
         """Reject incomplete conversions and avoid silently initialized trainable weights."""
-        from transformers import Qwen3VLForConditionalGeneration
+        from ..modeling_qwen3_vl import Qwen3VLForConditionalGeneration
 
         model, info = Qwen3VLForConditionalGeneration.from_pretrained(
             self.root, local_files_only=True, dtype=torch.float32, attn_implementation="sdpa",

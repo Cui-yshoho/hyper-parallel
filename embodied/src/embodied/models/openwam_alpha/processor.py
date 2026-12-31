@@ -18,8 +18,7 @@
 import json
 from pathlib import Path
 
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
-
+from embodied.data.lerobot_v3 import TrajectoryDataset
 from embodied.data.trajectory import TrajectoryWindow
 
 
@@ -39,7 +38,5 @@ def build_data(root: Path) -> tuple:
         unchanged_dimensions=[3, 4, 5, 6, 7, 8], representation="native_delta_eef10",
         gripper_convention="minus1_closed_plus1_open",
     )
-    times = {key: [i / info["fps"] for i in offsets] for key, offsets in window.frame_offsets.items()}
-    dataset = LeRobotDataset("local/openwam-libero", root=root, delta_timestamps=times, video_backend="pyav",
-                             episodes=episodes if len(episodes) != info["total_episodes"] else None, return_uint8=True)
+    dataset = TrajectoryDataset(root, window.frame_offsets, episodes=episodes, return_uint8=True)
     return dataset, window.bind(root)

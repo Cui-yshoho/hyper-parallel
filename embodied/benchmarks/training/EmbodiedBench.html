@@ -75,14 +75,12 @@ td:nth-child(2){color:#4a5067}
 td,th{padding-inline:13px}
 @media(min-width:991px){table{table-layout:fixed}
 th:first-child{width:23%}th:nth-child(2){width:22%}th:nth-child(3){width:6%}
-table.accuracy th:nth-child(6){width:14%}table.accuracy th:last-child{width:13%}
 th{white-space:normal;height:54px}
 td:first-child,td:nth-child(2){white-space:normal}
 }
 @media(max-width:990px){
 .sheet{border:0;background:none}
-tr{grid-template-columns:repeat(3,minmax(0,1fr));position:relative}
-.accuracy tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+tr{grid-template-columns:repeat(var(--values,3),minmax(0,1fr));position:relative}
 td:first-child,td:nth-child(2){padding:10px 12px}
 td:first-child{grid-column:1/-1;padding-bottom:0;padding-right:60px}
 td:nth-child(2){grid-column:1/-1;text-align:left;padding-top:2px;font-size:12px}
@@ -141,37 +139,36 @@ const runs = {
 };
 // Validated pairs. Keys are model IDs, then comparison tracks.
 const measured = {
-  "pi05": {
+  "groot_n17": {
     "native": {
-      "source": "2026-12-31 · 独立模型与性能复测",
       "steps": 100,
       "runs": {
         "reference": [
           [
-            25.387286097742617,
-            24133722624
+            28.089026312343776,
+            33234994176
           ],
           [
-            23.743155003525317,
-            24133722624
+            29.076053276658058,
+            33234994176
           ],
           [
-            22.402709756046534,
-            24133722624
+            28.97497427277267,
+            33234994176
           ]
         ],
         "worldtrainer": [
           [
-            13.598382621072233,
-            24094653440
+            18.38375406898558,
+            33231768064
           ],
           [
-            13.671646044589579,
-            24094653440
+            21.32514489069581,
+            33231768064
           ],
           [
-            13.783343413844705,
-            24094653440
+            19.644367042928934,
+            33231768064
           ]
         ]
       },
@@ -180,6 +177,339 @@ const measured = {
           "num_workers": 2,
           "prefetch_factor": 1
         }
+      },
+      "source": "20261231-152333 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              29.615117335692048,
+              33234994176
+            ],
+            [
+              29.242336590774357,
+              33234994176
+            ],
+            [
+              27.30078862980008,
+              33234994176
+            ]
+          ],
+          "worldtrainer": [
+            [
+              18.299564332701266,
+              33231768576
+            ],
+            [
+              18.394344876520336,
+              33231768576
+            ],
+            [
+              18.326480659656227,
+              33231768576
+            ]
+          ]
+        },
+        "tuning": {
+          "loader": {
+            "num_workers": 2,
+            "prefetch_factor": 1
+          }
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "official": {
+      "steps": 100,
+      "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
+      "runs": {
+        "reference": [
+          [
+            17.23017845582217,
+            33234963456
+          ],
+          [
+            17.79600727185607,
+            33234963456
+          ],
+          [
+            18.599739564582705,
+            33234963456
+          ]
+        ],
+        "worldtrainer": [
+          [
+            16.583230054937303,
+            33234963968
+          ],
+          [
+            18.000777405686677,
+            33234963968
+          ],
+          [
+            16.94842465687543,
+            33234963968
+          ]
+        ]
+      },
+      "source": "20261231-152333 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
+        "runs": {
+          "reference": [
+            [
+              17.236341431736946,
+              33234963456
+            ],
+            [
+              17.905259841121733,
+              33234963456
+            ],
+            [
+              17.53893306478858,
+              33234963456
+            ]
+          ],
+          "worldtrainer": [
+            [
+              17.751605711877346,
+              33234964480
+            ],
+            [
+              19.97658302169293,
+              33234964480
+            ],
+            [
+              17.619810527190566,
+              33234964480
+            ]
+          ]
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "archive/official": {
+      "source": "2026-12-31 · 独立模型与性能复测",
+      "steps": 100,
+      "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
+      "runs": {
+        "reference": [
+          [
+            18.347695792093873,
+            33234963456
+          ],
+          [
+            17.80514228437096,
+            33234963456
+          ],
+          [
+            19.21144882310182,
+            33234963456
+          ]
+        ],
+        "worldtrainer": [
+          [
+            18.549989888444543,
+            33234964480
+          ],
+          [
+            18.736522954888642,
+            33234964480
+          ],
+          [
+            17.40881149005145,
+            33234964480
+          ]
+        ]
+      }
+    }
+  },
+  "pi05": {
+    "native": {
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            25.027853769250214,
+            24133722624
+          ],
+          [
+            29.73958414979279,
+            24133722624
+          ],
+          [
+            23.202649953775108,
+            24133722624
+          ]
+        ],
+        "worldtrainer": [
+          [
+            13.626762897707522,
+            24094651392
+          ],
+          [
+            13.696920026093721,
+            24094651392
+          ],
+          [
+            13.86475377343595,
+            24094651392
+          ]
+        ]
+      },
+      "tuning": {
+        "loader": {
+          "num_workers": 2,
+          "prefetch_factor": 1
+        }
+      },
+      "source": "20261231-153557 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              22.562985447235405,
+              24133722624
+            ],
+            [
+              23.609105837531388,
+              24133722624
+            ],
+            [
+              22.70985782891512,
+              24133722624
+            ]
+          ],
+          "worldtrainer": [
+            [
+              13.514727916568518,
+              24094653440
+            ],
+            [
+              14.104383646510541,
+              24094653440
+            ],
+            [
+              13.685277448035777,
+              24094653440
+            ]
+          ]
+        },
+        "tuning": {
+          "loader": {
+            "num_workers": 2,
+            "prefetch_factor": 1
+          }
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "official": {
+      "steps": 100,
+      "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+      "runs": {
+        "reference": [
+          [
+            18.341436145827174,
+            20078895104
+          ],
+          [
+            17.013041640631855,
+            20078895104
+          ],
+          [
+            17.13291966728866,
+            20078895104
+          ]
+        ],
+        "worldtrainer": [
+          [
+            13.388221704401076,
+            24093072384
+          ],
+          [
+            13.68879606295377,
+            24093072384
+          ],
+          [
+            13.503438490442932,
+            24093072384
+          ]
+        ]
+      },
+      "source": "20261231-153557 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+        "runs": {
+          "reference": [
+            [
+              17.297915351577103,
+              20078895104
+            ],
+            [
+              17.38975498545915,
+              20078895104
+            ],
+            [
+              17.307018210180104,
+              20078895104
+            ]
+          ],
+          "worldtrainer": [
+            [
+              13.303359019570053,
+              24093074432
+            ],
+            [
+              13.33630303107202,
+              24093074432
+            ],
+            [
+              13.446106667630374,
+              24093074432
+            ]
+          ]
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "archive/official": {
+      "source": "2026-12-31 · 独立模型与性能复测",
+      "steps": 100,
+      "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+      "runs": {
+        "reference": [
+          [
+            17.1852316102013,
+            20078895104
+          ],
+          [
+            18.105072031728923,
+            20078895104
+          ],
+          [
+            18.995967372320592,
+            20078895104
+          ]
+        ],
+        "worldtrainer": [
+          [
+            13.294070220552385,
+            24093074432
+          ],
+          [
+            13.319112132303417,
+            24093074432
+          ],
+          [
+            13.191143564879894,
+            24093074432
+          ]
+        ]
       }
     },
     "reference": {
@@ -215,74 +545,38 @@ const measured = {
           ]
         ]
       }
-    },
-    "official": {
-      "source": "2026-12-31 · 独立模型与性能复测",
-      "steps": 100,
-      "commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
-      "runs": {
-        "reference": [
-          [
-            17.1852316102013,
-            20078895104
-          ],
-          [
-            18.105072031728923,
-            20078895104
-          ],
-          [
-            18.995967372320592,
-            20078895104
-          ]
-        ],
-        "worldtrainer": [
-          [
-            13.294070220552385,
-            24093074432
-          ],
-          [
-            13.319112132303417,
-            24093074432
-          ],
-          [
-            13.191143564879894,
-            24093074432
-          ]
-        ]
-      }
     }
   },
-  "fastwam": {
+  "openwam_alpha": {
     "native": {
-      "source": "2026-12-31 · 独立模型与性能复测",
       "steps": 100,
       "runs": {
         "reference": [
           [
-            94.62481443863362,
-            61169105920
+            151.05350501742214,
+            61171610624
           ],
           [
-            96.08600742556155,
-            61169105920
+            150.99374564923346,
+            61171610624
           ],
           [
-            95.60916604939848,
-            61169105920
+            153.83343671262264,
+            61171610624
           ]
         ],
         "worldtrainer": [
           [
-            75.51871113106608,
-            61168138752
+            108.18073127791286,
+            61174922240
           ],
           [
-            79.62795346882194,
-            61168138752
+            111.29818472452462,
+            61174922240
           ],
           [
-            85.95060653053224,
-            61168138752
+            106.10777403693646,
+            61174922240
           ]
         ]
       },
@@ -292,13 +586,57 @@ const measured = {
           "prefetch_factor": 1
         },
         "resident_encoders": [
-          "text_encoder"
+          "text_encoder",
+          "vae"
         ]
+      },
+      "source": "20261231-155310 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              154.7493826933205,
+              61171610624
+            ],
+            [
+              152.11957019288093,
+              61171610624
+            ],
+            [
+              150.31443331111223,
+              61171610624
+            ]
+          ],
+          "worldtrainer": [
+            [
+              109.30956820677966,
+              61174922240
+            ],
+            [
+              108.84618678782135,
+              61174922240
+            ],
+            [
+              112.31520100589842,
+              61174922240
+            ]
+          ]
+        },
+        "tuning": {
+          "loader": {
+            "num_workers": 2,
+            "prefetch_factor": 1
+          },
+          "resident_encoders": [
+            "text_encoder",
+            "vae"
+          ]
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
       }
-    }
-  },
-  "openwam_alpha": {
-    "native": {
+    },
+    "archive/native": {
       "source": "2026-12-31 · 独立模型与性能复测",
       "steps": 100,
       "runs": {
@@ -377,8 +715,219 @@ const measured = {
       }
     }
   },
+  "fastwam": {
+    "native": {
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            92.94250629656017,
+            61169105920
+          ],
+          [
+            96.71328964363784,
+            61169105920
+          ],
+          [
+            94.37796957511455,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            84.06973529234529,
+            61168138752
+          ],
+          [
+            78.48531452286988,
+            61168138752
+          ],
+          [
+            85.3702541589737,
+            61168138752
+          ]
+        ]
+      },
+      "tuning": {
+        "loader": {
+          "num_workers": 2,
+          "prefetch_factor": 1
+        },
+        "resident_encoders": [
+          "text_encoder"
+        ]
+      },
+      "source": "20261231-154209 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              95.95019851904362,
+              61169105920
+            ],
+            [
+              94.85028389189392,
+              61169105920
+            ],
+            [
+              95.31473820935935,
+              61169105920
+            ]
+          ],
+          "worldtrainer": [
+            [
+              81.75926497858018,
+              61168138752
+            ],
+            [
+              77.25368863996118,
+              61168138752
+            ],
+            [
+              86.28079273179173,
+              61168138752
+            ]
+          ]
+        },
+        "tuning": {
+          "loader": {
+            "num_workers": 2,
+            "prefetch_factor": 1
+          },
+          "resident_encoders": [
+            "text_encoder"
+          ]
+        },
+        "source": "20261231-150123 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "archive/native": {
+      "source": "2026-12-31 · 独立模型与性能复测",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            94.62481443863362,
+            61169105920
+          ],
+          [
+            96.08600742556155,
+            61169105920
+          ],
+          [
+            95.60916604939848,
+            61169105920
+          ]
+        ],
+        "worldtrainer": [
+          [
+            75.51871113106608,
+            61168138752
+          ],
+          [
+            79.62795346882194,
+            61168138752
+          ],
+          [
+            85.95060653053224,
+            61168138752
+          ]
+        ]
+      },
+      "tuning": {
+        "loader": {
+          "num_workers": 2,
+          "prefetch_factor": 1
+        },
+        "resident_encoders": [
+          "text_encoder"
+        ]
+      }
+    }
+  },
   "cosmos3_edge": {
     "native": {
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            37.05417666118592,
+            16445302784
+          ],
+          [
+            40.74199206382036,
+            16445302784
+          ],
+          [
+            37.21030994318426,
+            16445302784
+          ]
+        ],
+        "worldtrainer": [
+          [
+            34.86128630116582,
+            16453929472
+          ],
+          [
+            32.59736230876297,
+            16453929472
+          ],
+          [
+            35.45096248202026,
+            16453929472
+          ]
+        ]
+      },
+      "tuning": {
+        "loader": {
+          "num_workers": 2,
+          "prefetch_factor": 1
+        }
+      },
+      "source": "20261231-151939 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              40.33807499706745,
+              16445302784
+            ],
+            [
+              38.48561383318156,
+              16445302784
+            ],
+            [
+              38.31150384712964,
+              16445302784
+            ]
+          ],
+          "worldtrainer": [
+            [
+              34.19160524010658,
+              16453929472
+            ],
+            [
+              33.70707333087921,
+              16453929472
+            ],
+            [
+              32.0356529513374,
+              16453929472
+            ]
+          ]
+        },
+        "tuning": {
+          "loader": {
+            "num_workers": 2,
+            "prefetch_factor": 1
+          }
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "archive/native": {
       "source": "2026-12-31 · 独立模型与性能复测",
       "steps": 100,
       "runs": {
@@ -454,7 +1003,143 @@ const measured = {
     }
   },
   "cosmos3_nano": {
+    "independent": {
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            155.97890362422913,
+            32426670080
+          ],
+          [
+            155.9392065498978,
+            32426670080
+          ],
+          [
+            162.6570808896795,
+            32426670080
+          ]
+        ],
+        "worldtrainer": [
+          [
+            129.41142930090427,
+            26875407872
+          ],
+          [
+            130.94651200529188,
+            26875407872
+          ],
+          [
+            128.34338784962893,
+            26875407872
+          ]
+        ]
+      },
+      "source": "20261231-162951 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              162.79273906350136,
+              32426670080
+            ],
+            [
+              155.73226219322532,
+              32426670080
+            ],
+            [
+              160.77777281217277,
+              32426670080
+            ]
+          ],
+          "worldtrainer": [
+            [
+              127.99390137381852,
+              26875407872
+            ],
+            [
+              125.91678731516004,
+              26875407872
+            ],
+            [
+              131.88007277529687,
+              26875407872
+            ]
+          ]
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
     "reference": {
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            158.39627944957465,
+            32426670080
+          ],
+          [
+            165.09634196572006,
+            32426670080
+          ],
+          [
+            157.92027301620692,
+            32426670080
+          ]
+        ],
+        "worldtrainer": [
+          [
+            160.9592618746683,
+            32461756416
+          ],
+          [
+            165.48984898999333,
+            32461756416
+          ],
+          [
+            157.76429563201964,
+            32461756416
+          ]
+        ]
+      },
+      "source": "20261231-162951 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "previous": {
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              156.76104020886123,
+              32426670080
+            ],
+            [
+              155.09334607236087,
+              32426670080
+            ],
+            [
+              153.00471558980644,
+              32426670080
+            ]
+          ],
+          "worldtrainer": [
+            [
+              155.6094353105873,
+              32461756416
+            ],
+            [
+              162.07303082756698,
+              32461756416
+            ],
+            [
+              159.543717013672,
+              32461756416
+            ]
+          ]
+        },
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab"
+      }
+    },
+    "archive/reference": {
       "source": "2026-12-28 · Ascend 910 · d05485f3 + 本轮计时适配",
       "steps": 100,
       "runs": {
@@ -487,121 +1172,78 @@ const measured = {
           ]
         ]
       }
-    },
-    "independent": {
-      "source": "2026-12-30 · 仓内模型训练复测",
-      "steps": 100,
-      "runs": {
-        "reference": [
-          [
-            164.8741145459935,
-            32426670080
-          ],
-          [
-            167.31129100359976,
-            32426670080
-          ],
-          [
-            158.86658863257617,
-            32426670080
-          ]
-        ],
-        "worldtrainer": [
-          [
-            129.43329130858183,
-            26875407872
-          ],
-          [
-            128.45509007107466,
-            26875407872
-          ],
-          [
-            128.7475757151842,
-            26875407872
-          ]
-        ]
-      }
-    }
-  },
-  "groot_n17": {
-    "official": {
-      "source": "2026-12-31 · 独立模型与性能复测",
-      "steps": 100,
-      "commit": "83485ee431d67abd90f3d7032e917df368bef05f",
-      "runs": {
-        "reference": [
-          [
-            18.347695792093873,
-            33234963456
-          ],
-          [
-            17.80514228437096,
-            33234963456
-          ],
-          [
-            19.21144882310182,
-            33234963456
-          ]
-        ],
-        "worldtrainer": [
-          [
-            18.549989888444543,
-            33234964480
-          ],
-          [
-            18.736522954888642,
-            33234964480
-          ],
-          [
-            17.40881149005145,
-            33234964480
-          ]
-        ]
-      }
-    },
-    "native": {
-      "source": "2026-12-31 · 独立模型与性能复测",
-      "steps": 100,
-      "runs": {
-        "reference": [
-          [
-            28.288509914651513,
-            33234994176
-          ],
-          [
-            27.57920916005969,
-            33234994176
-          ],
-          [
-            28.053240115754306,
-            33234994176
-          ]
-        ],
-        "worldtrainer": [
-          [
-            18.932019216008484,
-            33231768576
-          ],
-          [
-            17.8977575507015,
-            33231768576
-          ],
-          [
-            18.775072620250285,
-            33231768576
-          ]
-        ]
-      },
-      "tuning": {
-        "loader": {
-          "num_workers": 2,
-          "prefetch_factor": 1
-        }
-      }
     }
   },
   "cosmos3_reasoner_edge": {
     "reference": {
+      "source": "20261231-152809 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "runs": {
+        "reference": [
+          [
+            73.31367548555136,
+            37156237312
+          ],
+          [
+            71.87420732621104,
+            37156237312
+          ],
+          [
+            71.60242573451251,
+            37156237312
+          ]
+        ],
+        "worldtrainer": [
+          [
+            65.3767065051943,
+            37051134976
+          ],
+          [
+            65.35116350557655,
+            37051134976
+          ],
+          [
+            65.73319348599762,
+            37051134976
+          ]
+        ]
+      },
+      "steps": 100,
+      "previous": {
+        "source": "20261231-150122 · d7223a1e36aef1110218cdf0e30aa580dc4244ab",
+        "runs": {
+          "reference": [
+            [
+              71.67851666733623,
+              37156237312
+            ],
+            [
+              72.64715095981956,
+              37156237312
+            ],
+            [
+              71.8134024888277,
+              37156237312
+            ]
+          ],
+          "worldtrainer": [
+            [
+              66.15301137510687,
+              37051134976
+            ],
+            [
+              65.45537489838898,
+              37051134976
+            ],
+            [
+              65.15067180339247,
+              37051134976
+            ]
+          ]
+        },
+        "steps": 100
+      }
+    },
+    "archive/reference": {
       "source": "2026-12-30 · 仓内回答监督",
       "runs": {
         "reference": [
@@ -636,44 +1278,76 @@ const measured = {
       "steps": 100
     }
   },
-  "cosmos3_generator_edge": {
+  "cosmos3_reasoner_nano": {
     "reference": {
-      "source": "2026-12-30 · 仓内模型训练复测",
+      "source": "20261231-171829 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
       "steps": 100,
       "runs": {
         "reference": [
           [
-            51.755206489004195,
-            33528156672
+            122.17210340499878,
+            39051079680
           ],
           [
-            52.24414227437228,
-            33528156672
+            121.45690751075745,
+            39051079680
           ],
           [
-            52.426836718805134,
-            33528156672
+            122.97449326515198,
+            39051079680
           ]
         ],
         "worldtrainer": [
           [
-            48.41228864341974,
-            33528087552
+            116.56264543533325,
+            39007461376
           ],
           [
-            52.25540031213313,
-            33528087552
+            120.29010963439941,
+            39007461376
           ],
           [
-            51.36620538122952,
-            33528087552
+            118.03769755363464,
+            39007461376
           ]
         ]
+      },
+      "previous": {
+        "source": "20261231-164343 · d7223a1e36aef1110218cdf0e30aa580dc4244ab",
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              121.49805688858032,
+              39051079680
+            ],
+            [
+              121.40415954589844,
+              39051079680
+            ],
+            [
+              121.41912198066711,
+              39051079680
+            ]
+          ],
+          "worldtrainer": [
+            [
+              120.88282132148743,
+              39007547392
+            ],
+            [
+              121.32182669639587,
+              39007547392
+            ],
+            [
+              122.66956353187561,
+              39007547392
+            ]
+          ]
+        }
       }
-    }
-  },
-  "cosmos3_reasoner_nano": {
-    "reference": {
+    },
+    "archive/reference": {
       "source": "2026-12-30 · 仓内模型训练复测",
       "steps": 100,
       "runs": {
@@ -703,6 +1377,110 @@ const measured = {
           [
             122.77818846702576,
             39007547392
+          ]
+        ]
+      }
+    }
+  },
+  "cosmos3_generator_edge": {
+    "reference": {
+      "source": "20261231-151819 · d7223a1e36aef1110218cdf0e30aa580dc4244ab + modeling · src/embodied sha256 7cdcaa86601c96c23b0e86f9752644060bda93c973c10a6e75fbb8e42b9f11a2",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            50.71054029092193,
+            33528156672
+          ],
+          [
+            51.03091729339212,
+            33528156672
+          ],
+          [
+            50.92026868648827,
+            33528156672
+          ]
+        ],
+        "worldtrainer": [
+          [
+            51.87422323785722,
+            33527755264
+          ],
+          [
+            51.59514984767884,
+            33527755264
+          ],
+          [
+            50.65228847321123,
+            33527755264
+          ]
+        ]
+      },
+      "previous": {
+        "source": "20261231-150123 · d7223a1e36aef1110218cdf0e30aa580dc4244ab",
+        "steps": 100,
+        "runs": {
+          "reference": [
+            [
+              50.03359460271895,
+              33528156672
+            ],
+            [
+              50.65877937246114,
+              33528156672
+            ],
+            [
+              55.124090418219566,
+              33528156672
+            ]
+          ],
+          "worldtrainer": [
+            [
+              48.60568209923804,
+              33528087552
+            ],
+            [
+              48.92927439324558,
+              33528087552
+            ],
+            [
+              50.89982531312853,
+              33528087552
+            ]
+          ]
+        }
+      }
+    },
+    "archive/reference": {
+      "source": "2026-12-30 · 仓内模型训练复测",
+      "steps": 100,
+      "runs": {
+        "reference": [
+          [
+            51.755206489004195,
+            33528156672
+          ],
+          [
+            52.24414227437228,
+            33528156672
+          ],
+          [
+            52.426836718805134,
+            33528156672
+          ]
+        ],
+        "worldtrainer": [
+          [
+            48.41228864341974,
+            33528087552
+          ],
+          [
+            52.25540031213313,
+            33528087552
+          ],
+          [
+            51.36620538122952,
+            33528087552
           ]
         ]
       }
@@ -1189,9 +1967,10 @@ const driving = {
 };
 
 // Validate each SDK measurement against its own paired runs, even when viewing another track.
-function matchedDriving(id) {
-  const item = driving[id], active = measured[id]?.[item?.track];
-  if (!item || !active || active.source !== item.source) return null;
+const originalTrack=key=>key.replace(/^archive\//,'');
+function matchedDriving(id,key) {
+  const item = driving[id], active = measured[id]?.[key];
+  if (!item || !active || originalTrack(key)!==item.track || active.source !== item.source) return null;
   return ['reference', 'worldtrainer'].every(key =>
     JSON.stringify(active.runs[key]) === JSON.stringify(item.baseline[key])) ? item : null;
 }
@@ -1206,6 +1985,7 @@ function value(rows,batch){
 }
 // The overview has one fixed comparison per task. Never substitute a replay for training.
 function scope(id,key){
+  if(key.startsWith('archive/'))return '历史三方对照 · '+scope(id,originalTrack(key));
   if(key==='official')return '官方输入回放';
   if(key==='reference'&&id==='cosmos3_nano')return '共享执行器';
   if(key==='reference'&&!id.includes('reasoner')&&!id.includes('generator'))return '共享输入';
@@ -1226,41 +2006,46 @@ function addCell(row,tag,value,cls=''){
 function buildTable(entries){
   const accuracy=metric===3;
   q(".unit").textContent=['样本/s ↑','ms/步 ↓','GiB/卡 ↓'][metric]||"";
-  const headings=accuracy?
-    ['模型','参考实现','卡数','抽检步数','DrivingSDK','WorldTrainer','LIBERO']:
-    ['模型','参考实现','卡数','参考值','DrivingSDK','WorldTrainer'];
-  const labels=accuracy?['','最大 |ΔLoss| · 60 步','更新抽检','双方各']:[];
+  const previous=entries.some(([i,k])=>measured[ids[i]]?.[k]?.previous);
+  const sdkColumn=entries.some(([i,k])=>matchedDriving(ids[i],k));
+  const headings=['模型','参考实现','卡数',accuracy?'抽检步数':'参考值'];
+  if(previous)headings.push('改造前');
+  if(sdkColumn)headings.push('DrivingSDK');
+  headings.push(previous?'改造后':'WorldTrainer');
+  if(accuracy)headings.push('LIBERO');
+  const labels={'DrivingSDK':'最大 |ΔLoss| · 60 步','WorldTrainer':'更新抽检','LIBERO':'双方各',
+                '改造前':'更新抽检','改造后':'更新抽检'};
   const sheet=document.createElement('div');
   sheet.className='sheet';
   const table=document.createElement('table');
-  if(accuracy)table.className='accuracy';
+  table.style.setProperty('--values',headings.length-3);
   sheet.append(table);
   const header=table.createTHead().insertRow(),body=table.createTBody();
-  headings.forEach((name,i)=>{
+  headings.forEach(name=>{
     const th=addCell(header,'th',name);
     th.scope='col';
-    if(labels[i-3])addCell(th,'small',labels[i-3]);
+    if(accuracy&&labels[name])addCell(th,'small',labels[name]);
   });
   for(const [i,key] of entries){
     const id=ids[i],item=measured[id]?.[key],ddp=key==='ddp',old=ddp||key==='single';
-    const matched=matchedDriving(id);
-    const sdk=matched?.track===key?matched:null;
+    const sdk=matchedDriving(id,key);
     const cards=ddp||id==='cosmos3_nano'||id==='cosmos3_reasoner_nano'?8:1;
     const batch=ddp?16:cards;
     const row=body.insertRow();
     const cell=(value,cls='')=>{
       const td=addCell(row,'td',value,cls);
-      if(td.cellIndex>=3)td.dataset.title=accuracy?
-        ['抽检步数','SDK |ΔLoss|','WT 更新','LIBERO'][td.cellIndex-3]:headings[td.cellIndex];
+      if(td.cellIndex>=3)td.dataset.title=accuracy&&headings[td.cellIndex]==='DrivingSDK'?
+        'SDK |ΔLoss|':headings[td.cellIndex];
       return td;
     };
     cell(names[i]);
-    cell(old?'LeRobot':key==='official'?official[i]:upstream[i]);
+    cell(old?'LeRobot':originalTrack(key)==='official'?official[i]:upstream[i]);
     cell(cards);
     if(accuracy){
       cell(ddp?'1,500':old?'100':item?.steps);
-      cell(sdk?Number(sdk.max_abs.toPrecision(4)):null);
-      cell(id==='cosmos3_reasoner_edge'?'复测一致':'一致');
+      if(previous)cell(item?.previous?'一致':null);
+      if(sdkColumn)cell(sdk?Number(sdk.max_abs.toPrecision(4)):null);
+      cell('一致');
       cell(ddp?'18 / 100':old?'0 / 100':null);
       continue;
     }
@@ -1268,13 +2053,16 @@ function buildTable(entries){
     const base=value(data[old?'lerobot':'reference'],batch),wt=value(data.worldtrainer,batch);
     const fmt=x=>x==null?null:x.toFixed([3,1,2][metric]);
     // Compare at the displayed precision so visible ties receive the same emphasis.
-    const scores=[base,value(sdk?.runs,batch),wt].map(fmt);
+    const scores=[fmt(base)];
+    if(previous)scores.push(fmt(value(item?.previous?.runs.worldtrainer,batch)));
+    if(sdkColumn)scores.push(fmt(value(sdk?.runs,batch)));
+    scores.push(fmt(wt));
     const available=scores.filter(x=>x!==null).map(Number);
     const best=metric===0?Math.max(...available):Math.min(...available);
     scores.forEach((score,index)=>{
       const winner=score!==null&&available.length>1&&Number(score)===best;
       const td=cell(score,winner?'best':'');
-      if(index===1&&sdk&&id==='cosmos3_generator_edge')td.title='DrivingSDK 仅适配 MoT 层';
+      if(headings[index+3]==='DrivingSDK'&&sdk&&id==='cosmos3_generator_edge')td.title='DrivingSDK 仅适配 MoT 层';
     });
   }
   return sheet;

@@ -27,7 +27,7 @@ from transformers.initialization import no_init_weights
 from transformers.trainer_pt_utils import get_parameter_names
 
 from ...data.libero import action_windows
-from .isaac import use_isaac_numerics
+from .isaac import position_weights
 from .network import ActionHead, Backbone
 from .processor import Processor
 
@@ -48,7 +48,7 @@ class GR00T(nn.Module):
         self.backbone = Backbone(processor_path, config["select_layer"])
         self.action_head = ActionHead(config)
         if isaac:
-            use_isaac_numerics(self)
+            self.backbone.model.model.visual.position_weights = position_weights
 
     def fsdp_units(self):
         """Keep the frozen VLM outside the trainable self-attention and DiT groups."""

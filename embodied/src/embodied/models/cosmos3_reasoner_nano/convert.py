@@ -38,7 +38,9 @@ def source_key(name: str) -> str:
 
 def convert(checkpoint: Path, snapshot: Path, output: Path) -> None:
     """Read only the required tensors. Never fill missing keys from an untrained model."""
-    from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
+    from transformers import Qwen3VLConfig
+
+    from ..modeling_qwen3_vl import Qwen3VLForConditionalGeneration
 
     if output.exists():
         raise FileExistsError(output)

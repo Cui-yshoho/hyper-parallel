@@ -20,8 +20,9 @@ import math
 import torch
 from torch import nn
 from torch.nn import functional as F
-from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
+from transformers import Qwen3VLConfig
 
+from ..modeling_qwen3_vl import Qwen3VLForConditionalGeneration
 from .dit import ActionDiT, VisionLanguageMixer
 
 
@@ -46,24 +47,9 @@ class Backbone(nn.Module):
         types = batch.get("mm_token_type_ids")
         if types is None:
             types = image.int()
-        positions = core.compute_3d_position_ids(
-            input_ids=ids, image_grid_thw=batch["image_grid_thw"], attention_mask=valid,
-            mm_token_type_ids=types, inputs_embeds=None, past_key_values=None, video_grid_thw=None,
-        )
-        # The N1.7 checkpoint uses the temporal axis as the extra causal position row.
-        if positions.size(0) == 3:
-            positions = torch.cat((positions[:1], positions), dim=0)
-        features = []
-        hook = core.language_model.layers[-1].register_forward_hook(
-            lambda _layer, _args, output: features.append(output)
-        )
-        try:
-            core(input_ids=ids, attention_mask=valid, pixel_values=batch["pixel_values"],
-                 image_grid_thw=batch["image_grid_thw"], mm_token_type_ids=types,
-                 position_ids=positions, use_cache=False)
-        finally:
-            hook.remove()
-        return features[0], image, valid == 1
+        features = core(input_ids=ids, attention_mask=valid, pixel_values=batch["pixel_values"],
+                        image_grid_thw=batch["image_grid_thw"], mm_token_type_ids=types, pre_norm=True)
+        return features.last_hidden_state, image, valid == 1
 
 
 class GroupLinear(nn.Module):

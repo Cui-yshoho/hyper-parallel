@@ -29,11 +29,10 @@ ACTIONS = ("action.joint_position", "action.gripper_position")
 
 def build_reader(root: Path):
     """Read 33 observations and 32 absolute joint actions at the native 15 Hz rate."""
-    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from ...data.lerobot_v3 import TrajectoryDataset
 
-    offsets = {key: [i / 15 for i in range(32 if key in ACTIONS else 33)] for key in (*CAMERAS, *STATES, *ACTIONS)}
-    return LeRobotDataset("local", root=root / "success", revision="local", delta_timestamps=offsets,
-                          tolerance_s=2e-4, video_backend="pyav", return_uint8=False)
+    offsets = {key: range(32 if key in ACTIONS else 33) for key in (*CAMERAS, *STATES, *ACTIONS)}
+    return TrajectoryDataset(root / "success", offsets, tolerance=2e-4)
 
 
 def prepare(sample: dict) -> dict:

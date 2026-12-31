@@ -41,8 +41,10 @@ def candidate_source():
     import embodied
 
     root = Path(embodied.__file__).resolve().parent
-    return hashlib.sha256((root / "trainer.py").read_bytes() + (
-        root / "models" / MODEL / "model.py").read_bytes()).hexdigest()
+    fingerprint = hashlib.sha256()
+    for path in ("trainer.py", "models/modeling_cosmos3.py", f"models/{MODEL}/model.py"):
+        fingerprint.update((root / path).read_bytes())
+    return fingerprint.hexdigest()
 
 
 class Reference:

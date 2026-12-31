@@ -6,7 +6,7 @@
 
 ## 训练、续训与导出
 
-在 `embodied/` 下安装本项目和基础组件。已验证 PyTorch 2.10.0、torch-npu 2.10.0.post7、Transformers 5.22.2、Diffusers 0.37.0、LeRobot Dataset 与 PyAV。准备下表中的本地资产，可设置 `ASSET_ROOT` 使用默认目录，或通过 `--set` 覆盖路径。训练进程无需 NVIDIA 训练包或源码。
+在 `embodied/` 下安装本项目和基础组件。已验证 PyTorch 2.10.0、torch-npu 2.10.0.post7、Transformers 5.22.2、Diffusers 0.37.0、PyArrow 与 PyAV。准备下表中的本地资产，可设置 `ASSET_ROOT` 使用默认目录，或通过 `--set` 覆盖路径。训练进程无需 NVIDIA 训练包或源码。
 
 | 配置 | 相对 `ASSET_ROOT` 的默认路径 | 内容 |
 |---|---|---|

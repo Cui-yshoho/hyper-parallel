@@ -31,8 +31,9 @@ from transformers.modeling_outputs import CausalLMOutput
 from transformers.models.qwen3_vl.modeling_qwen3_vl import (
     Qwen3VLModel, Qwen3VLTextRMSNorm, Qwen3VLTextRotaryEmbedding, apply_rotary_pos_emb,
 )
-from transformers.models.siglip2.modeling_siglip2 import Siglip2VisionConfig, Siglip2VisionTransformer
+from transformers.models.siglip2.modeling_siglip2 import Siglip2VisionConfig
 
+from ..modeling_siglip import SiglipVisionModel
 from .model import Reasoner
 
 
@@ -175,7 +176,7 @@ class EdgeReasoner(nn.Module):
         self.config = SimpleNamespace(**{**config, "vision_config": vision})
         text = SimpleNamespace(**config["text_config"])
         self.model = nn.Module()
-        self.model.visual = Siglip2VisionTransformer(vision)
+        self.model.visual = SiglipVisionModel(vision)
         self.model.projector = Projector(SimpleNamespace(**config["projector_config"]))
         self.model.language_model = Decoder(text)
         self.lm_head = nn.Linear(text.hidden_size, text.vocab_size, bias=False)
@@ -192,7 +193,7 @@ class EdgeReasoner(nn.Module):
         (t, h, w), = video_grid_thw.tolist()
         pixels = pixel_values_videos.reshape(t, h * w, -1)
         shapes = torch.tensor([[h, w]]).expand(t, 2)
-        features = self.visual(pixels, attention_mask=None, spatial_shapes=shapes).last_hidden_state
+        features = self.visual(pixels, spatial_shapes=shapes).last_hidden_state
         visual = self.model.projector(features, h, w)
         x = self.language_model.embeddings(input_ids)
         mask = (input_ids == self.config.video_token_id).unsqueeze(-1)

@@ -110,13 +110,15 @@ class WanNorm(nn.Module):
 
 
 class Video(nn.Module):
-    """Use Diffusers' original transformer modules, VAE and local tokenizer assets."""
+    """Load the local Edge transformer with Diffusers' VAE and the checkpoint tokenizer."""
 
     def __init__(self, path, *, reload=False):
         super().__init__()
-        from diffusers import AutoencoderKLWan, Cosmos3OmniTransformer
+        from diffusers import AutoencoderKLWan
         from diffusers.models.autoencoders.autoencoder_kl_wan import WanRMS_norm
         from transformers import PreTrainedTokenizerFast
+
+        from ..modeling_cosmos3 import Cosmos3OmniTransformer
 
         def component(cls, key):
             if reload:

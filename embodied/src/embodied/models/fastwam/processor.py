@@ -21,21 +21,18 @@ from pathlib import Path
 
 import torch
 from torchvision.transforms import Resize
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 from ...data.camera import CameraCanvas
+from ...data.lerobot_v3 import TrajectoryDataset
 
 
 def build_dataset(root: Path, config):
     """Take 32 actions, 33 states and two synchronized 9-frame streams."""
-    fps = json.loads((root / "meta/info.json").read_text())["fps"]
     if (config.num_frames, config.global_sample_stride, config.action_video_freq_ratio) != (33, 1, 4):
         raise ValueError("Expected the upstream LIBERO 33-frame FastWAM recipe")
     offsets = {"action": range(32), "observation.state": range(33),
                "observation.images.image": range(0, 33, 4), "observation.images.wrist_image": range(0, 33, 4)}
-    times = {k: [i / fps for i in values] for k, values in offsets.items()}
-    return LeRobotDataset("nvidia/LIBERO_LeRobot_v3", root=root, delta_timestamps=times,
-                          video_backend="pyav", return_uint8=True)
+    return TrajectoryDataset(root, offsets, return_uint8=True)
 
 
 class MinMax:

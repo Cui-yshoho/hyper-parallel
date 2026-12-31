@@ -1,12 +1,12 @@
 # GR00T N1.7
 
-在 LIBERO Spatial 上微调动作策略。视觉和语言主干冻结，更新动作模块与投影。原始 7 维动作经过处理器后按有效坐标计算损失。[仓内处理器](processor.py)接收 LeRobot Dataset 窗口。[网络](network.py)使用 Transformers Qwen3-VL 和仓内[动作 DiT](dit.py)，配方按衰减分组构建 PyTorch AdamW。复现 NVIDIA 模型数值时使用 Isaac 配方。
+在 LIBERO Spatial 上微调动作策略。视觉和语言主干冻结，更新动作模块与投影。原始 7 维动作经过处理器后按有效坐标计算损失。[仓内处理器](processor.py)接收[本地轨迹窗口](../../data/lerobot_v3.py)。[网络](network.py)读取[仓内 Qwen3-VL](../modeling_qwen3_vl.py) 选定层归一化前的输出，交给[动作 DiT](dit.py)，配方按衰减分组构建 PyTorch AdamW。复现 NVIDIA 模型数值时使用 Isaac 配方。
 
 [GR00T.forward](model.py) 在仓内组织状态丢弃、动作加噪、时间离散化和 DiT 预测。噪声位于时间零点，速度目标为动作减噪声。`action_mask` 同时决定损失分母与 WorldTrainer 的有效坐标数。Isaac 路径在动作头单独选择 `randn`。
 
 ## 环境与资产
 
-准备 LeRobot `b07adcc5` 的数据集、OpenCV、Transformers 5.22.2 和 Diffusers 0.37.0。WorldTrainer 无需 LeRobot Policy、训练脚本或 Isaac-GR00T 源码。在 `$ASSET_ROOT` 下准备以下内容。
+准备 PyArrow、PyAV、OpenCV、Transformers 5.22.2 和 Diffusers 0.37.0。WorldTrainer 无需安装 LeRobot 或 Isaac-GR00T。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/GR00T-N1.7-3B/` 放 NVIDIA 初始权重、`config.json` 和 `embodiment_id.json`。已经导出的微调策略仅用于重载和评测。
 - `hf_weights/Cosmos-Reason2-2B-processor/` 放配套分词器、视觉处理配置及主干 `config.json`。

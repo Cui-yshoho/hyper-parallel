@@ -144,9 +144,13 @@ class Reference(nn.Module):
 
 def candidate_source():
     """Bind the Edge shared components and Nano-specific freeze and FSDP policy."""
+    from embodied.models import modeling_qwen3_vl
     from embodied.models.cosmos3_reasoner_nano import model
 
-    return hashlib.sha256(world_source()["sha256"].encode() + Path(model.__file__).read_bytes()).hexdigest()
+    digest = hashlib.sha256(world_source()["sha256"].encode())
+    for module in (model, modeling_qwen3_vl):
+        digest.update(Path(module.__file__).read_bytes())
+    return digest.hexdigest()
 
 
 def run(args, cfg, b):

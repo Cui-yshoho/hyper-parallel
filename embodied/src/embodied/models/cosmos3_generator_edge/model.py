@@ -100,14 +100,18 @@ class Recipe:
     def __init__(self, cfg: dict, device: torch.device):
         from diffusers import Cosmos3OmniPipeline
 
+        from ..modeling_cosmos3 import Cosmos3OmniTransformer
+
         self.device = device
         self.root = Path(cfg["pretrained"])
         self.dataset = CaptionedVideos(Path(cfg["data"]["path"]), cfg["model_args"])
-        self.pipeline = Cosmos3OmniPipeline.from_pretrained(self.root, local_files_only=True, dtype=torch.float32)
+        transformer = Cosmos3OmniTransformer.from_pretrained(
+            self.root / "transformer", local_files_only=True, torch_dtype=torch.float32,
+        )
+        self.pipeline = Cosmos3OmniPipeline.from_pretrained(
+            self.root, transformer=transformer, local_files_only=True, dtype=torch.float32,
+        )
         self.pipeline.vae.eval().requires_grad_(False).to(device)
-        transformer = self.pipeline.transformer
-        if transformer.config.backbone_type != "cosmos3_edge_nemotron_dense":
-            raise ValueError("Expected a Cosmos3-Edge Diffusers transformer")
         transformer.enable_gradient_checkpointing()
         self.model = Generator(transformer).to(device).train()
         self.lr = cfg["model_args"]["lr"]

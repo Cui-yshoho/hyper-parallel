@@ -16,7 +16,7 @@
 """GR00T N1.7 alternating vision/text diffusion transformer."""
 
 import torch
-from diffusers.models.attention import Attention, FeedForward
+from diffusers.models.attention import Attention as DiffusersAttention, FeedForward
 from diffusers.models.embeddings import Timesteps, TimestepEmbedding
 from torch import nn
 from torch.nn import functional as F
@@ -34,6 +34,22 @@ class AdaptiveNorm(nn.Module):
     def forward(self, x, time):
         scale, shift = self.linear(F.silu(time)).chunk(2, dim=-1)
         return self.norm(x) * (1 + scale[:, None]) + shift[:, None]
+
+
+class Attention(DiffusersAttention):
+    """DiT self/cross attention with the original Diffusers projections and boolean key mask."""
+
+    def forward(self, hidden_states, encoder_hidden_states=None, attention_mask=None):
+        context = hidden_states if encoder_hidden_states is None else encoder_hidden_states
+        batch = hidden_states.size(0)
+        shape = (batch, -1, self.heads, self.inner_dim // self.heads)
+        q = self.to_q(hidden_states).view(shape).transpose(1, 2)
+        k = self.to_k(context).view(shape).transpose(1, 2)
+        v = self.to_v(context).view(shape).transpose(1, 2)
+        mask = None if attention_mask is None else attention_mask[:, None, None, :]
+        x = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        x = x.transpose(1, 2).reshape(batch, -1, self.inner_dim).to(q.dtype)
+        return self.to_out[1](self.to_out[0](x))
 
 
 class Block(nn.Module):

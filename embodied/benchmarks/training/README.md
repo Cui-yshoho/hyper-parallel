@@ -1,6 +1,6 @@
 # 具身模型与世界模型训练基准
 
-[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新结果见[模型解耦与性能复测](MODELING.md)，原始九项训练和两组输入回放见[仓内模型训练复测](#modeling)。
+[训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。主表按任务对照参考实现、改造前和改造后的 WorldTrainer，可切换吞吐量、步时、显存和精度。点击“全部实验”查看官方回放和原先与 [DrivingSDK](drivingsdk/README.md) 匹配的三方记录。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新结果见[模型解耦与性能复测](MODELING.md)，原始九项训练和两组输入回放见[仓内模型训练复测](#modeling)。
 
 ## 一条命令运行全部对照
 
@@ -38,7 +38,7 @@ export FASTWAM_SDK_PYTHON=/envs/fastwam-sdk/bin/python
 export COSMOS3_REASONER_NANO_WORLD_PYTHON=/envs/world-tf4/bin/python
 ```
 
-默认输出到 `outputs/training/<时间戳>/`，也可用 `--output` 指定新目录。每组完成后自动刷新本次的 `EmbodiedBench.html` 和 `results.json`，保留各模型的 `run.log` 与原始证据。面板只显示本次核验过的对照，不覆盖仓内历史面板。双端验证失败时跳过该组的补丁版。若仅第三方失败，已验证的双端数据仍会保留，`failures` 中的对应键以 `/drivingsdk` 结尾。其余组继续执行，有任何失败时最终返回非零状态。整轮无有效对照时只生成结果记录和日志。
+默认输出到 `outputs/training/<时间戳>/`，也可用 `--output` 指定新目录。每组完成后自动刷新本次的 `EmbodiedBench.html` 和 `results.json`，保留各模型的 `run.log` 与原始证据。没有匹配第三方结果的表格会隐藏 DrivingSDK 列。面板只显示本次核验过的对照，不覆盖仓内历史面板。双端验证失败时跳过该组的补丁版。若仅第三方失败，已验证的双端数据仍会保留，`failures` 中的对应键以 `/drivingsdk` 结尾。其余组继续执行，有任何失败时最终返回非零状态。整轮无有效对照时只生成结果记录和日志。
 
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 

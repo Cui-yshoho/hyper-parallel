@@ -2,7 +2,7 @@
 
 [独立配方](../../recipes/cosmos3_generator_edge.yaml)学习根据文本描述生成视频。每个样本只需要一段视频及其描述。视频问答训练见 [Reasoner](../cosmos3_reasoner_edge/README.md)。
 
-[Generator.forward](model.py) 直接调用 Diffusers Transformer，按全部视频潜变量计算速度均方误差。冻结 VAE 和文本路径，更新生成分支。[训练复测](../../../../benchmarks/training/README.md#modeling)记录对照范围和计时。
+[Generator.forward](model.py) 调用与 Edge WAM 共享的[仓内 Transformer](../modeling_cosmos3.py)，按全部视频潜变量计算速度均方误差。冻结 VAE 和文本路径，更新生成分支。[训练复测](../../../../benchmarks/training/README.md#modeling)记录对照范围和计时。
 
 ## 模型和数据
 

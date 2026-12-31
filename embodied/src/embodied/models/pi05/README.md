@@ -2,11 +2,11 @@
 
 在 LIBERO Spatial 上训练动作专家和投影，冻结 PaliGemma。训练窗口为 50 步。LeRobot 按 7 维动作求均值，OpenPI 按补齐后的 32 维求均值。两条曲线和吞吐分别记录。
 
-[PI05.forward](model.py) 采样噪声和扩散时间，`flow_loss` 按掩码与位置连接视觉语言前缀和动作后缀。噪声位于时间终点，速度目标为噪声减动作。[仓内处理器](processor.py)负责图像、分词与分位数归一化。[双分支网络](network.py)用 Transformers 的 PaliGemma 和 Gemma 组织联合注意力，保留单观测、无 RTC 前缀的训练配方。
+[PI05.forward](model.py) 采样噪声和扩散时间，`flow_loss` 按掩码与位置连接视觉语言前缀和动作后缀。噪声位于时间终点，速度目标为噪声减动作。[仓内处理器](processor.py)负责图像、分词与分位数归一化。[双分支网络](network.py)使用[仓内 PaliGemma 和 Gemma](modeling_gemma.py) 组织联合注意力与推理前缀缓存，保留单观测、无 RTC 前缀的训练配方。
 
 ## 环境与资产
 
-训练使用 LeRobot `b07adcc5` 的数据集、Transformers 5.22.2 和 PaliGemma 分词器。无需 LeRobot Policy、训练脚本或 OpenPI 源码。在 `$ASSET_ROOT` 下准备以下内容。
+训练使用 PyArrow、PyAV、Transformers 5.22.2 和 PaliGemma 分词器。无需安装 LeRobot 或 OpenPI。在 `$ASSET_ROOT` 下准备以下内容。
 
 - `hf_weights/pi05_libero_base/` 放 OpenPI 格式的基座，`hf_weights/pi05-paligemma-tokenizer/` 放分词器。
 - `data/LIBERO_LeRobot_v3/libero_spatial/` 需要双相机数据和 `meta/pi05_stats.json`。用训练集统计状态与动作各维的 q01、q99。腕部相机映射为 `image2`。

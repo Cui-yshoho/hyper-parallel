@@ -34,25 +34,3 @@ def position_weights(grid, side, merge):
                                  bottom * side + left, bottom * side + right], 1))
         weights.append(torch.stack([(1 - u) * (1 - v), (1 - u) * v, u * (1 - v), u * v], 1))
     return torch.cat(taps).to(grid.device), torch.cat(weights).to(grid.device)
-
-
-def _grid(module, args, kwargs):
-    grid = kwargs["grid_thw"] if "grid_thw" in kwargs else args[1]
-    positions = position_weights(grid, module.num_grid_per_side, module.spatial_merge_size)
-    kwargs["interp_indices"], kwargs["interp_weights"] = positions
-    return args, kwargs
-
-
-def _fp32_patch(_module, _args, output):
-    # 4.57 adds FP32 positions directly to BF16 patches. TF5 casts positions to the patch dtype.
-    return output.float()
-
-
-def use_isaac_numerics(policy):
-    """Keep the checkpoint layout and the LeRobot reader, including its supervised mask."""
-    visual = policy.backbone.model.model.visual
-    if not hasattr(visual, "fast_pos_embed_interpolate"):
-        if getattr(visual, "interpolation_mode", None) != "bilinear":
-            raise ValueError("Unsupported Qwen3-VL position interpolation")
-        visual.patch_embed.register_forward_hook(_fp32_patch)
-        visual.register_forward_pre_hook(_grid, with_kwargs=True)

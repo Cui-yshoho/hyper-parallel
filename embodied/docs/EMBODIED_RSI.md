@@ -124,7 +124,7 @@ embodied/
 | --- | --- | --- |
 | `train.py`、`trainer.py`、`checkpoint.py` | 构建训练对象，调度反向和更新，保存与恢复训练状态 | 参考 Hyper 已有实现，训练包自行维护公共接口 |
 | `models/` | 按任务维护模型构建、输入、前向、损失、参数组与导出 | 兼容上游权重和训练语义，按需复用模型组件 |
-| `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | 复用 LeRobot Dataset，模型侧处理观测、状态和监督目标，支持按窗口回放 |
+| `data/` | DataPipeline 读取轨迹、对齐多路观测与动作、组织批次并恢复采样位置 | [本地读取 LeRobot v3](../src/embodied/data/lerobot_v3.py)，模型侧处理观测、状态和监督目标，支持按窗口回放 |
 | `evaluation/` | 重载导出模型，计算动作与视频误差，运行 LIBERO 闭环 | 训练用户可以独立调用。正式成绩由评测端复测后写入 |
 | `integrations/rlinf/`（规划） | 将模型的批量采样和训练前向接入 RLinf | 环境交互、轨迹收集与强化学习更新交给外部框架，常规训练无需安装 RLinf |
 | `benchmarks/training/` | 跨框架精度与性能对照、双后端续训检查 | 公开运行方式、测量口径与已复核结果 |
@@ -137,7 +137,7 @@ embodied/
 
 #### 模型实现与外部依赖
 
-**每个任务在仓内维护一份面向训练的模型实现。** 模型定义可微分的前向、监督目标和损失，直接接入 WorldTrainer。保留官方权重兼容性，按需复用 Transformers 的配置、主干、基础组件和输出类型。优化时优先修改受限的计算环节，避免为不同后端复制整套模型。
+**每个任务在仓内维护一份面向训练的模型实现。** 模型定义可微分的前向、监督目标和损失，直接接入 WorldTrainer。保留官方权重兼容性，按需复用 Transformers 的配置、基础组件和输出类型。优化时优先修改受限的计算环节，避免为不同后端复制整套模型。
 
 | 阶段 | 开发重点 | 进入下一步的依据 |
 | --- | --- | --- |
@@ -150,11 +150,11 @@ embodied/
 | 依赖 | 取舍 |
 | --- | --- |
 | PyTorch、PyYAML、NumPy | 保持[基础安装](../pyproject.toml)简洁。[注册表](../src/embodied/models/registry.py)只导入选中的配方 |
-| Transformers、Diffusers、LeRobot | 按配方安装。LeRobot 提供轨迹数据集，Transformers 和 Diffusers 提供配置、Tokenizer、处理器、VAE 或主干，记录版本和共享范围。模型内部可以沿用 HF 输出，在返回 Trainer 前取出训练损失与日志指标 |
+| Transformers、Diffusers、PyArrow、PyAV | 按配方安装。PyArrow 和 PyAV 读取本地轨迹，Transformers 和 Diffusers 提供配置、Tokenizer、处理器、VAE 和基础层，记录版本和共享范围。模型内部可以沿用 HF 输出，在返回 Trainer 前取出训练损失与日志指标 |
 | 上游训练框架 | 完整训练入口用于 Benchmark。现有配方若依赖上游训练配置、执行器或私有函数，先明确影响，再逐项替换妨碍独立运行、升级或优化的部分 |
 | 本地代码 | 掌握样本窗口、监督目标、冻结与参数分组、更新顺序及导出。模型特有代码可以直接调用所需组件，避免为每个外部包再套一层接口 |
 
-独立环境仅安装本项目和声明的组件，移除上游训练仓、训练脚本及源码搜索路径。记录实际导入版本和权重来源。独立训练可复用 Transformers 主干和 Diffusers 组件。LeRobot Policy、训练入口和对应的适配代码只在参考环境使用。LIBERO 闭环另需仿真依赖。
+独立环境仅安装本项目和声明的组件，移除上游训练仓、训练脚本及源码搜索路径。记录实际导入版本和权重来源。独立训练使用仓内模型和数据读取器。LeRobot 等上游训练包只在参考环境使用。LIBERO 闭环另需仿真依赖。
 
 **发布与评测分开推进。** 训练包按模型配方和回归结果发布。首题通过基线标定、隔离检查和判题审计后再开放计分，详见[实施顺序](#release-plan)。
 
@@ -395,7 +395,7 @@ flowchart TD
 
 #### 新仓的读取与恢复流程
 
-同一条轨迹可按任务建立不同的窗口索引。LeRobot 按字段偏移取数，已有原生索引的数据集可以直接接入。保留原始视频和各模型的输入格式，无需统一转存 Parquet。
+同一条轨迹可按任务建立不同的窗口索引。LeRobot v3 格式按字段偏移取数，已有原生索引的数据集可以直接接入。保留原始视频和各模型的输入格式，无需统一转存 Parquet。
 
 | 环节 | Hyper 可复用范围 | 新仓需要补齐 |
 | --- | --- | --- |
@@ -420,10 +420,10 @@ flowchart TD
 | 训练任务 | 仓内训练前向 | 复用与冻结范围 |
 | --- | --- | --- |
 | [Fast-WAM](../src/embodied/models/fastwam/policy.py) | `FastWAM.forward` 追加状态 token，首帧作为条件，视频和动作分别采样时间、加噪和归约 | 组批时在线运行冻结的 UMT5 和 Diffusers VAE。只注册 `mot` 和 `proprio_encoder`，保持权重键和导出格式 |
-| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) | `GR00T.flow_loss` 组织状态丢弃、时间离散化、动作 DiT 和掩码均值。Isaac 模式直接选择对应的噪声采样 | [仓内网络](../src/embodied/models/groot_n17/network.py)冻结 Qwen3-VL，复用 Diffusers 注意力和前馈层。仓内处理器、动作头和参数分组直接对接 NVIDIA 权重 |
-| [π0.5](../src/embodied/models/pi05/model.py) | `PI05.flow_loss` 组织前后缀、分块注意力掩码、位置、联合预测和速度损失。LeRobot 监督 7 维，OpenPI 监督 32 维 | [仓内联合注意力](../src/embodied/models/pi05/network.py)连接 Transformers PaliGemma 与 Gemma。冻结前者，训练动作专家及投影 |
+| [GR00T N1.7](../src/embodied/models/groot_n17/model.py) | `GR00T.flow_loss` 组织状态丢弃、时间离散化、动作 DiT 和掩码均值。Isaac 模式直接选择对应的噪声采样 | [仓内网络](../src/embodied/models/groot_n17/network.py)冻结[仓内 Qwen3-VL](../src/embodied/models/modeling_qwen3_vl.py)，DiT 自行计算注意力，复用 Diffusers 的投影和前馈层。仓内处理器、动作头和参数分组直接对接 NVIDIA 权重 |
+| [π0.5](../src/embodied/models/pi05/model.py) | `PI05.flow_loss` 组织前后缀、分块注意力掩码、位置、联合预测和速度损失。LeRobot 监督 7 维，OpenPI 监督 32 维 | [仓内联合注意力](../src/embodied/models/pi05/network.py)连接[仓内 PaliGemma 与 Gemma](../src/embodied/models/pi05/modeling_gemma.py)。冻结前者，训练动作专家及投影 |
 | [OpenWAM-α](../src/embodied/models/openwam_alpha/alpha.py) 与 [Cosmos3-Edge](../src/embodied/models/cosmos3_edge/backbone.py) | [JointWAM](../src/embodied/models/openwam_alpha/flow.py) 负责双路目标与归约。α 采用双专家，Edge 使用同一生成主干处理视频和动作 | α 冻结文本和 VAE，Edge 冻结理解分支和 VAE。保留动作优先的裁剪顺序，Edge 单独分片 FP32 时间投影 |
-| [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) | `Generator.forward` 对全部视频潜变量做速度回归，输入可固定噪声和时间步 | 复用 Diffusers 冻结 VAE、位置构造与 Transformer，只训练生成分支 |
+| [Edge Generator](../src/embodied/models/cosmos3_generator_edge/model.py) | `Generator.forward` 对全部视频潜变量做速度回归，输入可固定噪声和时间步 | 复用 Diffusers 冻结 VAE 和位置构造，在[仓内 Transformer](../src/embodied/models/modeling_cosmos3.py) 上只训练生成分支 |
 | [Edge](../src/embodied/models/cosmos3_reasoner_edge/model.py) 与 [Nano Reasoner](../src/embodied/models/cosmos3_reasoner_nano/model.py) | `Reasoner.forward` 执行视频问答，模型按各自序列布局移位标签，仅监督回答和结束符 | Edge 冻结 SigLIP2，训练投影和语言模型。Nano 冻结 Qwen3-VL 的视觉嵌入和块，保留视觉合并层梯度 |
 | [Cosmos3-Nano DROID](../src/embodied/models/cosmos3_nano/network.py) | `Nano.forward` 组织三路视频、动作及文本的联合训练，排除条件帧和补齐通道 | 冻结 Wan VAE，保留八卡分片、分组 AdamW、两组学习率、EMA 和 DCP |
 | Cosmos-Predict2.5 | Bridge 动作条件视频预测，待接入 | 与无动作输入的文生视频分开评测 |

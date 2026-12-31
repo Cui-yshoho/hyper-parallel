@@ -16,15 +16,11 @@
 
 """LIBERO v3 policy windows without a LeRobot train pipeline."""
 
-import json
 from pathlib import Path
 
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from .lerobot_v3 import TrajectoryDataset
 
 
 def action_windows(root: Path, horizon: int, *, return_uint8: bool = False):
     """Read the action horizon specified by the policy."""
-    fps = json.loads((root / "meta/info.json").read_text())["fps"]
-    times = {"action": [i / fps for i in range(horizon)]}
-    return LeRobotDataset("nvidia/LIBERO_LeRobot_v3", root=root, delta_timestamps=times,
-                          video_backend="pyav", return_uint8=return_uint8)
+    return TrajectoryDataset(root, {"action": range(horizon)}, return_uint8=return_uint8)

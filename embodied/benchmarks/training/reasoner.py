@@ -44,7 +44,8 @@ def world_source() -> dict:
 
     root = Path(embodied.__file__).resolve().parent
     digest = hashlib.sha256()
-    for name in ("models/cosmos3_reasoner_edge/model.py", "models/cosmos3_reasoner_edge/backbone.py",
+    for name in ("models/modeling_siglip.py", "models/cosmos3_reasoner_edge/model.py",
+                 "models/cosmos3_reasoner_edge/backbone.py",
                  "models/cosmos3_reasoner_edge/data.py", "models/cosmos3_reasoner_edge/processor.py", "trainer.py"):
         digest.update(name.encode())
         digest.update((root / name).read_bytes())

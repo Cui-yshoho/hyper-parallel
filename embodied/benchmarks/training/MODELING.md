@@ -2,6 +2,48 @@
 
 [训练基准](README.md) · [原始基线](README.md#modeling) · [对比面板](EmbodiedBench.html) · [模型边界](../../docs/EMBODIED_RSI.md#models)
 
+## 仓内主干与独立数据读取
+
+改造前固定为 `d7223a1e`，改造后使用本次提交的训练代码。按 [VeOmni 的 Qwen3-VL 组织方式](https://github.com/ByteDance-Seed/VeOmni/blob/4aea3e00d0dfae436414ea6959e897d89d1c9943/veomni/models/transformers/qwen3_vl/modeling_qwen3_vl.py)保留上游配置、权重键和训练输出。模型主体、注意力、前向与损失在具身仓维护。以下文件是修改计算路径的入口。
+
+| 任务 | 代码与计算范围 |
+|---|---|
+| GR00T、Nano Reasoner | [Qwen3-VL](../../src/embodied/models/modeling_qwen3_vl.py) 负责视觉分块、DeepStack、语言层与 logits。GR00T 直接取指定层归一化前的结果。Isaac 采用原始 CPU 插值和 FP32 位置相加。Nano 保留视频掩码、回答损失和分层 FSDP2 |
+| π0.5、Edge Reasoner | [SigLIP 与 SigLIP2](../../src/embodied/models/modeling_siglip.py) 共享编码层，分别接受整幅图像和动态分辨率图像块。[PaliGemma 与 Gemma](../../src/embodied/models/pi05/modeling_gemma.py) 组织双流联合注意力、时间条件归一化和动作推理缓存 |
+| Edge WAM、Edge Generator | [Cosmos3 MoT](../../src/embodied/models/modeling_cosmos3.py) 共享文本与生成层权重布局。联合训练使用动作条件路径，文生视频使用打包后的潜变量。复用 Diffusers 的旋转位置编码、VAE 与打包工具 |
+| Fast-WAM、OpenWAM-α、Nano DROID | 沿用仓内 [Wan 双专家](../../src/embodied/models/fastwam/dit.py)、[联合流匹配](../../src/embodied/models/openwam_alpha/flow.py) 和 [Nano 网络](../../src/embodied/models/cosmos3_nano/network.py)。与 VLA 共用 [PyArrow 和 PyAV 读取器](../../src/embodied/data/lerobot_v3.py) |
+
+候选训练环境移除 LeRobot、OpenPI、Isaac-GR00T、FastWAM、OpenWAM 和 Cosmos Framework。轨迹读取使用 PyArrow 21.0.0 和 PyAV 15.1.0，其余版本沿用下文。仿真和外部参考各用独立环境。真实数据按五种窗口各抽查七处，原始字段、任务、张量及类型一致。共享存储上 OpenWAM 的部分视频返回失效文件句柄，抽查使用基准计划中的 Spatial 窗口，未改动训练计划。该检查不覆盖全库所有视频。
+
+从旧版第 1 步断点继续到第 2 步，按已有前缀转换后，π0.5 的 813 项模型状态和 624 项优化器张量、GR00T 的 1,031 和 1,611 项全部与连续运行一致。另核对窗口、随机状态、逐步指标和导出重载。π0.5 的第 96 个观测可生成 `[1, 50, 7]` 动作。
+
+### 本轮实测
+
+在两个工作树的 `embodied/` 下分别执行[统一入口](README.md)，按模型拆分输出目录。例如 `python -m benchmarks.training --models groot --output outputs/after-groot`。每组核对 100 步，再预热 10 步、计时 50 步、重复 3 轮。两个阶段各自重测参考端。表中吞吐单位为样本/秒，取三轮中位数。变化按 WorldTrainer 改造后相对改造前计算，显存为每卡分配峰值。独立任务并行执行，共享主机和存储。三轮波动及并发负载都会影响测量，不能据此将差异归因于某个算子。
+
+| 模型 | 对照路径 | 原参考 | 改造前 | 复测参考 | 改造后 | 变化 | 前 / 后 GiB |
+|---|---|---:|---:|---:|---:|---:|---:|
+| groot | native | 1.710 | 2.728 | 1.726 | 2.545 | -6.7% | 30.95 / 30.95 |
+| groot | official | 2.851 | 2.817 | 2.810 | 2.950 | +4.7% | 30.95 / 30.95 |
+| pi05 | native | 2.202 | 3.654 | 1.998 | 3.650 | -0.1% | 22.44 / 22.44 |
+| pi05 | official | 2.889 | 3.749 | 2.918 | 3.703 | -1.2% | 22.44 / 22.44 |
+| openwam_alpha | native | 0.329 | 0.457 | 0.331 | 0.462 | +1.0% | 56.97 / 56.97 |
+| fastwam | native | 0.525 | 0.612 | 0.530 | 0.595 | -2.7% | 56.97 / 56.97 |
+| cosmos3_edge | native | 1.299 | 1.483 | 1.344 | 1.434 | -3.3% | 15.32 / 15.32 |
+| cosmos3_nano | independent | 2.488 | 3.125 | 2.564 | 3.091 | -1.1% | 25.03 / 25.03 |
+| cosmos3_nano | reference | 2.579 | 2.507 | 2.525 | 2.485 | -0.9% | 30.23 / 30.23 |
+| cosmos3_reasoner_edge | reference | 0.696 | 0.764 | 0.696 | 0.765 | +0.1% | 34.51 / 34.51 |
+| cosmos3_reasoner_nano | reference | 3.294 | 3.297 | 3.274 | 3.389 | +2.8% | 36.33 / 36.33 |
+| cosmos3_generator_edge | reference | 0.987 | 1.022 | 0.982 | 0.969 | -5.2% | 31.23 / 31.23 |
+
+**12 组都通过了 100 步精度检查。** 九项独立训练中，八项改造后吞吐高于同轮参考端。Edge Generator 为 0.969 样本/秒，略低于 Diffusers 的 0.982。相对改造前，GR00T 在线训练下降 6.7%，Isaac 输入回放提高 4.7%。两种口径的处理范围和数值配方不同，需分别看待。所有任务的峰值显存在表中精度下保持不变。
+
+按相同模型和路径比较两版 WorldTrainer，五项在线训练与两项回放逐步核对输入、训练指标、梯度和参数抽检以及终点权重摘要。两项 DROID 各核对八卡共 800 条逐步记录。视频任务核对样本、输入摘要、监督量、损失、学习率和梯度范数，前后记录一致。各次运行的计时和显存单独统计。
+
+原生训练、官方输入回放与共享执行器分别验收。模型输入回放使用同一批处理结果，不包含官方数据加载。视频生成使用 Diffusers 组件复现的训练目标。短程损失和更新检查不代表长期收敛，未重跑策略成功率。历史三方数据仍绑定原始参考值和 WorldTrainer 计时记录。
+
+## 上一轮模型解耦与调优
+
 基于 `c96aa69b`。π0.5 和 GR00T 从原始 LIBERO 轨迹独立训练，候选环境移除 `lerobot.policies`、`lerobot.scripts` 和上游模型仓。保留 LeRobot Dataset 及其依赖、Transformers 5.22.2 和 Diffusers 0.37.0。Edge WAM 和 Edge Generator 使用 Diffusers `6ad35739`，两个 Reasoner 使用 Transformers 4.57.1。仿真、开源端训练和官方输入回放各用对应的参考环境。
 
 ## 结论与范围
