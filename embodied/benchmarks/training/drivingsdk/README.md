@@ -4,6 +4,10 @@
 
 本轮以 [DrivingSDK 7a93fc02](https://gitcode.com/Ascend/DrivingSDK/tree/7a93fc026bce5949a2263d1cc341968486dcfa61/model_examples) 的补丁为第三种实现，复用 EmbodiedBench 的数据、权重和计时方法。原参考端和 WorldTrainer 沿用[同日通过 100 步精度对照的记录](../README.md#training-performance-1228)。补丁版单独记录，未替换正式基线。
 
+## 2026-12-31 视频训练补测
+
+[Nano Reasoner 与 Edge Generator 实测及复跑](../VIDEO.md)沿用本页的 DrivingSDK 版本。前者使用补丁版 Qwen3-VL，八卡 FSDP2，每卡一条视频对话。后者在 Diffusers 单卡 9 帧配方中运行补丁版全部 28 层 MoT 解码器，保留原视频处理、VAE 和输入输出投影。两项均从原始视频开始计时，逐步核对输入和学习率。面板按三轮各 50 个有效计时步的中位耗时计算吞吐，损失差覆盖完整 60 步。
+
 ## 2026-12-31 模型解耦复测
 
 沿用 `7a93fc02` 补丁，按[本轮训练计划](../MODELING.md)复测。两组 VLA 使用本次官方回放的原始输入文件，比对初始权重和逐批 SHA-256。两套 OpenWAM 核对完整计划、实际环境、资产、采样顺序与有效监督量。Fast-WAM 的计划未变，重新校验原三轮结果。每组 60 步损失在三轮中可重复，差值均按补丁版减原参考计算。表中吞吐只作性能参考。

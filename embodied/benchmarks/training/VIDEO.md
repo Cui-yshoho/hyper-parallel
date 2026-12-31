@@ -2,7 +2,27 @@
 
 [训练面板](EmbodiedBench.html) · [Edge Generator 配方](../../src/embodied/models/cosmos3_generator_edge/README.md) · [Nano Reasoner 配方](../../src/embodied/models/cosmos3_reasoner_nano/README.md) · [Edge Reasoner 三方对照](REASONER.md) · [仓内训练前向复测](README.md#modeling)
 
-两个任务均从原始视频开始，独立计入解码、组批、前反向、裁剪和优化器更新。视频生成按片段和有效帧计量，视频问答按对话计量。二者都没有机械臂、动作标签或闭环成功率。面板的 DrivingSDK 列仅显示同任务、同配方的实测。这里没有可匹配的第三方记录。
+两个任务均从原始视频开始，独立计入解码、组批、前反向、裁剪和优化器更新。视频生成按片段和有效帧计量，视频问答按对话计量。二者都没有机械臂、动作标签或闭环成功率。面板的 DrivingSDK 列使用同任务、同配方的实测，损失差按补丁版减 HF 计算。
+
+## 2026-12-31 DrivingSDK 对照
+
+基于 `2cb4f976` 和本次适配，在 Ascend910_9382 上使用 CANN 9.1.0、Python 3.12.15、PyTorch 2.10.0、torch-npu 2.10.0.post7 和确定性算法。两个独立环境分别使用 Transformers 4.57.1（Nano，种子 1993）和 5.22.2（Edge，种子 42）。
+
+两项都使用 [DrivingSDK 7a93fc02](https://gitcode.com/Ascend/DrivingSDK/tree/7a93fc026bce5949a2263d1cc341968486dcfa61/model_examples/Cosmos3) 的 `cosmos3.patch` 和 [Cosmos Framework 245d2b93](https://github.com/NVIDIA/cosmos-framework/tree/245d2b934c1a0a164d55193b90f724cc99760473)。对照[仓内模型复测](README.md#modeling)归档的 HF 和 WorldTrainer 逐步记录，先运行 100 步核对轨迹，再独立计时三轮，每轮 60 步，前 10 步预热。面板使用后 50 步总耗时的中位数和三个窗口中的最大已分配显存。精度页的最大绝对损失差包含全部 60 步。三方分时测量，主机负载可能不同。
+
+- **Nano Reasoner** 使用补丁版 Qwen3-VL、VideoPhy-2 处理器和调度器，沿用八卡 FSDP2 分片、冻结范围、有效回答 token 加权与 AdamW 更新。通过补丁工作树的 `parallelize_vlm.apply_ac` 在 FSDP2 分片前对 36 个文本层和 27 个视觉层启用非重入重计算，并检查覆盖层数。每步取八卡最大耗时，吞吐按全局 batch 8 计算。
+- **Edge Generator** 在同一单卡 9 帧配方中，用[适配器](drivingsdk/edge_generator.py)将全部 28 层替换为补丁版 `MoTDecoderLayer`。保留 Diffusers 的视频处理、VAE、位置编码构造、输入输出投影和原参数对象，检查参数集合与冻结范围。该值衡量这套适配的端到端训练，不能代表 DrivingSDK 示例的八卡训练性能。
+
+| DrivingSDK 任务 | 三轮 50 步耗时（秒） | 样本/秒 | 毫秒/步 | GiB/卡 | 60 步最大绝对损失差 | 100 步最大绝对损失差 |
+|---|---|---:|---:|---:|---:|---:|
+| Nano Reasoner · 八卡 FSDP2 | 116.997、115.614、117.060 | 3.419 | 2339.9 | 29.579 | 0.036397 | 0.036397 |
+| Edge Generator · MoT 层适配 | 37.730、37.278、36.468 | 1.341 | 745.6 | 31.207 | 0.011057 | 0.011057 |
+
+两个任务的损失都从第 1 步出现差异。按 60 步和 100 步分别计算，Nano 的平均有符号损失差为 +0.003292 和 +0.002239，Edge 为 −0.000620 和 −0.000308。Edge 适配版每秒处理 12.072 帧。两个任务各自的三轮计时中，60 步的损失、梯度范数、抽检梯度和更新均可逐步复现。六个计时窗口的设备进程采样均未发现同卡共享。
+
+Nano 首次启动遇到通信等待，另一轮与同机任务发生 HCCL 端口冲突。只设置 HF 重计算开关的试跑未实际覆盖补丁版的模型层，前三步仅用于诊断。Edge 初次将带填充的序列偏移用于未填充输入，首步报错，改用实际长度后重新启动。以上尝试均未计入结果。
+
+每步要求样本、输入张量摘要、序列长度、监督量、学习率与对应 HF 记录一致。DrivingSDK 独立报告损失差，数值差异不等于下游任务质量下降。HF 与 WorldTrainer 仍要求损失、梯度范数、抽检梯度和实际更新逐步完全一致。下方为早期双端实验，面板采用后续复测记录。
 
 ## 2026-12-30 实测
 
@@ -33,7 +53,7 @@
 
 ## 复跑
 
-在 `embodied/` 下运行。按[数据说明](REASONER.md)准备 `RAW`，按上方各模型说明准备 `ASSET_ROOT`。每个任务分别设置 `REF_PYTHON`、`WORLD_PYTHON` 和新的 `OUT`。参考端使用独立的解释器及其依赖，只有 Nano 参考端需要安装指定版本的 Cosmos Framework。Generator 的基准脚本还会检查两端导入的 Diffusers 代码来自指定的干净 Git 工作树。常规训练不检查 Git 仓库。
+在 `embodied/` 下运行。按[数据说明](REASONER.md)准备 `RAW`，按上方各模型说明准备 `ASSET_ROOT`。每个任务分别设置 `REF_PYTHON`、`WORLD_PYTHON` 和新的 `OUT`。参考端使用独立的解释器及其依赖，HF 侧仅 Nano 需要安装指定版本的 Cosmos Framework。Generator 的基准脚本还会检查两端导入的 Diffusers 代码来自指定的干净 Git 工作树。常规训练不检查 Git 仓库。
 
 ```bash
 # 文生视频。两端都使用指定版本的 Diffusers。
@@ -71,3 +91,26 @@ for slot in accuracy 0 1 2; do
 done
 "$WORLD_PYTHON" -m benchmarks.training.video_report "$MODEL" "$OUT"
 ```
+
+### 补测 DrivingSDK
+
+沿用上方的任务配置和 `OUT`。设置 `COSMOS` 和 `DRIVING` 分别指向 NVIDIA 和 DrivingSDK 的 Git 工作树，`SDK_PYTHON` 指向与所选任务 HF 环境同版本的解释器，另安装对应的 Cosmos Framework 依赖。两个任务的 SDK 进程都从补丁工作树导入 `cosmos_framework`，启动时核对提交和完整补丁摘要。Edge 还需在该环境提供同版 Diffusers。以下为每个任务独立的 Bash 命令。
+
+```bash
+set -eu
+SDK_OUT="$OUT/sdk"
+mkdir -p "$SDK_OUT"
+test "$(git -C "$DRIVING" rev-parse HEAD)" = 7a93fc026bce5949a2263d1cc341968486dcfa61
+git -C "$COSMOS" worktree add --detach "$(realpath "$SDK_OUT")/cosmos" 245d2b934c1a0a164d55193b90f724cc99760473
+git -C "$SDK_OUT/cosmos" apply "$(realpath "$DRIVING/model_examples/Cosmos3/cosmos3.patch")"
+for slot in accuracy 0 1 2; do
+  steps=60
+  if [ "$slot" = accuracy ]; then steps=100; fi
+  PYTHONPATH="$SDK_OUT/cosmos:${PYTHONPATH:-}" "$SDK_PYTHON" "${launch[@]}" -m "$MODULE" drivingsdk \
+    --data "$OUT/data" --pretrained "$WEIGHTS" --steps "$steps" \
+    --reference "$OUT/$slot/hf" --output "$SDK_OUT/$slot/drivingsdk"
+done
+"$WORLD_PYTHON" -m benchmarks.training.video_report "$MODEL" "$OUT" --drivingsdk "$SDK_OUT"
+```
+
+发布时在汇总命令末尾加 `--panel benchmarks/training/EmbodiedBench.html --source "日期和版本"`。三方记录必须能逐步复核，三次计时必须独立且同一实现的数值轨迹可重复。仅发布双端记录时会清除该任务旧的 DrivingSDK 值，防止误配。

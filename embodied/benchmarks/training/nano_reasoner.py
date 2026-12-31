@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""Eight-rank VideoPhy-2 SFT, Transformers with NVIDIA preprocessing versus WorldTrainer."""
+"""Eight-rank VideoPhy-2 SFT with Transformers, DrivingSDK and WorldTrainer."""
 
 import hashlib
 from pathlib import Path
@@ -29,45 +29,84 @@ from embodied.models.cosmos3_reasoner_edge.data import VideoDialogs
 from embodied.models.registry import get_model
 from embodied.trainer import WorldTrainer
 
-from .reasoner import WORLD_BASE, digest, native_batch, world_source
+from .reasoner import WORLD_BASE, digest, native_batch, source_info, world_source
 from .video_pair import controls, parse_args, record
 
 MODEL = "cosmos3_reasoner_nano"
 
 
+def _hf_model(path):
+    # The two pinned Cosmos Framework versions expose different processor factories.
+    import cosmos_framework
+    from cosmos_framework.configs.base.reasoner.experiment.videophy2_dataflow_roles import VideoPhy2Processor
+    from cosmos_framework.data.reasoner.processors.factory import build_processor
+    from cosmos_framework.trainer.optimization.lr_scheduler import LambdaWarmUpCosineScheduler
+    from transformers import Qwen3VLForConditionalGeneration
+
+    root = Path(cosmos_framework.__file__).resolve().parent
+    if (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != WORLD_BASE
+            or subprocess.check_output(["git", "diff", "HEAD"], cwd=root)):
+        raise ValueError("Unexpected Cosmos Framework reference")
+    processor = VideoPhy2Processor(build_processor(path, config_variant="hf"))
+    backbone, info = Qwen3VLForConditionalGeneration.from_pretrained(
+        path, local_files_only=True, dtype=torch.float32, attn_implementation="sdpa",
+        output_loading_info=True,
+    )
+    if any(info.values()):
+        raise ValueError(f"Incomplete Nano weights: {info}")
+    return backbone, processor, LambdaWarmUpCosineScheduler
+
+
+def _sdk_model(path):
+    # Load the patched Qwen implementation, including its fused RoPE, RMSNorm and MLP.
+    from cosmos_framework.configs.base.reasoner.experiment.videophy2_dataflow_roles import VideoPhy2Processor
+    from cosmos_framework.data.generator.processors import build_processor
+    from cosmos_framework.model.generator.reasoner.qwen3_vl.qwen3_vl import (
+        Qwen3VLConfig, Qwen3VLForConditionalGeneration,
+    )
+    from cosmos_framework.model.generator.utils.safetensors_loader import load_vlm_model
+    from cosmos_framework.utils.functional.lr_scheduler import LambdaWarmUpCosineScheduler
+
+    processor = VideoPhy2Processor(build_processor(path))
+    config = Qwen3VLConfig.from_pretrained(path, local_files_only=True)
+    config.text_config.dtype = torch.float32
+    with torch.device("meta"):
+        backbone = Qwen3VLForConditionalGeneration._from_config(config, dtype=torch.float32, attn_implementation="sdpa")
+    # All parameters come from the checkpoint. RoPE buffers are non-persistent.
+    backbone.to_empty(device="cpu")
+    backbone.model.visual.rotary_pos_emb.init_weights(buffer_device=torch.device("cpu"))
+    backbone.model.language_model.rotary_emb.init_weights(buffer_device=torch.device("cpu"))
+    load_vlm_model(backbone, path, credential_path=None, parallel_dims=None)
+    return backbone, processor, LambdaWarmUpCosineScheduler
+
+
 class Reference(nn.Module):
-    """NVIDIA data and LR, HF model and optimizer loop, using the same PyTorch FSDP2 policy."""
+    """Apply the same PyTorch FSDP2 policy and optimizer to the HF and patched Qwen models."""
 
     reshard_units_after_forward = True
 
-    def __init__(self, cfg, backend):
+    def __init__(self, cfg, backend, *, sdk=False):
         super().__init__()
-        import cosmos_framework
-        from cosmos_framework.configs.base.reasoner.experiment.videophy2_dataflow_roles import VideoPhy2Processor
-        from cosmos_framework.data.reasoner.processors.factory import build_processor
-        from cosmos_framework.trainer.optimization.lr_scheduler import LambdaWarmUpCosineScheduler
-        from transformers import Qwen3VLForConditionalGeneration
-
-        root = Path(cosmos_framework.__file__).resolve().parent
-        if (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != WORLD_BASE
-                or subprocess.check_output(["git", "diff", "HEAD"], cwd=root)):
-            raise ValueError("Unexpected Cosmos Framework reference")
         self.backend = backend
         self.dataset = VideoDialogs(Path(cfg["data"]["path"]))
-        self.processor = VideoPhy2Processor(build_processor(cfg["pretrained"], config_variant="hf"))
-        self.backbone, info = Qwen3VLForConditionalGeneration.from_pretrained(
-            cfg["pretrained"], local_files_only=True, dtype=torch.float32, attn_implementation="sdpa",
-            output_loading_info=True,
-        )
-        if any(info.values()):
-            raise ValueError(f"Incomplete Nano weights: {info}")
-        self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        build = _sdk_model if sdk else _hf_model
+        self.backbone, self.processor, scheduler = build(cfg["pretrained"])
+        if sdk:
+            # The fork's blocks are plain nn.Modules. HF's enable flag alone does not checkpoint them.
+            from cosmos_framework.configs.base.defaults.activation_checkpointing import ActivationCheckpointingConfig
+            from cosmos_framework.model.generator.parallelize_vlm import apply_ac
+
+            blocks = apply_ac(self.backbone, ActivationCheckpointingConfig(mode="full"))
+            if len(blocks) != len(self.backbone.model.language_model.layers) + len(self.backbone.model.visual.blocks):
+                raise ValueError("Incomplete DrivingSDK activation checkpointing")
+        else:
+            self.backbone.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         visual = self.backbone.model.visual
         for layer in (visual.patch_embed, visual.blocks, visual.pos_embed):
             layer.requires_grad_(False)
         self.to(backend.device).train()
-        self.schedule = LambdaWarmUpCosineScheduler(warm_up_steps=[5], cycle_lengths=[cfg["training"]["steps"]],
-                                                    f_start=[0.05], f_min=[0.1], f_max=[1.])
+        self.schedule = scheduler(warm_up_steps=[5], cycle_lengths=[cfg["training"]["steps"]],
+                                  f_start=[0.05], f_min=[0.1], f_max=[1.])
         backend.parallelize(self)
         self.params = [(p, nn.Parameter(local(p).detach())) for p in self.parameters() if p.requires_grad]
         self.optimizer = torch.optim.AdamW([v for _, v in self.params], lr=1e-6, betas=(0.9, 0.95),
@@ -118,19 +157,21 @@ def run(args, cfg, b):
     torch.use_deterministic_algorithms(True)
     torch.manual_seed(1993)
     world = args.implementation == "world"
+    sdk = args.implementation == "drivingsdk"
+    source = source_info("drivingsdk") if sdk else WORLD_BASE
     if world:
         recipe = get_model(MODEL)(cfg, b.device)
         trainer = WorldTrainer(cfg, recipe, b)
         net = recipe.model.backbone
     else:
-        recipe = Reference(cfg, b)
+        recipe = Reference(cfg, b, sdk=sdk)
         net = recipe.backbone
     if len(recipe.dataset) < args.steps * b.size:
         raise ValueError("Provide one distinct dialog per rank and update")
     probes = (net.model.language_model.layers[0].input_layernorm.weight, net.model.visual.merger.linear_fc2.bias)
     manifest = dict(config=cfg, assets=descriptor_hashes(cfg), devices=b.size, device=b.api.get_device_name(0),
                     transformers=hf_version, torch=str(torch.__version__), implementation=args.implementation,
-                    source=candidate_source() if world else WORLD_BASE, deterministic=True)
+                    source=candidate_source() if world else source, deterministic=True)
     reference = controls(args, manifest, WORLD_BASE, b.rank)
     inputs = {}
 
@@ -169,7 +210,7 @@ def run(args, cfg, b):
         row = dict(step=step + 1, samples=list(names), input_sha256=list(digests), tokens=list(tokens),
                    supervised=list(counts), lr=metrics["lr"], loss=metrics["loss"], grad_norm=metrics["grad_norm"],
                    seconds=elapsed, peak_bytes=int(peak))
-        record(args.output, reference, row, traces, b.rank)
+        record(args.output, reference, row, traces, b.rank, sdk=sdk)
 
 
 def main():

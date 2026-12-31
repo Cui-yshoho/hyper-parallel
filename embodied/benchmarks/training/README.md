@@ -9,8 +9,8 @@
 | GR00T N1.7 · LIBERO Spatial · 8 卡 DDP | LeRobot 与 WorldTrainer 各训练 1,500 步，终点参数一致，100 对回合逐一相同，两端各成功 18 次 | 保留[双端基线](#groot-ddp)，结论限于该配方 |
 | π0.5、Fast-WAM、OpenWAM-α、Cosmos3-Edge | 各有单卡 1,000 步独立训练对照。[长程策略结果](#libero-spatial-results)来自 WorldTrainer | 尚缺相同长程配方下的开源端策略对照 |
 | [Cosmos3-Edge Reasoner · VideoPhy-2](REASONER.md) | 单卡三方视频问答 SFT，100 步精度对照和三轮各 60 步计时 | 独立实现与 NVIDIA 对齐，本轮三轮中位数 0.765 条对话/秒。保留原版首次偏差记录。DrivingSDK 仅供性能参考 |
-| [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧 | 本轮三轮中位数 0.973 段/秒，8.761 帧/秒 |
-| [Cosmos3-Nano Reasoner](VIDEO.md) · 视频问答 | Qwen3-VL 八卡，800 条对话、100 步逐步一致 | 参考端使用 NVIDIA 处理器和调度，两端共用 PyTorch FSDP2 |
+| [Cosmos3-Edge Generator](VIDEO.md) · 文生视频 | Diffusers 单卡，100 步逐步一致，每段 9 帧。另测 DrivingSDK MoT 层适配 | 本轮三轮中位数 0.973 段/秒，8.761 帧/秒 |
+| [Cosmos3-Nano Reasoner](VIDEO.md) · 视频问答 | Qwen3-VL 八卡，800 条对话、100 步逐步一致 | 参考端使用 NVIDIA 处理器和调度，DrivingSDK 采用相同的 PyTorch FSDP2 配方 |
 | Cosmos3-Nano · DROID | [八卡独立训练](#nano-standalone)与 NVIDIA 逐步核对 100 步 | 保留[共享执行器](#nano-droid)历史结果与 DrivingSDK 性能参考 |
 | Cosmos3-Nano · LIBERO Spatial | [动作策略微调](#nano-action)使用视频和动作联合监督，仿真器只执行动作 | 单侧诊断，不能用于更新 DROID 或纯视频基线 |
 
@@ -52,7 +52,7 @@ Ascend 910，除两个八卡任务外均为单卡。每端独立启动三次，�
 - **LIBERO 单卡。** 五个配方的候选端重新训练，与本日归档的原生训练轨迹逐步比较。100 步最大绝对损失差均为 0，参数终点、冻结权重与梯度更新抽检通过。计时双端均复跑，其中 Fast-WAM 文本常驻、2 个读取进程、预取 1 批。计时沿用连续随机流，诊断逐步设种子。六次计时的 60 步损失在同一配方内逐步一致。OpenWAM-α 的候选端峰值少约 10.9 GiB，吞吐低约 29%，本轮没有分解瓶颈。
 - **VLA 回放。** [GR00T 与 π0.5](#vla-standalone)重新采集输入并分别对照 Isaac-GR00T `83485ee4` 和 OpenPI `215abfb2`。各 100 步核对模型输入、损失、梯度与参数更新，另核对终点。π0.5 的 OpenPI 目标包含 32 维，LeRobot 目标只含 7 维。
 - **视频与 DROID。** [Edge Generator](VIDEO.md)双端复跑。两个 [Reasoner](REASONER.md) 和 [DROID](#nano-standalone) 复跑候选端，复核归档参考端的逐步记录与计时，参考端与本轮候选端运行时间不同。DROID 对照 100 步 × 8 卡的输入、分项损失、范数和每卡 410 个参数的权重、梯度与 Adam 两阶矩摘要。Nano Reasoner 的参考使用 HF 骨干及 NVIDIA 数据处理和调度。Generator 参考范围仅为 Diffusers 组件的训练循环。
-- **第三方性能。** [面板](EmbodiedBench.html)复核既有 DrivingSDK 记录。GR00T 与 π0.5 对应输入回放，DROID 对应历史共享执行器，Edge 与 Nano 的视频问答单独建档。DrivingSDK 的损失差用于提示可比范围。Edge Generator 和 Nano Reasoner 缺少同任务第三方记录。既有长程训练、策略成功率和旧架构计时保留在下文，本次没有复测闭环或长期收敛。
+- **第三方性能。** [面板](EmbodiedBench.html)复核既有 DrivingSDK 记录。GR00T 与 π0.5 对应输入回放，DROID 对应历史共享执行器，Edge 与 Nano 的视频问答单独建档。DrivingSDK 的损失差用于提示可比范围。[Edge Generator 和 Nano Reasoner](VIDEO.md) 已补测单卡 MoT 层适配和八卡 Qwen3-VL。既有长程训练、策略成功率和旧架构计时保留在下文，本次没有复测闭环或长期收敛。
 
 ### Fast-WAM 单步与负例
 

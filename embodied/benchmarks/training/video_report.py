@@ -21,13 +21,15 @@ import json
 import math
 from pathlib import Path
 import re
+import statistics
 
 import torch
 
 from . import generator, nano_reasoner
-from .reasoner import WORLD_BASE
+from .reasoner import NVIDIA, SDK_DIFF, WORLD_BASE
+from .reasoner_report import SDK
 from .suite import PUBLISH_STEPS
-from .video_pair import compare_step
+from .video_pair import compare_step, compare_work
 
 TASKS = {task.MODEL: task for task in (generator, nano_reasoner)}
 WORK = ("step", "samples", "input_sha256", "tokens", "supervised")
@@ -65,6 +67,10 @@ def read_run(path, task, role, steps, seen):
     nano = task is nano_reasoner
     upstream = WORLD_BASE if nano else generator.DIFFUSERS
     source = task.candidate_source() if role == "world" else upstream
+    if role == "drivingsdk":
+        if not isinstance(env["source"], dict) or not env["source"].get("path"):
+            raise ValueError("Missing DrivingSDK checkout")
+        source = dict(path=env["source"]["path"], commit=NVIDIA, diff_sha256=SDK_DIFF)
     assets = env["assets"]
     identity = env.pop("run_id")
     if (identity in seen or not identity or env.pop("source") != source or env.pop("implementation") != role
@@ -93,48 +99,83 @@ def read_run(path, task, role, steps, seen):
     return env, rows
 
 
-def report(root, task):
+def sdk_deltas(reference, rows):
+    """Summarize numerical differences without assigning an accuracy verdict."""
+    deltas = [b["loss"] - a["loss"] for a, b in zip(reference, rows, strict=True)]
+    return dict(max_abs=max(map(abs, deltas)), mean_signed=statistics.mean(deltas),
+                first_diff=next((i for i, delta in enumerate(deltas, 1) if delta), None))
+
+
+def report(root, task, drivingsdk=None):
     """Compare 100 exact updates and three independent 10 + 50 step runs, in order."""
     seen = set()
     runs = dict(reference=[], worldtrainer=[])
+    roles = [("hf", "reference"), ("world", "worldtrainer")]
+    if drivingsdk is not None:
+        roles.append(("drivingsdk", "drivingsdk"))
+        runs["drivingsdk"] = []
     first = {}
+    sdk_rows = {}
     baseline = None
     for slot in ("accuracy", "0", "1", "2"):
         steps = PUBLISH_STEPS if slot == "accuracy" else 60
-        for role, label in (("hf", "reference"), ("world", "worldtrainer")):
-            env, rows = read_run(root / slot / role, task, role, steps, seen)
+        for role, label in roles:
+            sdk = role == "drivingsdk"
+            directory = drivingsdk if sdk else root
+            env, rows = read_run(directory / slot / role, task, role, steps, seen)
             if baseline is None:
                 baseline = env
             if env != baseline:
                 raise ValueError(f"Changed controls in {slot}/{role}")
             reference = first.setdefault(steps, rows)
-            for a, b, measured in zip(first[PUBLISH_STEPS][:steps], reference, rows, strict=True):
+            repeat = sdk_rows.setdefault(steps, rows) if sdk else reference
+            for a, b, previous, measured in zip(first[PUBLISH_STEPS][:steps], reference, repeat, rows, strict=True):
                 if any(a[key] != measured[key] for key in WORK):
                     raise ValueError(f"Workload changed in {slot}/{role} at step {a['step']}")
-                compare_step(b, measured)
+                if sdk:
+                    compare_work(b, measured)
+                compare_step(previous, measured)
             if steps == 60:
                 timed = rows[10:]
                 runs[label].append([sum(r["seconds"] for r in timed), max(r["peak_bytes"] for r in timed)])
-    return dict(steps=PUBLISH_STEPS, runs=runs)
+    result = dict(steps=PUBLISH_STEPS, runs=runs)
+    if sdk_rows:
+        result["sdk_accuracy"] = sdk_deltas(first[PUBLISH_STEPS], sdk_rows[PUBLISH_STEPS])
+        result["sdk"] = dict(commit=SDK, runs=runs.pop("drivingsdk"), **sdk_deltas(first[60], sdk_rows[60]))
+    return result
+
+
+def publish(path, model, source, result):
+    """Link SDK measurements only to the pair whose inputs and controls were checked."""
+    html = path.read_text(encoding="utf-8")
+    pair = dict(source=source, steps=result["steps"], runs=result["runs"])
+    for key in ("measured", "driving"):
+        match = re.search(rf"^const {key} = (.*?);$", html, re.MULTILINE | re.DOTALL)
+        entries = json.loads(match.group(1))
+        if key == "measured":
+            entries.setdefault(model, {})["reference"] = pair
+        elif "sdk" in result:
+            entries[model] = dict(source=source, track="reference", baseline=pair["runs"], **result["sdk"])
+        else:
+            entries.pop(model, None)
+        data = json.dumps(entries, ensure_ascii=False, allow_nan=False, indent=2).replace("<", r"\u003c")
+        html = html[:match.start(1)] + data + html[match.end(1):]
+    path.write_text(html, encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=TASKS)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--drivingsdk", type=Path)
     parser.add_argument("--panel", type=Path)
     parser.add_argument("--source")
     args = parser.parse_args()
-    result = report(args.root, TASKS[args.model])
+    result = report(args.root, TASKS[args.model], args.drivingsdk)
     if args.panel:
         if not args.source:
             parser.error("--panel requires --source")
-        html = args.panel.read_text(encoding="utf-8")
-        match = re.search(r"^const measured = (.*?);$", html, re.MULTILINE | re.DOTALL)
-        entries = json.loads(match.group(1))
-        entries.setdefault(args.model, {})["reference"] = dict(source=args.source, **result)
-        data = json.dumps(entries, ensure_ascii=False, allow_nan=False, indent=2).replace("<", r"\u003c")
-        args.panel.write_text(html[:match.start(1)] + data + html[match.end(1):], encoding="utf-8")
+        publish(args.panel, args.model, args.source, result)
     print(json.dumps(result, indent=2, allow_nan=False))
 
 

@@ -1041,6 +1041,110 @@ const driving = {
     "max_abs": 0.12460827827453613,
     "first_diff": 1,
     "mean_signed": 0.004370094320135346
+  },
+  "cosmos3_generator_edge": {
+    "source": "2026-12-30 · 仓内模型训练复测",
+    "track": "reference",
+    "baseline": {
+      "reference": [
+        [
+          51.755206489004195,
+          33528156672
+        ],
+        [
+          52.24414227437228,
+          33528156672
+        ],
+        [
+          52.426836718805134,
+          33528156672
+        ]
+      ],
+      "worldtrainer": [
+        [
+          48.41228864341974,
+          33528087552
+        ],
+        [
+          52.25540031213313,
+          33528087552
+        ],
+        [
+          51.36620538122952,
+          33528087552
+        ]
+      ]
+    },
+    "commit": "7a93fc026bce5949a2263d1cc341968486dcfa61",
+    "runs": [
+      [
+        37.72955621406436,
+        33508407296
+      ],
+      [
+        37.2777350442484,
+        33508407296
+      ],
+      [
+        36.46818916965276,
+        33508407296
+      ]
+    ],
+    "max_abs": 0.011057078838348389,
+    "mean_signed": -0.0006198705484469732,
+    "first_diff": 1
+  },
+  "cosmos3_reasoner_nano": {
+    "source": "2026-12-30 · 仓内模型训练复测",
+    "track": "reference",
+    "baseline": {
+      "reference": [
+        [
+          123.14388608932495,
+          39051079680
+        ],
+        [
+          120.84046983718872,
+          39051079680
+        ],
+        [
+          120.93772745132446,
+          39051079680
+        ]
+      ],
+      "worldtrainer": [
+        [
+          125.3553683757782,
+          39007547392
+        ],
+        [
+          121.1717438697815,
+          39007547392
+        ],
+        [
+          122.77818846702576,
+          39007547392
+        ]
+      ]
+    },
+    "commit": "7a93fc026bce5949a2263d1cc341968486dcfa61",
+    "runs": [
+      [
+        116.9969162940979,
+        31759753216
+      ],
+      [
+        115.61446523666382,
+        31759753216
+      ],
+      [
+        117.05996799468994,
+        31759753216
+      ]
+    ],
+    "max_abs": 0.036397337913513184,
+    "mean_signed": 0.0032922858993212384,
+    "first_diff": 1
   }
 };
 
@@ -1093,18 +1197,20 @@ function render(){
     for(const k of options)selector.add(new Option(label(k),k,k===key,k===key));
     const pick=options.length>1||extra.length?selector.outerHTML:types[key]||'—';
     const data=old?runs[key]:item?.runs;
-    const batch=ddp?16:(nano||id==='cosmos3_reasoner_nano')?8:1;
-    const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,nano?8:1);
+    const sdkBatch=nano||id==='cosmos3_reasoner_nano'?8:1;
+    const batch=ddp?16:sdkBatch;
+    const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch),patch=value(sdk?.runs,sdkBatch);
     const sdkLabel=sdk && sdk.track!==key
       ? (nano?'另测 · 8 卡共享执行器':sdk.track==='official'?'另测 · '+official[i]+' 单卡回放':'另测 · 单卡端到端') : '';
     return {name:names[i],pick,ref,base,wt,patch,sdkLabel,diff:base&&wt?100*(wt/base-1):null,
       checks:[ddp?'1,500':old?'100':item?.steps??'—',sdk?Number(sdk.max_abs.toPrecision(4)):'—',id==='cosmos3_reasoner_edge'&&item?'复测一致':item||old?'一致':'—',ddp?'18 / 100':old?'0 / 100':'—']};
   });
   const fmt=x=>x==null?'—':x.toFixed([3,1,3][metric]);
-  q('#grid').innerHTML='<table><thead><tr>'+headings.map((h,i)=>'<th class="'+(i===4?'wt':'')+'">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>{
+  q('#grid').innerHTML='<table><thead><tr>'+headings.map((h,i)=>'<th class="'+(i===4?'wt':'')+'">'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>{
     const d=r.diff;
     const delta=d===null?'—':'<div class="rel"><b>'+(Math.abs(d)<0.005?'0.00':(d>0?'+':'')+d.toFixed(2))+'%</b></div>';
     const fields=accuracy?r.checks:[fmt(r.base),fmt(r.patch),fmt(r.wt),delta];
+    if(r.patch!=null && ids[i]==='cosmos3_generator_edge')fields[1]+='<small>MoT 层适配</small>';
     if(r.sdkLabel)fields[1]+='<small class="sdk-scope">'+r.sdkLabel+'</small>';
     return '<tr><td>'+r.name+'</td><td>'+r.ref+'<small>'+r.pick+'</small></td>'+fields.map((v,i)=>'<td data-title="'+headings[i+2]+'" class="'+(i===2?'wt':'')+'">'+v+'</td>').join('')+'</tr>';
   }).join('')+'</tbody></table>';

@@ -13,7 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
-"""Compare the Diffusers Cosmos3 video path directly with WorldTrainer (no robot actions)."""
+"""Compare Cosmos3 video training in Diffusers, DrivingSDK and WorldTrainer."""
 
 import hashlib
 import json
@@ -29,7 +29,7 @@ from embodied.distributed.backend import Backend
 from embodied.models.registry import get_model
 from embodied.trainer import WorldTrainer
 
-from .reasoner import digest
+from .reasoner import digest, source_info
 from .video_pair import controls, parse_args, record
 
 MODEL = "cosmos3_generator_edge"
@@ -103,7 +103,7 @@ class Reference:
             prediction = self.pipe.transformer(**inputs).sample[0]
         loss = nn.functional.mse_loss(prediction.float(), target.float())
         loss.backward()
-        norm = nn.utils.clip_grad_norm_(self.pipe.transformer.parameters(), 0.1, error_if_nonfinite=True)
+        norm = nn.utils.clip_grad_norm_(self.optimizer.param_groups[0]["params"], 0.1, error_if_nonfinite=True)
         self.optimizer.step()
         return dict(loss=loss.item(), grad_norm=norm.item(), video_latent_elements=target.numel())
 
@@ -122,6 +122,8 @@ def run(args, cfg):
     torch.use_deterministic_algorithms(True)
     torch.manual_seed(42)
     world = args.implementation == "world"
+    sdk = args.implementation == "drivingsdk"
+    source = source_info("drivingsdk") if sdk else DIFFUSERS
     if world:
         recipe = get_model(MODEL)(cfg, b.device)
         runner = WorldTrainer(cfg, recipe, b)
@@ -130,9 +132,13 @@ def run(args, cfg):
         runner = Reference(cfg, b.device)
         net = runner.pipe.transformer
     names = [key for key, p in net.named_parameters() if p.requires_grad]
+    if sdk:
+        from .drivingsdk.edge_generator import install_decoder
+
+        install_decoder(net)
     manifest = dict(config=cfg, assets=descriptor_hashes(cfg), devices=1, device=b.api.get_device_name(0),
                     transformers=transformers.__version__, torch=str(torch.__version__), diffusers=DIFFUSERS,
-                    implementation=args.implementation, source=candidate_source() if world else DIFFUSERS,
+                    implementation=args.implementation, source=candidate_source() if world else source,
                     trainable=hashlib.sha256(json.dumps(names).encode()).hexdigest(), deterministic=True)
     reference = controls(args, manifest, DIFFUSERS)
     clips = [json.loads(line) for line in (args.data / "metadata.jsonl").read_text().splitlines() if line.strip()]
@@ -165,7 +171,7 @@ def run(args, cfg):
                    tokens=[packed["sequence_length"]], supervised=[metrics["video_latent_elements"]],
                    lr=runner.optimizer.param_groups[0]["lr"], loss=metrics["loss"], grad_norm=metrics["grad_norm"],
                    seconds=elapsed, peak_bytes=peak)
-        record(args.output, reference, row, traces)
+        record(args.output, reference, row, traces, sdk=sdk)
 
 
 if __name__ == "__main__":

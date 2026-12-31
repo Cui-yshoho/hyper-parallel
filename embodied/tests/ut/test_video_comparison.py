@@ -24,7 +24,7 @@ from unittest.mock import patch
 import torch
 
 from benchmarks.training import generator, nano_reasoner, video_pair, video_report
-from benchmarks.training.reasoner import WORLD_BASE
+from benchmarks.training.reasoner import NVIDIA, SDK_DIFF, WORLD_BASE
 from embodied.config import load_config
 
 
@@ -109,3 +109,52 @@ class TestVideoComparison(unittest.TestCase):
 
         with patch.object(video_report, "read_run", side_effect=changed), self.assertRaisesRegex(ValueError, "Workload"):
             video_report.report(self.path, generator)
+
+    def test_sdk_requires_verified_patch_and_workload(self):
+        """The SDK can have different numerics but never different inputs, schedule or source."""
+        row, probes, env = self.example(False)
+        env.update(implementation="drivingsdk", source=dict(path="/sdk", commit=NVIDIA, diff_sha256=SDK_DIFF))
+        manifest = self.path / "manifest.json"
+        manifest.write_text(json.dumps(env))
+        video_report.read_run(self.path, generator, "drivingsdk", 1, set())
+        env["source"]["diff_sha256"] = "ab" * 32
+        manifest.write_text(json.dumps(env))
+        with self.assertRaisesRegex(ValueError, "training controls"):
+            video_report.read_run(self.path, generator, "drivingsdk", 1, set())
+        video_pair.record(self.path, [dict(row, loss=2.)], row, probes, rank=1, sdk=True)
+        for key in (*video_report.WORK, "lr"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                video_pair.record(self.path, [dict(row, **{key: None})], row, probes, rank=1, sdk=True)
+
+    def test_sdk_report_checks_all_repeats(self):
+        """Keep the HF/WorldTrainer pair exact and measure SDK deltas in each schedule."""
+        row, _, _ = self.example(False)
+
+        def read(path, task, role, steps, seen):
+            loss = (1.5 if steps == 60 else 0.75) if role == "drivingsdk" else 1.
+            return {}, [dict(row, step=i + 1, samples=[str(i)], loss=loss) for i in range(steps)]
+
+        with patch.object(video_report, "read_run", side_effect=read):
+            result = video_report.report(self.path, generator, self.path)
+        self.assertEqual(result["sdk"]["max_abs"], 0.5)
+        self.assertEqual(result["sdk"]["first_diff"], 1)
+        self.assertEqual(result["sdk_accuracy"]["mean_signed"], -0.25)
+        self.assertEqual(result["sdk"]["runs"], [[50., 18]] * 3)
+        self.assertEqual(set(result["runs"]), {"reference", "worldtrainer"})
+
+        def changed(path, *args):
+            env, rows = read(path, *args)
+            if path.parent.name == "2" and path.name == "drivingsdk":
+                rows[-1]["loss"] = 7.
+            return env, rows
+
+        with patch.object(video_report, "read_run", side_effect=changed), self.assertRaisesRegex(ValueError, "loss"):
+            video_report.report(self.path, generator, self.path)
+
+        panel = self.path / "panel.html"
+        panel.write_text('const measured = {};\nconst driving = {};\n')
+        video_report.publish(panel, generator.MODEL, "test", result)
+        self.assertIn('"track": "reference"', panel.read_text())
+        result.pop("sdk")
+        video_report.publish(panel, generator.MODEL, "other", result)
+        self.assertIn("const driving = {};", panel.read_text())

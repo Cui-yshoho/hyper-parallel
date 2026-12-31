@@ -32,18 +32,18 @@ class TestDrivingPanel(unittest.TestCase):
     """Prevent an updated two-way baseline from silently dropping a model's SDK column."""
 
     def test_default_tracks_have_verified_sdk_runs(self) -> None:
-        """Require matched triples for SDK recipes. HF-only tasks have no equivalent SDK track."""
+        """Require a matched SDK reference for every model, including both HF video tasks."""
         html = TEMPLATE.read_text(encoding="utf-8")
 
         def table(name):
             return json.loads(re.search(rf"^const {name} = (.*?);$", html, re.MULTILINE | re.DOTALL).group(1))
 
         measured, driving = table("measured"), table("driving")
-        two_way = {"cosmos3_reasoner_nano", "cosmos3_generator_edge"}
-        self.assertEqual(set(measured) - set(driving), two_way)
+        video = {"cosmos3_reasoner_nano", "cosmos3_generator_edge"}
+        self.assertEqual(set(measured), set(driving))
         self.assertEqual(set(driving), {"groot_n17", "pi05", "openwam_alpha", "fastwam", "cosmos3_edge",
-                                        "cosmos3_nano", "cosmos3_reasoner_edge"})
-        for model in two_way:
+                                        "cosmos3_nano", "cosmos3_reasoner_edge"} | video)
+        for model in video:
             pair = measured[model]["reference"]
             self.assertEqual(pair["steps"], 100)
             self.assertEqual(set(pair["runs"]), {"reference", "worldtrainer"})

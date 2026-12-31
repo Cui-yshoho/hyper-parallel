@@ -48,20 +48,34 @@ def controls(args, manifest, source, rank=0):
     return rows
 
 
-def record(output, reference, row, traces, rank=0):
-    """Check gradients and actual updates outside the timer. Stop all ranks on the first difference."""
+def compare_work(reference, row):
+    """Require identical inputs and learning rates even for performance-only comparisons."""
+    for key in ("step", "samples", "input_sha256", "tokens", "supervised", "lr"):
+        if reference[key] != row[key]:
+            raise ValueError(f"DrivingSDK step {row['step']} differs in {key}")
+
+
+def record(output, reference, row, traces, rank=0, *, sdk=False):
+    """Check gradients and actual updates outside the timer. Only the SDK may differ numerically."""
     step = row["step"]
     if (not traces.isfinite().all() or not traces[:, 1].any()
             or not all(math.isfinite(row[k]) for k in ("loss", "lr", "grad_norm"))):
         raise ValueError(f"Invalid video metrics or probes at step {step}")
     for i, key in enumerate(("grad", "update")):
         row[key + "_sha256"] = hashlib.sha256(traces[:, i].numpy().tobytes()).hexdigest()
+    if sdk:
+        control = reference[step - 1]
+        compare_work(control, row)
+        if rank == 0:
+            differences = [k for k in FIELDS if control[k] != row[k]]
+            print("DrivingSDK", step, "delta_loss", row["loss"] - control["loss"], "differences", differences,
+                  flush=True)
     if rank == 0:
         torch.save(traces, output / f"{step}.pt")
         with (output / "metrics.jsonl").open("a") as out:
             print(json.dumps(row, allow_nan=False), file=out)
         print(step, row["loss"], row["seconds"], flush=True)
-    if reference is not None:
+    if reference is not None and not sdk:
         compare_step(reference[step - 1], row)
 
 
@@ -73,16 +87,16 @@ def compare_step(reference, candidate):
 
 
 def parse_args(model, description, *, schedule=False):
-    """Load the same standalone recipe for both roles."""
+    """Load the same standalone recipe for all implementations."""
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("implementation", choices=("hf", "world"))
+    parser.add_argument("implementation", choices=("hf", "world", "drivingsdk"))
     for key in ("pretrained", "data", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--steps", type=int, choices=(60, 100), default=100)
     args = parser.parse_args()
-    if (args.reference is not None) != (args.implementation == "world"):
-        parser.error("Pass --reference only for the WorldTrainer candidate")
+    if (args.reference is not None) != (args.implementation != "hf"):
+        parser.error("Pass --reference for WorldTrainer and DrivingSDK only")
     settings = [f"pretrained={args.pretrained}", f"data.path={args.data}", "training.shuffle=false",
                 f"training.steps={args.steps}"]
     if schedule:
