@@ -200,7 +200,7 @@ Hyper FSDP 下，200 步共 3,200 对输入和学习率全部匹配。开启 Hot
 
 ## 7. 附录
 
-- [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/eb6abe706246b6a7ee61a4c222a098709d5e387a)
+- [VeOmni 接入 PR #1759](https://github.com/ByteDance-Seed/VeOmni/pull/1759)
 - 实验复现说明 · [算子与整模训练](assets/megakernels/benchmark/README.md) · [DeepSeek-V4.1 小模型](assets/megakernels/toy/README.md)
 - [算子性能与精度原始数据](assets/megakernels/results)
 - DeepSeek-V4.1 小模型训练精度（CSV） · [原生实现](assets/megakernels/toy/native.csv) · [融合实现](assets/megakernels/toy/fused.csv)
