@@ -12,7 +12,7 @@ nav b{font-size:19px;letter-spacing:-.8px}
 nav b span{color:var(--accent)}
 nav b:before{content:"";width:22px;height:22px;margin-right:10px;background:linear-gradient(135deg,#948afb,#5143c8);clip-path:polygon(0 0,100% 0,100% 21%,23% 21%,23% 39%,84% 39%,84% 61%,23% 61%,23% 79%,100% 79%,100% 100%,0 100%)}
 nav a{gap:6px;color:var(--ink);font-weight:600;text-decoration:none;font-size:13px}
-nav a:hover,select:hover{color:var(--accent)}
+nav a:hover{color:var(--accent)}
 .hero{margin:25px 0 17px;position:relative;overflow:hidden;height:162px;border-radius:16px;background:linear-gradient(107deg,#f1f1fc,#f0effe 60%,#e8e9fb)}
 .hero:before{content:"";position:absolute;inset:0;background:radial-gradient(#c5c3ea 1px,transparent 1px) 0 0/16px 16px;mask-image:linear-gradient(90deg,transparent 27%,black)}
 .hero svg{position:absolute;width:360px;right:3%;top:-5px}
@@ -24,12 +24,12 @@ h1 span{color:var(--accent)}
 button{font:inherit;font-weight:500;background:none;color:var(--muted);cursor:pointer;border:none;border-radius:8px;padding:8px 20px}
 button:hover{background:#efeff8}
 button[aria-pressed=true]{background:#292547;color:#fff}
-.unit,small,select,th{font-size:13px;color:var(--muted)}
-#grid{border:1px solid #dfe1ee;border-radius:14px;overflow:hidden;background:#fff;margin-bottom:40px}
+small,th{font-size:13px;color:var(--muted)}
+#grid{margin-bottom:40px}
 table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}
 th,td{padding:0 17px}
 th{height:46px;background:#f5f6fb;font-weight:500}
-td{height:65px;border-top:1px solid var(--line);font-size:15px}
+td{height:59px;border-top:1px solid var(--line);font-size:15px}
 th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
 th:first-child,td:first-child{padding-left:24px}
 th:last-child,td:last-child{padding-right:24px}
@@ -39,7 +39,6 @@ td:nth-child(2){font-size:14px}
 th.wt{background:#eeecfc}
 tbody tr:hover{background:#f8f9fd}
 small{display:block;font-size:12px;margin-top:2px}
-select{appearance:none;field-sizing:content;font:inherit;max-width:100%;cursor:pointer;padding:0 14px 0 0;border:none;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235446c8' stroke-width='1.4'/%3E%3C/svg%3E") right center no-repeat;color:#574bb1}
 .delta{font-size:14px;font-weight:600}
 .good{color:#087766}.bad{color:#ae5334}.empty{color:#a8acbb}
 @media(max-width:1120px){
@@ -59,23 +58,50 @@ td:not([data-title]):before{display:none}
 @media(max-width:670px){
 nav{height:50px}.hero{height:108px}.hero svg{width:49%;right:-6%;top:50%;transform:translateY(-50%)}
 h1{font-size:clamp(24px,7.8vw,36px);margin-left:5%;line-height:1.06}h1 span{display:block}
-.tabs{gap:0}button{font-size:13px;padding:7px 10px}.unit{font-size:11px;text-align:right}
+.tabs{gap:0}button{font-size:13px;padding:7px 10px}
 .bar{height:48px;margin:4px 0;gap:0}
 td:first-child{font-size:14px}td:nth-child(2){font-size:12px}
 td:nth-child(n+3),.delta{font-size:13px}td:before,td small{font-size:10px}
 td:nth-child(n+3){white-space:normal;overflow-wrap:anywhere}
 }
+.unit{margin:0 auto 0 8px} @media(max-width:670px){.unit{font-size:10px;margin:0 auto}.tabs button{padding:7px 6px}#switch[href]{font-size:11px}}
+#switch{color:#564abc;text-decoration:none;font-size:13px;font-weight:500}
+#switch:hover{text-decoration:underline}
+[hidden]{display:none!important}
+
+.sheet{border:1px solid #dfe1ee;border-radius:14px;background:white;overflow:hidden}
+h2{font-size:17px;margin:24px 0 10px;letter-spacing:-.3px}
+th small{font-size:11px;margin:0}
+td:nth-child(3),th:nth-child(3){text-align:center;color:var(--muted);font-size:13px}
+td:nth-child(2){color:#4a5067}
+td,th{padding-inline:13px}
+@media(min-width:991px){table{table-layout:fixed}
+th:first-child{width:23%}th:nth-child(2){width:22%}th:nth-child(3){width:6%}
+th:nth-child(6){width:14%}th:last-child{width:13%}
+th{white-space:normal;height:54px}
+td:first-child,td:nth-child(2){white-space:normal}
+}
+@media(max-width:990px){
+.sheet{border:0;background:none}
+tr{grid-template-columns:repeat(4,minmax(0,1fr));position:relative}
+td:first-child,td:nth-child(2){padding:10px 12px}
+td:first-child{grid-column:1/5;padding-bottom:0;padding-right:60px}
+td:nth-child(2){grid-column:1/5;text-align:left;padding-top:2px;font-size:12px}
+td:nth-child(3){position:absolute;right:12px;top:12px;height:auto;border:none;padding:0}
+td:nth-child(3):after{content:" 卡"}
+td:nth-child(n+4){border-top:1px solid var(--line)}
+}
 </style></head><body>
 <header><nav><b>Embodied<span>Bench</span></b><a href="https://github.com/Cui-yshoho/hyper-parallel/tree/feat/embodied-standalone/embodied/benchmarks/training">GitHub ↗</a></nav></header>
 <main><div class="hero"><h1>Training <span>Benchmark</span></h1>
 <svg xmlns="http://www.w3.org/2000/svg" width="430" height="196" viewBox="0 0 430 196" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif" role="img"><defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6c4e4"/></pattern></defs><rect x="0" y="0" width="430" height="196" rx="0" fill="url(#dots)"/><g fill="none" stroke="#a6a5db" stroke-width="1.4"><path d="M36 162L170 98L390 161L261 202Z M47 160L246 218M81 143L280 201M112 128L321 186M147 113L358 171M85 179L220 115M142 194L272 128M220 209L332 145"/><path stroke-dasharray="4 5" d="M88 107Q139 -12 314 37L345 120"/></g><g fill="none" stroke="#282f6a" stroke-width="3" stroke-linejoin="round"><path fill="#7165ec" d="M225 159l61 -23 65 18v12l-65 23-61-18z"/><path fill="#eeecff" d="M225 159l62-23 64 18-65 23z"/><path fill="#b3afff" d="M257 151l6-28h46l8 28q-30 18-60 0"/><path d="M286 131L344 66L232 31L159 85" stroke-width="37"/><path d="M286 131L344 66L232 31L159 85" stroke="#a19bff" stroke-width="31"/><path d="M286 126L339 67L232 34L158 87" stroke="#ecebff" stroke-width="15"/><circle cx="286" cy="131" r="22" fill="#f6f6ff"/><circle cx="286" cy="131" r="12.32" fill="#6154e2"/><circle cx="344" cy="66" r="21" fill="#f6f6ff"/><circle cx="344" cy="66" r="11.760000000000002" fill="#6154e2"/><circle cx="232" cy="31" r="18" fill="#f6f6ff"/><circle cx="232" cy="31" r="10.080000000000002" fill="#6154e2"/><circle cx="157" cy="87" r="13" fill="#f6f6ff"/><circle cx="157" cy="87" r="7.280000000000001" fill="#6154e2"/><path fill="none" stroke-width="6" d="M151 98l-19 13 6 17M163 98l18 13-7 17"/><path fill="#29baa6" d="M138 141l17-8 19 5v19l-17 8-19-6z"/><path fill="#9af1de" d="M138 141l17-8 19 5-17 9z"/><path d="M157 147v18"/></g></svg></div>
-<section class="bar"><div class="tabs" role="group" aria-label="指标"><button>吞吐量</button><button>步时</button><button>显存</button><button>精度</button></div><span class="unit"></span></section>
+<section class="bar"><div class="tabs" role="group" aria-label="指标"><button>吞吐量</button><button>步时</button><button>显存</button><button>精度</button></div>
+<span class="unit"></span><a id="switch" href="#all">全部实验 →</a></section>
 <div id="grid" aria-live="polite"></div>
 </main>
 <script>
 const names = ['GR00T N1.7', 'π0.5', 'OpenWAM-α', 'Fast-WAM', 'Cosmos3-Edge', 'Cosmos3-Nano', 'Cosmos3-Edge Reasoner', 'Cosmos3-Nano Reasoner', 'Cosmos3-Edge Generator'];
 const official = ['Isaac-GR00T', 'OpenPI'];
-const implementations = [['lerobot','LeRobot','开源框架'], ['worldtrainer','WorldTrainer','本项目']];
 const q = selector => document.querySelector(selector);
 // Each entry holds [seconds for 50 updates, peak allocated bytes] for one independent launch.
 const runs = {
@@ -113,11 +139,6 @@ const runs = {
     ]
   ]
 }
-};
-const source = {
-  single: '2026-12-25 · 单卡原生训练 · 907c0e2a + 当轮改动',
-  ddp: '2026-12-26 · 8 卡 DDP · f5bb0e1d + 计时入口',
-  local: '本地导入 · 仅在当前页面保留'
 };
 // Validated pairs. Keys are model IDs, then comparison tracks.
 const measured = {
@@ -1179,98 +1200,112 @@ function matchedDriving(id) {
 
 let metric=0;
 const variants=id=>Object.keys(measured[id]||{}).filter(k=>k.startsWith('native/'));
-const chosen=ids.map(id=>{
-  const tracks=measured[id]||{},extra=variants(id);
-  if(location.hash==='#'+id && extra.length)return extra[extra.length-1];
-  if(tracks.independent)return matchedDriving(id)?.track || 'independent';
-  return tracks.official?'official':tracks.native?'native':tracks.reference?'reference':extra[0];
-});
 function value(rows,batch){
   if(!rows)return null;
   const sorted=rows.map(r=>r[0]).sort((a,b)=>a-b);
   return [50*batch/sorted[1],20*sorted[1],Math.max(...rows.map(r=>r[1]))/2**30][metric];
 }
-function render(){
-  document.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===metric));
+// The overview has one fixed comparison per task. Never substitute a replay for training.
+function scope(id,key){
+  if(key==='official')return '官方输入回放';
+  if(key==='reference'&&id==='cosmos3_nano')return '共享执行器';
+  if(key==='reference'&&!id.includes('reasoner')&&!id.includes('generator'))return '共享输入';
+  if(key.startsWith('native/'))return '训练配置 · '+key.slice(7);
+  if(key==='ddp')return '历史训练 · DDP';
+  if(key==='single')return '历史训练 · 单卡';
+  return '训练对照';
+}
+
+function addCell(row,tag,value,cls=''){
+  const node=document.createElement(tag);
+  node.textContent=value??'—';
+  node.className=value==null?'empty':cls;
+  row.append(node);
+  return node;
+}
+
+function buildTable(entries){
   const accuracy=metric===3;
-  q('.unit').textContent=['样本 / 秒 ↑','毫秒 / 步 ↓','峰值 GiB / 卡 ↓','对照参考实现'][metric];
-  const headings=['模型','参考实现',...(accuracy?
-    ['抽检步数','最大 |ΔLoss|','更新抽检','LIBERO']:
-    ['参考值','DrivingSDK','WorldTrainer','较参考值'])];
+  q(".unit").textContent=['样本/s ↑','ms/步 ↓','GiB/卡 ↓'][metric]||"";
+  const headings=accuracy?
+    ['模型','参考实现','卡数','抽检步数','DrivingSDK','WorldTrainer','LIBERO']:
+    ['模型','参考实现','卡数','参考值','DrivingSDK','WorldTrainer','较参考值'];
+  const labels=accuracy?['','最大 |ΔLoss| · 60 步','更新抽检','双方各']:[];
+  const sheet=document.createElement('div');
+  sheet.className='sheet';
   const table=document.createElement('table');
+  sheet.append(table);
   const header=table.createTHead().insertRow(),body=table.createTBody();
-  headings.forEach((title,i)=>{
-    const th=document.createElement('th');
+  headings.forEach((name,i)=>{
+    const th=addCell(header,'th',name,i===5?'wt':'');
     th.scope='col';
-    th.textContent=title;
-    if(accuracy && (i===3||i===4||i===5)){
-      const small=document.createElement('small');
-      small.textContent=['DrivingSDK · 60 步','WorldTrainer','双方各'][i-3];
-      th.append(small);
-    }
-    if(i===4)th.className='wt';
-    header.append(th);
+    if(labels[i-3])addCell(th,'small',labels[i-3]);
   });
-  ids.forEach((id,i)=>{
-    const key=chosen[i],nano=id==='cosmos3_nano',ddp=key==='ddp',old=ddp||key==='single';
-    const tracks=measured[id]||{},item=tracks[key];
-    const verified=matchedDriving(id);
-    const sdk=verified?.track===key?verified:null;
-    const labels={official:'单卡 · 输入回放',native:'单卡 · 端到端',reference:'单卡 · 共享输入',
-      ddp:'8 卡 DDP · 端到端',single:'单卡 · 端到端'};
-    if(nano)Object.assign(labels,{independent:'8 卡 · 独立训练',reference:'8 卡 · 共享执行器'});
-    if(id==='cosmos3_reasoner_edge')labels.reference='单卡 · VideoPhy-2 SFT';
-    if(id==='cosmos3_reasoner_nano')labels.reference='8 卡 · VideoPhy-2 SFT';
-    if(id==='cosmos3_generator_edge')labels.reference='单卡 · 文生视频 · 9 帧';
-    const options=Object.keys(labels).filter(k=>tracks[k]||(!i&&runs[k]&&!(k==='single'&&tracks.native))).concat(variants(id));
-    if(!key)return;
+  for(const [i,key] of entries){
+    const id=ids[i],item=measured[id]?.[key],ddp=key==='ddp',old=ddp||key==='single';
+    const matched=matchedDriving(id);
+    const sdk=matched?.track===key?matched:null;
+    const cards=ddp||id==='cosmos3_nano'||id==='cosmos3_reasoner_nano'?8:1;
+    const batch=ddp?16:cards;
     const row=body.insertRow();
-    const cell=(text,cls='')=>{
-      const td=row.insertCell();
-      td.textContent=text??'—';
-      td.className=text==null?'empty':cls;
-      if(td.cellIndex>1)td.dataset.title=accuracy?['步数','SDK |ΔLoss|','WT 更新','LIBERO'][td.cellIndex-2]:headings[td.cellIndex];
+    const cell=(value,cls='')=>{
+      const td=addCell(row,'td',value,cls);
+      if(td.cellIndex>=3)td.dataset.title=accuracy?
+        ['抽检步数','SDK |ΔLoss|','WT 更新','LIBERO'][td.cellIndex-3]:headings[td.cellIndex];
       return td;
     };
-    const sub=(parent,text)=>{
-      const node=document.createElement('small');
-      node.append(text);
-      parent.append(node);
-    };
     cell(names[i]);
-    const ref=cell(old?'LeRobot':key==='official'?official[i]:upstream[i]);
-    const label=k=>labels[k]||k.slice('native/'.length);
-    if(options.length>1){
-      const selector=document.createElement('select');
-      selector.setAttribute('aria-label',names[i]+' 对照');
-      selector.dataset.index=i;
-      for(const k of options)selector.add(new Option(label(k),k,k===key,k===key));
-      sub(ref,selector);
-    }else sub(ref,label(key));
+    cell(old?'LeRobot':key==='official'?official[i]:upstream[i]);
+    cell(cards);
     if(accuracy){
       cell(ddp?'1,500':old?'100':item?.steps);
       cell(sdk?Number(sdk.max_abs.toPrecision(4)):null);
-      cell(id==='cosmos3_reasoner_edge'&&item?'复测一致':item||old?'一致':null,'wt');
+      cell(id==='cosmos3_reasoner_edge'?'复测一致':'一致','wt');
       cell(ddp?'18 / 100':old?'0 / 100':null);
-      return;
+      continue;
     }
-    const data=old?runs[key]:item?.runs;
-    const batch=ddp?16:(nano||id==='cosmos3_reasoner_nano'?8:1);
-    const base=value(data?.[old?'lerobot':'reference'],batch),wt=value(data?.worldtrainer,batch);
+    const data=old?runs[key]:item.runs;
+    const base=value(data[old?'lerobot':'reference'],batch),wt=value(data.worldtrainer,batch);
     const fmt=x=>x==null?null:x.toFixed([3,1,2][metric]);
     cell(fmt(base));
     const patch=cell(fmt(value(sdk?.runs,batch)));
-    if(sdk&&id==='cosmos3_generator_edge')sub(patch,'MoT 层适配');
+    if(sdk&&id==='cosmos3_generator_edge')patch.title='DrivingSDK 仅适配 MoT 层';
     cell(fmt(wt),'wt');
-    if(!base||wt==null){cell(null);return}
-    const diff=100*(wt/base-1);
-    const flat=Math.abs(diff)<0.005;
+    if(!base||wt==null){cell(null);continue}
+    const diff=100*(wt/base-1),flat=Math.abs(diff)<0.005;
     const better=metric===0?diff>0:diff<0;
     cell((flat?'0.00':(diff>0?'+':'')+diff.toFixed(2))+'%','delta '+(flat?'':better?'good':'bad'));
-  });
-  q('#grid').replaceChildren(table);
+  }
+  return sheet;
 }
-q('#grid').onchange=e=>{chosen[+e.target.dataset.index]=e.target.value;render();q('[data-index="'+e.target.dataset.index+'"]')?.focus()};
-document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{metric=i;render()});
+
+function render(){
+  document.querySelectorAll('.tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',i===metric));
+  const groups=new Map([['训练对照',[]],['官方输入回放',[]],['共享输入',[]],['共享执行器',[]]]);
+  ids.forEach((id,i)=>{
+    const tracks=Object.keys(measured[id]||{});
+    if(!i&&tracks.includes("native")&&tracks.includes("official"))tracks.push('ddp','single');
+    for(const key of tracks){
+      const name=scope(id,key);
+      if(!groups.has(name))groups.set(name,[]);
+      groups.get(name).push([i,key]);
+    }
+  });
+  const overview=groups.get('训练对照').length>0;
+  const expanded=location.hash==='#all'||!overview||ids.some(id=>location.hash==='#'+id&&variants(id).length);
+  const link=q('#switch');
+  link.hidden=!overview||![...groups.values()].slice(1).some(rows=>rows.length);
+  link.href=expanded?'#overview':'#all';
+  link.textContent=expanded?'← 返回总览':'全部实验 →';
+  const grid=q('#grid');
+  grid.replaceChildren();
+  for(const [name,entries] of groups){
+    if(!entries.length||(!expanded&&name!=='训练对照'))continue;
+    if(expanded)addCell(grid,'h2',name);
+    grid.append(buildTable(entries));
+  }
+}
+document.querySelectorAll('.tabs button').forEach((b,i)=>b.onclick=()=>{metric=i;render()});
+window.addEventListener('hashchange',render);
 render();
 </script></body></html>
