@@ -1,6 +1,5 @@
 """Render measured forward/backward latency and the paired 200-step training curves."""
 
-import csv
 import json
 from pathlib import Path
 import sys
@@ -8,8 +7,8 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
-from matplotlib.ticker import MaxNLocator
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from precision import plot_qwen
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else "results")
 teal = "#007c70"
@@ -82,65 +81,5 @@ ax.invert_yaxis()
 ax.grid(axis="x", color=grid, linewidth=0.7)
 fig.savefig(root / "operators.png", dpi=180)
 plt.close(fig)
-p = root / "precision/hyper_fsdp2/steps.csv"
-if p.exists():
-    rows = list(csv.DictReader(p.open()))
-    assert [int(x["step"]) for x in rows] == list(range(1, 201))
-    t = np.arange(1, 201)
-    fig, axs = plt.subplots(
-        2, 2, figsize=(12, 5.9), gridspec_kw={"height_ratios": [3, 1]}
-    )
-    fig.subplots_adjust(
-        top=0.77, bottom=0.13, left=0.08, right=0.97, wspace=0.2, hspace=0.25
-    )
-    fig.text(
-        0.045,
-        0.915,
-        "Qwen3.5-35B-A3B  /  HotReplica under expert skew",
-        size=18,
-        weight="bold",
-        color=navy,
-    )
-    fig.text(
-        0.045,
-        0.858,
-        "Hyper FSDP    ·    16 Ascend A3 ranks    ·    EP4    ·    Top-8 of 64 experts    ·    200 steps",
-        size=11,
-        color=muted,
-    )
-    for j, (k, title) in enumerate([("loss", "Loss"), ("grad_norm", "Grad Norm")]):
-        ax = axs[0, j]
-        diff = axs[1, j]
-        for label, col, style, legend in [
-            ("base", navy, "-", "MegaMoE"),
-            ("hot", "#e78131", "--", "MegaMoE + HotReplica"),
-        ]:
-            a = [float(x[label + "_" + k]) for x in rows]
-            ax.plot(t, a, style, color=col, lw=1.5, label=legend)
-        ax.set_title(title, loc="left", weight="bold")
-        if j == 1:
-            ax.set_yscale("log")
-            ax.set_title("Grad Norm · log scale", loc="left", weight="bold")
-        ax.tick_params(labelbottom=False)
-        d = [float(x["max_rank_abs_" + k]) for x in rows]
-        diff.plot(t, d, color=teal)
-        if max(d) == 0:
-            diff.set_ylim(-0.1, 0.1)
-            diff.set_yticks([0])
-        diff.set_xlabel("Training step")
-        diff.set_title(
-            "Max absolute difference across ranks", loc="left", fontsize=9, color=muted
-        )
-        for a in [ax, diff]:
-            a.set_xlim(1, 200)
-            a.set_xticks([1, 40, 80, 120, 160, 200])
-            a.grid(axis="y", color=grid, lw=0.65)
-    fig.legend(
-        *axs[0, 0].get_legend_handles_labels(),
-        frameon=False,
-        loc="upper right",
-        bbox_to_anchor=(0.985, 0.895),
-        ncol=2,
-    )
-    fig.savefig(root / "precision.png", dpi=180)
-    plt.close(fig)
+if (root / "precision/hyper_fsdp2/steps.csv").exists():
+    plot_qwen(root)

@@ -165,7 +165,9 @@ MegaMoE 与 `fused_npu` 均设置 `swiglu_limit=10.0`，比较的是相同裁剪
 
 第 200 步，原生实现的验证集 Loss 为 2.827，启用 MegaMoE、MegaGate 和 MegaMHC 后为 2.860。
 
-![两层小模型的训练 Loss、验证集 Loss 和 Grad Norm](assets/megakernels/toy/toy.png)
+图中上排为每步的训练 Loss 和 Grad Norm，下排为原生实现与融合实现对应指标的绝对差。
+
+![两层小模型的训练 Loss、Grad Norm 及逐步绝对差](assets/megakernels/toy/toy.png)
 
 ### 6.2 DeepSeek-V4.1 路由与梯度
 
