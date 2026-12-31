@@ -9,7 +9,7 @@ VeOmni 基于 HyperMulticore 0.5.0，在 Ascend A3 上接入了 **MegaMoE、Mega
 | MegaMoE | 融合 token 分发、专家计算与结果汇合 | MoE 模型的专家并行训练 |
 | MegaGate | 融合路由评分、Top-K 专家选择和路由权重归一化 | DeepSeek-V4.1 纯文本及图文混合训练 |
 | MegaMHC | 融合从 Attention 输出到 FFN 输入之间的残差更新、归一化和多路残差聚合 | DeepSeek-V4.1 四路残差训练 |
-| MegaMoE 扩展 · Clamped SwiGLU | 按模型配置的 `swiglu_limit` 裁剪 Gate 和 Up 分支的激活值 | DeepSeek-V4.1 等使用裁剪版 SwiGLU 的模型 |
+| MegaMoE 的 SwiGLU 裁剪（Clamped SwiGLU） | 在专家计算中保留模型原有的裁剪规则 | DeepSeek-V4.1 默认启用裁剪，选择 MegaMoE 即可沿用 |
 | MegaMoE 扩展 · HotReplica | 动态复制热点专家，由其他 EP rank 分担计算 | 专家请求持续集中在少数 EP rank 的训练场景 |
 
 ## 2. 核心结论
@@ -47,11 +47,24 @@ ops_implementation:
 
 | 功能 | 启用条件 | 说明 |
 | --- | --- | --- |
-| MegaMoE | Gate 和 Up 权重合并存储 | 模型设置 `swiglu_limit` 时自动应用裁剪，无需额外开关 |
+| MegaMoE | Gate 和 Up 权重合并存储 | 使用模型传入的 `swiglu_limit` 作为裁剪阈值 |
 | MegaGate | 评分函数为 `sqrtsoftplus`，Top-K 大于 1 时归一化权重 | 文本与图像可使用不同的路由偏置 |
 | MegaMHC | `hc_mult=4`，`hc_sinkhorn_iters=20` | 融合 Attention 输出到 FFN 输入的计算，其余 mHC 操作自动使用 CANN。关闭融合时改为 `mhc_implementation: cann` |
 
 MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融合范围外的 RMSNorm。
+
+#### 如何在 MegaMoE 中使用 Clamped SwiGLU
+
+**使用 DeepSeek-V4.1 默认配置时，只需将 `moe_implementation` 设为 `fused_hyper_megamoe`。** 无需修改模型配置，也无需单独启用 MegaGate 或 MegaMHC。
+
+`moe_implementation` 决定由哪个后端执行专家计算，`swiglu_limit` 决定裁剪阈值。VeOmni 的 DeepSeek-V4.1 模型默认将 `swiglu_limit=10.0` 传给路由专家。MegaMoE 在计算 `SiLU(Gate) × Up` 之前，按以下规则裁剪两个分支的值。
+
+| 分支 | 裁剪规则 | 示例 |
+| --- | --- | --- |
+| Gate | 只限制上界，超过 10 的值取 10 | 12 变为 10，−12 保持不变 |
+| Up | 限制在 [−10, 10] 内 | 12 变为 10，−12 变为 −10 |
+
+其他模型需要在代码中读取 `swiglu_limit` 并将其传给专家算子。仅在模型配置文件中添加 `"swiglu_limit": 10.0` 不会自动启用 MegaMoE，也不能让未传递该参数的模型执行裁剪。
 
 ### 3.2 Qwen3.5-35B-A3B
 
