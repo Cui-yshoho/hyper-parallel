@@ -47,24 +47,13 @@ ops_implementation:
 
 | 功能 | 启用条件 | 说明 |
 | --- | --- | --- |
-| MegaMoE | Gate 和 Up 权重合并存储 | 使用模型传入的 `swiglu_limit` 作为裁剪阈值 |
+| MegaMoE | Gate 和 Up 权重合并存储 | 支持 Clamped SwiGLU |
 | MegaGate | 评分函数为 `sqrtsoftplus`，Top-K 大于 1 时归一化权重 | 文本与图像可使用不同的路由偏置 |
 | MegaMHC | `hc_mult=4`，`hc_sinkhorn_iters=20` | 融合 Attention 输出到 FFN 输入的计算，其余 mHC 操作自动使用 CANN。关闭融合时改为 `mhc_implementation: cann` |
 
 MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融合范围外的 RMSNorm。
 
-#### 如何在 MegaMoE 中使用 Clamped SwiGLU
-
-**使用 DeepSeek-V4.1 默认配置时，只需将 `moe_implementation` 设为 `fused_hyper_megamoe`。** 无需修改模型配置，也无需单独启用 MegaGate 或 MegaMHC。
-
-`moe_implementation` 决定由哪个后端执行专家计算，`swiglu_limit` 决定裁剪阈值。VeOmni 的 DeepSeek-V4.1 模型默认将 `swiglu_limit=10.0` 传给路由专家。MegaMoE 在计算 `SiLU(Gate) × Up` 之前，按以下规则裁剪两个分支的值。
-
-| 分支 | 裁剪规则 | 示例 |
-| --- | --- | --- |
-| Gate | 只限制上界，超过 10 的值取 10 | 12 变为 10，−12 保持不变 |
-| Up | 限制在 [−10, 10] 内 | 12 变为 10，−12 变为 −10 |
-
-其他模型需要在代码中读取 `swiglu_limit` 并将其传给专家算子。仅在模型配置文件中添加 `"swiglu_limit": 10.0` 不会自动启用 MegaMoE，也不能让未传递该参数的模型执行裁剪。
+**MegaMoE 支持 Clamped SwiGLU。** 当模型配置为 `"swiglu_limit": 10.0`，且训练配置选择 `moe_implementation: fused_hyper_megamoe` 时，MegaMoE 会自动按该阈值裁剪，无需额外开关。DeepSeek-V4.1 的 `swiglu_limit` 默认为 `10.0`，因此只需启用 MegaMoE。
 
 ### 3.2 Qwen3.5-35B-A3B
 
