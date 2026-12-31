@@ -183,27 +183,26 @@ class Task:
                          paths=[root / "src" if backend == "fastwam" else root], **{backend.upper() + "_ROOT": root})
         return out
 
-    def video(self, source: str) -> tuple:
-        """Keep the native VideoPhy-2 workers and validators in their matching environments."""
-        patched = self.sdk_checkout("cosmos")
+    def video(self, source: str, *, sdk: bool = False) -> tuple:
+        """Verify the primary video pair before starting an optional SDK-only pass."""
         module = VIDEO[self.model]
         edge = module == "reasoner"
         root = self.output
         weights = "Cosmos3-Nano-Reasoner" if self.cards == 8 else "Cosmos3-Edge"
         pretrained = self.path("ASSET_ROOT") / "hf_weights" / weights
-        for count in ([60, 100] if edge else [100 * self.cards]):
-            self.run("prepare_videophy2", self.path("RAW"), root / f"data{count}", "--limit", count)
         ref = "nvidia" if edge else "hf"
+        if sdk:
+            workers = [("drivingsdk", self.python("sdk"), [self.sdk_checkout("cosmos")])]
+        else:
+            workers = [(ref, self.ref, [self.path("COSMOS")] if edge else []), ("world", self.world, [])]
+            for count in ([60, 100] if edge else [100 * self.cards]):
+                self.run("prepare_videophy2", self.path("RAW"), root / f"data{count}", "--limit", count)
+        directory = root / "sdk" if sdk and not edge else root
         repeats = ["run1", "run2", "run3"] if edge else ["0", "1", "2"]
         for slot in ["accuracy", *repeats]:
             steps = 100 if slot == "accuracy" else 60
             data = root / f"data{steps if edge else 100 * self.cards}"
-            for role in (ref, "world", "drivingsdk"):
-                directory = root / "sdk" if role == "drivingsdk" and not edge else root
-                paths = [self.path("COSMOS")] if role == "nvidia" else []
-                if role == "drivingsdk":
-                    paths = [patched]
-                python = {ref: self.ref, "world": self.world, "drivingsdk": self.python("sdk")}[role]
+            for role, python, paths in workers:
                 flags = [] if role == ref else ["--reference", root / slot / ref]
                 self.run(module, role, "--data", data, "--pretrained", pretrained, "--steps", steps,
                          "--output", directory / slot / role, *flags, python=python, paths=paths,
@@ -213,48 +212,55 @@ class Task:
             _panel(panel, {}, {})
         options = ["--panel", panel, "--source", source]
         if edge:
+            if not sdk:
+                options.append("--pair-only")
             self.run("reasoner_report", root / "accuracy", *(root / r for r in repeats), *options)
         else:
-            self.run("video_report", self.model, root, "--drivingsdk", root / "sdk", *options)
+            if sdk:
+                options.extend(["--drivingsdk", directory])
+            self.run("video_report", self.model, root, *options)
         if self.dry:
             return None, None
         html = panel.read_text(encoding="utf-8")
         tables = {}
-        for key in ("measured", "driving"):
+        for key in (("measured", "driving") if sdk else ("measured",)):
             match = re.search(rf"^const {key} = (.*?);$", html, re.M | re.S)
             if not match:
                 raise ValueError(f"Missing {key} in video report")
             tables[key] = json.loads(match[1])[self.model]
-        pair, sdk = tables["measured"], tables["driving"]
-        return pair["reference"], sdk
+        pair, patch = tables["measured"]["reference"], tables.get("driving")
+        if pair["source"] != source or (sdk and patch["source"] != source):
+            raise ValueError("Unexpected video report source")
+        return pair, patch
 
 
-def _execute(task, track, source, results, sdk):
+def _execute(task, track, source, results, sdk, *, with_sdk=False):
     model = "groot_n17" if task.model == "groot" else task.model
-    if task.model in VIDEO:
-        pair, patch = task.video(source)
+    video = task.model in VIDEO
+    if video:
+        pair, _ = task.video(source)
     else:
         root = task.pair(track)
         if not task.dry:
             actual, scope, pair = measure(root)
             if (actual, scope) != (model, track):
                 raise ValueError(f"Unexpected result {actual}/{scope}")
-            results.setdefault(model, {})[track] = dict(pair, source=source)
-        if track == "independent" or (task.model in OFFICIAL and track == "native"):
-            return
+    if not task.dry:
+        results.setdefault(model, {})[track] = dict(pair, source=source)
+    if not with_sdk or track == "independent" or (task.model in OFFICIAL and track == "native"):
+        return
+    if video:
+        _, patch = task.video(source, sdk=True)
+    else:
         directory = task.patched(root)
-        if task.dry:
-            return
-        patch = compare(root, directory)
-        if (patch["model"], patch["track"]) != (model, track):
-            raise ValueError("Unexpected DrivingSDK result")
+        if not task.dry:
+            patch = compare(root, directory)
+            if patch["model"] != model:
+                raise ValueError("Unexpected DrivingSDK model")
     if task.dry:
         return
-    if task.model in VIDEO and (pair["source"] != source or patch["source"] != source):
-        raise ValueError("Unexpected video report source")
     if patch["baseline"] != pair["runs"] or patch["track"] != track:
         raise ValueError("DrivingSDK and reference evidence differ")
-    results.setdefault(model, {})[track] = dict(pair, source=source)
     sdk[model] = dict(patch, source=source)
 
 
@@ -264,6 +270,7 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", choices=ALL, default=ALL,
                         type=lambda name: "groot" if name == "groot_n17" else name)
     parser.add_argument("--output", type=Path, help="New run directory (defaults to a timestamped directory)")
+    parser.add_argument("--with-drivingsdk", action="store_true", help="Also measure matched DrivingSDK references")
     parser.add_argument("--dry-run", action="store_true", help="Show worker commands without writing or launching")
     args = parser.parse_args()
     if len(set(args.models)) != len(args.models):
@@ -290,11 +297,18 @@ def main() -> None:
             name = f"{model}/{track}"
             print(f"[{name}]", flush=True)
             try:
-                _execute(task, track, source, results, sdk)
+                _execute(task, track, source, results, sdk, with_sdk=args.with_drivingsdk)
             except (OSError, ValueError, RuntimeError, LookupError, TypeError, ImportError,
                     subprocess.SubprocessError, StopIteration) as exc:
+                key = "groot_n17" if model == "groot" else model
+                if track in results.get(key, {}):
+                    name += "/drivingsdk"
                 failures[name] = str(exc)
-                print(f"{name}: {exc}; see {task.output / 'run.log'}", file=sys.stderr)
+                log = task.output / "run.log"
+                if not task.dry:
+                    with log.open("a", encoding="utf-8") as stream:
+                        print(f"{name}: {exc}", file=stream)
+                print(f"{name}: {exc}; see {log}", file=sys.stderr)
             if not task.dry:
                 summary = dict(source=source, measured=results, driving=sdk, failures=failures)
                 (root / "results.json").write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")

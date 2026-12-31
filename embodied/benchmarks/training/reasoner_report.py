@@ -90,18 +90,22 @@ def compare(left: list, right: list, *, sdk: bool = False) -> list[float]:
     return delta
 
 
-def report(accuracy: Path, repeats: list[Path]) -> dict:
-    """Check all three trajectories and three independent timing windows per implementation."""
+def report(accuracy: Path, repeats: list[Path], *, with_sdk: bool = True) -> dict:
+    """Verify the pair and, when requested, the patched runs against the same controls."""
     if len(repeats) != 3 or len({p.resolve() for p in repeats}) != 3:
         raise ValueError("Need three separate measurement directories")
     base, control = read_run(accuracy / "nvidia", "nvidia", PUBLISH_STEPS)
     world, check = read_run(accuracy / "world", "world", PUBLISH_STEPS)
-    sdk_env, sdk_rows = read_run(accuracy / "drivingsdk", "drivingsdk", PUBLISH_STEPS)
-    if base != world or base != sdk_env:
+    if base != world:
         raise ValueError("Accuracy controls differ")
     compare(control, check)
-    sdk_delta = compare(control, sdk_rows, sdk=True)
-    runs = {key: [] for key in ("nvidia", "world", "drivingsdk")}
+    runs = {"nvidia": [], "world": []}
+    if with_sdk:
+        sdk_env, sdk_rows = read_run(accuracy / "drivingsdk", "drivingsdk", PUBLISH_STEPS)
+        if base != sdk_env:
+            raise ValueError("DrivingSDK accuracy controls differ")
+        sdk_delta = compare(control, sdk_rows, sdk=True)
+        runs["drivingsdk"] = []
     first = {}
     previous = None
     seen = set()
@@ -126,6 +130,8 @@ def report(accuracy: Path, repeats: list[Path]) -> dict:
             timed = rows[10:]
             windows.append([sum(r["seconds"] for r in timed), int(max(r["peak_mib"] for r in timed) * 2**20)])
     compare(first["nvidia"], first["world"])
+    if not with_sdk:
+        return dict(steps=PUBLISH_STEPS, runs=runs)
     delta = compare(first["nvidia"], first["drivingsdk"], sdk=True)
     accuracy_sdk = dict(max_abs=max(map(abs, sdk_delta)), mean_signed=statistics.mean(sdk_delta),
                         first_diff=next((i for i, x in enumerate(sdk_delta, 1) if x != 0), None))
@@ -140,12 +146,17 @@ def publish(path: Path, results: dict, source: str) -> None:
     runs = results["runs"]
     pair = {"reference": runs["nvidia"], "worldtrainer": runs["world"]}
     item = dict(source=source, runs=pair, steps=results["steps"])
-    sdk = dict(source=source, baseline=pair, track="reference", commit=SDK, runs=runs["drivingsdk"],
-               max_abs=results["max_abs"], first_diff=results["first_diff"], mean_signed=results["mean_signed"])
+    sdk = None
+    if "drivingsdk" in runs:
+        sdk = dict(source=source, baseline=pair, track="reference", commit=SDK, runs=runs["drivingsdk"],
+                   max_abs=results["max_abs"], first_diff=results["first_diff"], mean_signed=results["mean_signed"])
     for key, value in (("measured", {"reference": item}), ("driving", sdk)):
         match = re.search(rf"^const {key} = (.*?);$", html, re.MULTILINE | re.DOTALL)
         entries = json.loads(match.group(1))
-        entries[MODEL] = value
+        if value is None:
+            entries.pop(MODEL, None)
+        else:
+            entries[MODEL] = value
         data = json.dumps(entries, ensure_ascii=False, allow_nan=False, indent=2).replace("<", r"\u003c")
         html = html[:match.start(1)] + data + html[match.end(1):]
     path.write_text(html, encoding="utf-8")
@@ -158,8 +169,9 @@ def main() -> None:
     parser.add_argument("repeats", nargs=3, type=Path)
     parser.add_argument("--panel", type=Path)
     parser.add_argument("--source")
+    parser.add_argument("--pair-only", action="store_true", help="Validate NVIDIA and WorldTrainer without DrivingSDK")
     args = parser.parse_args()
-    results = report(args.accuracy, args.repeats)
+    results = report(args.accuracy, args.repeats, with_sdk=not args.pair_only)
     if args.panel:
         if not args.source:
             parser.error("--panel requires --source")

@@ -84,3 +84,5 @@ python -m benchmarks.training.reasoner_report "$OUT/accuracy" "$OUT/run1" "$OUT/
 ```
 
 [汇总工具](reasoner_report.py)核对源码版本及补丁摘要、配置、资产描述、样本、学习率、数值有效性、更新证据和轮间一致性。保留每个目录的 `manifest.json`、`metrics.jsonl` 和逐步探针文件。省略 `--panel` 与 `--source` 可只输出统计结果。
+
+直接调用该汇总工具默认检查三方。只测 NVIDIA 与 WorldTrainer 时，在上面的汇总命令后加 `--pair-only`，工具会跳过 DrivingSDK 目录，并在更新面板时清除该任务旧的第三方结果。使用[统一入口](README.md)时默认只测双端，加 `--with-drivingsdk` 才会追加第三方实测。
