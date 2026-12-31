@@ -146,7 +146,7 @@ MegaMoE 与 `fused_npu` 均设置 `swiglu_limit=10.0`，比较的是相同裁剪
 
 每个 token 按 Top-8 计为 8 个专家请求，组内平均每个 rank 接收 65,536 个请求。负载单独采集，按步、层和 EP 组分别计算系数。每种配置共 20 步 × 40 层 × 4 个 EP 组，即 3,200 个观测值，不计填充和反向重计算。
 
-**整模训练**　负载接近均衡后，整模步时降幅仍小于 2%。Torch FSDP2 和 Hyper FSDP 的峰值显存分别降低 1.77 GiB 和 1.81 GiB。
+**整模训练**　开启 HotReplica 后，Torch FSDP2 和 Hyper FSDP 的峰值显存分别降低 1.77 GiB 和 1.81 GiB。
 
 | 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 步时缩短 | 峰值显存变化（GiB） |
 | --- | ---: | ---: | ---: | ---: |
