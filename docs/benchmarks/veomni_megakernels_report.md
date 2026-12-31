@@ -1,6 +1,18 @@
 # VeOmni + HyperMulticore MegaKernel 实验报告
 
-## 1. 核心结论
+## 1. 算子支持概览
+
+VeOmni 基于 HyperMulticore 0.5.0，在 Ascend A3 上接入了 **MegaMoE、MegaGate 和 MegaMHC** 三类融合算子。MegaMoE 还支持 SwiGLU 激活值裁剪和热点专家复制（HotReplica）。
+
+| 算子或扩展能力 | 功能 | 适用场景 |
+| --- | --- | --- |
+| MegaMoE | 融合 token 分发、专家计算与结果汇合 | MoE 模型的专家并行训练 |
+| MegaGate | 融合路由评分、Top-K 专家选择和路由权重归一化 | DeepSeek-V4.1 纯文本及图文混合训练 |
+| MegaMHC | 融合从 Attention 输出到 FFN 输入之间的残差更新、归一化和多路残差聚合 | DeepSeek-V4.1 四路残差训练 |
+| MegaMoE 扩展 · Clamped SwiGLU | 按模型配置的 `swiglu_limit` 裁剪 Gate 和 Up 分支的激活值 | DeepSeek-V4.1 等使用裁剪版 SwiGLU 的模型 |
+| MegaMoE 扩展 · HotReplica | 动态复制热点专家，由其他 EP rank 分担计算 | 专家请求持续集中在少数 EP rank 的训练场景 |
+
+## 2. 核心结论
 
 | 训练场景 | 建议配置 | 选择依据 |
 | --- | --- | --- |
@@ -11,7 +23,7 @@
 
 **精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 在受控偏载下训练 200 步，HotReplica 每步均触发专家复制。两组 Loss 下降趋势一致，部分步骤的 Grad Norm 差异较大。
 
-## 2. 启用方式
+## 3. 启用方式
 
 在 VeOmni Ascend 环境中安装 HyperMulticore。PyTorch 2.10.0 搭配 `torch-npu==2.10.0.post7`。
 
@@ -21,7 +33,7 @@ python -m pip install hyper-multicore==0.5.0
 source "$(command -v hyper_multicore_set_env.bash)"
 ```
 
-### 2.1 DeepSeek-V4.1
+### 3.1 DeepSeek-V4.1
 
 在 SeedOmni 的 LLM 模块中配置专家计算、路由和 mHC 融合。以下配置适用于 BF16、EP > 1 的训练。
 
@@ -41,7 +53,7 @@ ops_implementation:
 
 MegaMHC 依赖 `cann_ops_transformer`。`rms_norm_implementation` 仅控制融合范围外的 RMSNorm。
 
-### 2.2 Qwen3.5-35B-A3B
+### 3.2 Qwen3.5-35B-A3B
 
 对于专家负载相对均衡的训练场景，建议直接使用 MegaMoE。
 
@@ -63,11 +75,11 @@ model:
 
 两种配置均要求 EP > 1，使用 Push 模式，分发和汇合均按 128 行分块。测试 HotReplica 时关闭 VeOmni 独立的 EP 负载均衡器。
 
-## 3. 实验配置
+## 4. 实验配置
 
 实验在单机 Ascend A3 上进行，使用 CANN 9.2.0、PyTorch 2.10.0、torch-npu 2.10.0.post7、HyperMulticore 0.5.0 和 Transformers 5.27.0。
 
-### 3.1 DeepSeek-V4.1
+### 4.1 DeepSeek-V4.1
 
 | 模型参数 | 算子基准 | 两层小模型 |
 | --- | ---: | ---: |
@@ -89,7 +101,7 @@ model:
 
 小模型从随机权重开始训练，使用两个不同数据分片中的对话文本，按 UTF-8 字节预测下一字节。原生实现与融合实现使用相同的初始参数和输入，采用 BF16、FP32 主权重和 AdamW，学习率为 3e-4。每 20 步在固定的 8,192 个验证目标上计算一次 Loss。
 
-### 3.2 Qwen3.5-35B-A3B
+### 4.2 Qwen3.5-35B-A3B
 
 | 项目 | 设置 |
 | --- | --- |
@@ -109,9 +121,9 @@ export HCCL_DETERMINISTIC=strict
 export NPU_DETERMINISTIC=1
 ```
 
-## 4. 性能
+## 5. 性能
 
-### 4.1 DeepSeek-V4.1 算子与模块
+### 5.1 DeepSeek-V4.1 算子与模块
 
 **MegaMHC 的耗时降幅最大。** 在相同的 Attention 输出和残差输入下，完成 FFN 输入准备及反向计算的时间从 37.34 ms 降至 12.41 ms。下表按模块分别计时，各项降幅不能直接相加估算整模收益。
 
@@ -125,7 +137,7 @@ export NPU_DETERMINISTIC=1
 
 两种实现使用相同的输入、参数和上游梯度，预热后交替运行六轮，取各轮平均耗时的中位数。路由和 mHC 每轮执行 10 次，专家每轮执行 5 次，专家耗时取最慢的 rank。
 
-### 4.2 何时开启 HotReplica
+### 5.2 何时开启 HotReplica
 
 **Qwen3.5-35B-A3B 整模训练。** 在上述受控偏载下，开启 HotReplica 后，两种 FSDP 的峰值显存均下降。Torch FSDP2 的平均步时缩短 1.57%，Hyper FSDP 的平均步时基本持平。
 
@@ -144,9 +156,9 @@ export NPU_DETERMINISTIC=1
 
 测试配置为 `hidden_size=2048`、`moe_intermediate_size=512`、`num_experts=256`、`top_k=8`。表中收益仅覆盖专家前反向。实际训练时，建议用相同数据对比开关前后的整模步时，确认稳定缩短后再保留 HotReplica。
 
-## 5. 精度
+## 6. 精度
 
-### 5.1 DeepSeek-V4.1 小模型训练
+### 6.1 DeepSeek-V4.1 小模型训练
 
 **原生实现与融合实现的 Loss 下降趋势一致。** 启用 MegaMoE、MegaGate 和 MegaMHC 后，第 200 步验证集 Loss 为 2.860，原生实现为 2.827。
 
@@ -154,7 +166,7 @@ export NPU_DETERMINISTIC=1
 
 ![两层小模型的训练 Loss、验证集 Loss 和 Grad Norm](assets/megakernels/toy/toy.png)
 
-### 5.2 DeepSeek-V4.1 路由与梯度
+### 6.2 DeepSeek-V4.1 路由与梯度
 
 在 EP=2 的两层模型上，原生实现与融合实现使用相同的权重和输入。启用 MegaMoE、MegaGate、MegaMHC 和 HotReplica 后，**1,024 次 Top-K 路由选择的专家集合全部一致**。
 
@@ -164,7 +176,7 @@ export NPU_DETERMINISTIC=1
 
 各项误差取两个 rank 中的较大值。参数梯度按每个 rank 的 50 个参数拼接后计算。
 
-### 5.3 Qwen3.5-35B-A3B 整模训练
+### 6.3 Qwen3.5-35B-A3B 整模训练
 
 在 Hyper FSDP 下，两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步共 3,200 对输入和学习率全部匹配。开启组每个 rank 均记录到 16,000 次带副本的前向执行，覆盖全部 200 步。
 
@@ -174,7 +186,7 @@ export NPU_DETERMINISTIC=1
 
 图中上排展示每步 16 个 rank 的均值，下排展示同一步各 rank 中最大的绝对差。200 步内，Loss 和 Grad Norm 的最大绝对差分别为 0.01109 和 0.34694。
 
-### 5.4 算子前反向精度
+### 6.4 算子前反向精度
 
 下表对比相同输入、权重和上游梯度下的计算结果，误差均为相对 L2 误差。
 
@@ -185,7 +197,7 @@ export NPU_DETERMINISTIC=1
 | MegaMHC | `cann` | 5 个输出的最大误差为 0.028% | 9 类梯度的最大误差为 0.325% |
 | HotReplica 偏载测试 | MegaMoE | 一致 | 输入和路由权重误差均为 0，Gate/Up 和 Down 权重误差均约为 0.061% |
 
-## 6. 附录
+## 7. 附录
 
 - [VeOmni 接入代码](https://github.com/Cui-yshoho/VeOmni/tree/eb6abe706246b6a7ee61a4c222a098709d5e387a)
 - 实验复现说明 · [算子与整模训练](assets/megakernels/benchmark/README.md) · [DeepSeek-V4.1 小模型](assets/megakernels/toy/README.md)
