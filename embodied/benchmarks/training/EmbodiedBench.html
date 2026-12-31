@@ -35,12 +35,10 @@ th:first-child,td:first-child{padding-left:24px}
 th:last-child,td:last-child{padding-right:24px}
 td:first-child{font-weight:600;letter-spacing:-.22px}
 td:nth-child(2){font-size:14px}
-.wt{color:var(--accent);font-weight:600;background:#f7f6ff}
-th.wt{background:#eeecfc}
+td.best{font-weight:700}
 tbody tr:hover{background:#f8f9fd}
 small{display:block;font-size:12px;margin-top:2px}
-.delta{font-size:14px;font-weight:600}
-.good{color:#087766}.bad{color:#ae5334}.empty{color:#a8acbb}
+.empty{color:#a8acbb}
 @media(max-width:1120px){
 th,td{padding:0 10px}td{font-size:14px}th{font-size:12px}
 .hero svg{right:-3%;width:350px;top:3px}
@@ -61,7 +59,7 @@ h1{font-size:clamp(24px,7.8vw,36px);margin-left:5%;line-height:1.06}h1 span{disp
 .tabs{gap:0}button{font-size:13px;padding:7px 10px}
 .bar{height:48px;margin:4px 0;gap:0}
 td:first-child{font-size:14px}td:nth-child(2){font-size:12px}
-td:nth-child(n+3),.delta{font-size:13px}td:before,td small{font-size:10px}
+td:nth-child(n+3){font-size:13px}td:before,td small{font-size:10px}
 td:nth-child(n+3){white-space:normal;overflow-wrap:anywhere}
 }
 .unit{margin:0 auto 0 8px} @media(max-width:670px){.unit{font-size:10px;margin:0 auto}.tabs button{padding:7px 6px}#switch[href]{font-size:11px}}
@@ -77,16 +75,17 @@ td:nth-child(2){color:#4a5067}
 td,th{padding-inline:13px}
 @media(min-width:991px){table{table-layout:fixed}
 th:first-child{width:23%}th:nth-child(2){width:22%}th:nth-child(3){width:6%}
-th:nth-child(6){width:14%}th:last-child{width:13%}
+table.accuracy th:nth-child(6){width:14%}table.accuracy th:last-child{width:13%}
 th{white-space:normal;height:54px}
 td:first-child,td:nth-child(2){white-space:normal}
 }
 @media(max-width:990px){
 .sheet{border:0;background:none}
-tr{grid-template-columns:repeat(4,minmax(0,1fr));position:relative}
+tr{grid-template-columns:repeat(3,minmax(0,1fr));position:relative}
+.accuracy tr{grid-template-columns:repeat(4,minmax(0,1fr))}
 td:first-child,td:nth-child(2){padding:10px 12px}
-td:first-child{grid-column:1/5;padding-bottom:0;padding-right:60px}
-td:nth-child(2){grid-column:1/5;text-align:left;padding-top:2px;font-size:12px}
+td:first-child{grid-column:1/-1;padding-bottom:0;padding-right:60px}
+td:nth-child(2){grid-column:1/-1;text-align:left;padding-top:2px;font-size:12px}
 td:nth-child(3){position:absolute;right:12px;top:12px;height:auto;border:none;padding:0}
 td:nth-child(3):after{content:" 卡"}
 td:nth-child(n+4){border-top:1px solid var(--line)}
@@ -1229,15 +1228,16 @@ function buildTable(entries){
   q(".unit").textContent=['样本/s ↑','ms/步 ↓','GiB/卡 ↓'][metric]||"";
   const headings=accuracy?
     ['模型','参考实现','卡数','抽检步数','DrivingSDK','WorldTrainer','LIBERO']:
-    ['模型','参考实现','卡数','参考值','DrivingSDK','WorldTrainer','较参考值'];
+    ['模型','参考实现','卡数','参考值','DrivingSDK','WorldTrainer'];
   const labels=accuracy?['','最大 |ΔLoss| · 60 步','更新抽检','双方各']:[];
   const sheet=document.createElement('div');
   sheet.className='sheet';
   const table=document.createElement('table');
+  if(accuracy)table.className='accuracy';
   sheet.append(table);
   const header=table.createTHead().insertRow(),body=table.createTBody();
   headings.forEach((name,i)=>{
-    const th=addCell(header,'th',name,i===5?'wt':'');
+    const th=addCell(header,'th',name);
     th.scope='col';
     if(labels[i-3])addCell(th,'small',labels[i-3]);
   });
@@ -1260,21 +1260,22 @@ function buildTable(entries){
     if(accuracy){
       cell(ddp?'1,500':old?'100':item?.steps);
       cell(sdk?Number(sdk.max_abs.toPrecision(4)):null);
-      cell(id==='cosmos3_reasoner_edge'?'复测一致':'一致','wt');
+      cell(id==='cosmos3_reasoner_edge'?'复测一致':'一致');
       cell(ddp?'18 / 100':old?'0 / 100':null);
       continue;
     }
     const data=old?runs[key]:item.runs;
     const base=value(data[old?'lerobot':'reference'],batch),wt=value(data.worldtrainer,batch);
     const fmt=x=>x==null?null:x.toFixed([3,1,2][metric]);
-    cell(fmt(base));
-    const patch=cell(fmt(value(sdk?.runs,batch)));
-    if(sdk&&id==='cosmos3_generator_edge')patch.title='DrivingSDK 仅适配 MoT 层';
-    cell(fmt(wt),'wt');
-    if(!base||wt==null){cell(null);continue}
-    const diff=100*(wt/base-1),flat=Math.abs(diff)<0.005;
-    const better=metric===0?diff>0:diff<0;
-    cell((flat?'0.00':(diff>0?'+':'')+diff.toFixed(2))+'%','delta '+(flat?'':better?'good':'bad'));
+    // Compare at the displayed precision so visible ties receive the same emphasis.
+    const scores=[base,value(sdk?.runs,batch),wt].map(fmt);
+    const available=scores.filter(x=>x!==null).map(Number);
+    const best=metric===0?Math.max(...available):Math.min(...available);
+    scores.forEach((score,index)=>{
+      const winner=score!==null&&available.length>1&&Number(score)===best;
+      const td=cell(score,winner?'best':'');
+      if(index===1&&sdk&&id==='cosmos3_generator_edge')td.title='DrivingSDK 仅适配 MoT 层';
+    });
   }
   return sheet;
 }
