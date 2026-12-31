@@ -1285,7 +1285,7 @@ function render(){
   const groups=new Map([['训练对照',[]],['官方输入回放',[]],['共享输入',[]],['共享执行器',[]]]);
   ids.forEach((id,i)=>{
     const tracks=Object.keys(measured[id]||{});
-    if(!i&&tracks.includes("native")&&tracks.includes("official"))tracks.push('ddp','single');
+    if(!i&&runs.ddp&&runs.single&&tracks.includes("native")&&tracks.includes("official"))tracks.push('ddp','single');
     for(const key of tracks){
       const name=scope(id,key);
       if(!groups.has(name))groups.set(name,[]);

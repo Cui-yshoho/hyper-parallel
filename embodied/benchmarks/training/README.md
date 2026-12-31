@@ -2,6 +2,39 @@
 
 [训练结果对比页](EmbodiedBench.html)（下载后用浏览器打开）。可在主表中比较开源参考实现、[DrivingSDK 补丁版](drivingsdk/README.md)和 WorldTrainer，切换吞吐量、步时、显存和精度。另见[训练性能记录](#training-performance-1228)和 [Fast-WAM 配置对照](#fastwam-performance)。GR00T 可切换 Isaac-GR00T 模型输入回放、LeRobot [8 卡 DDP](#groot-ddp-performance)和[单卡独立训练](#vla-standalone)。GR00T 的闭环成功率来自[独立的双端 DDP 实验](#groot-ddp)。最新结果见[模型解耦与性能复测](MODELING.md)，原始九项训练和两组输入回放见[仓内模型训练复测](#modeling)。
 
+## 一条命令运行全部对照
+
+在 `embodied/` 下使用 WorldTrainer 环境。首次按下表配置好本机路径和各环境的 Python，之后只需执行第一条命令。
+
+```bash
+python -m benchmarks.training
+# 可选：只跑指定模型，或只打印计划
+python -m benchmarks.training --models fastwam pi05 --output outputs/wam-pi
+python -m benchmarks.training --dry-run
+```
+
+默认串行执行 9 个任务、12 组对照。每组沿用原有精度检查和计时规则，参考端与 WorldTrainer 核对 100 步，性能预热 10 步、计时 50 步、独立重复 3 次。DrivingSDK 只在对应的参考配置下报告性能和 60 步损失差，不能由此认定精度通过。长期收敛和 LIBERO 仿真另行运行。
+
+| 任务 | 对照范围 | 首次准备 |
+|---|---|---|
+| `groot`、`pi05` | LeRobot 独立训练，另跑 Isaac-GR00T、OpenPI 输入回放及对应 SDK | [训练资产](../../QUICKSTART.md)、`LEROBOT_PI05_PATH`、`ISAAC_PYTHON`、`OPENPI_PYTHON` |
+| `fastwam`、`openwam_alpha`、`cosmos3_edge` | FastWAM 或 OpenWAM 端到端对照及 SDK | 未打补丁的 `FASTWAM_ROOT`、`OPENWAM_ROOT`，沿用[常驻和预取配置](MODELING.md) |
+| `cosmos3_nano` | NVIDIA DROID 八卡独立训练，另跑共享执行器及 SDK | [Nano 环境](../../src/embodied/models/cosmos3_nano/README.md)中的 `COSMOS_ROOT`、`COSMOS_CKPT`、`BASE_CHECKPOINT_PATH`、`WAN_VAE_PATH`、`DROID_ROOT` |
+| `cosmos3_reasoner_edge`、`cosmos3_reasoner_nano`、`cosmos3_generator_edge` | NVIDIA 或 HF 视频训练及 SDK，Nano 使用八卡 | [VideoPhy-2](REASONER.md) 的 `RAW`、Edge 参考仓 `COSMOS`，按[视频配方](VIDEO.md)准备对应依赖 |
+
+路径均用绝对路径。设置 `ASSET_ROOT`，按 [DrivingSDK 说明](drivingsdk/README.md)准备 `SDK_WORK` 下的补丁工作树、Isaac patcher 和 FastWAM v3 读取器。入口只检查和使用已有目录，不修改上游源码。整套实验需八张可见 NPU，单卡实验取可见列表首卡。
+
+解释器按“模型名大写 + 角色”优先匹配，其次用通用的 `WORLD_PYTHON`、`REF_PYTHON`、`SDK_PYTHON`、`ISAAC_PYTHON` 或 `OPENPI_PYTHON`，未设置时用当前 Python。各环境独立安装依赖，启动器单独设置子进程的项目和补丁导入路径。例如可把以下设置保存到本机环境脚本。
+
+```bash
+export REF_PYTHON=/envs/lerobot/bin/python
+export FASTWAM_REF_PYTHON=/envs/fastwam/bin/python
+export FASTWAM_SDK_PYTHON=/envs/fastwam-sdk/bin/python
+export COSMOS3_REASONER_NANO_WORLD_PYTHON=/envs/world-tf4/bin/python
+```
+
+默认输出到 `outputs/training/<时间戳>/`，也可用 `--output` 指定新目录。每组完成后自动刷新本次的 `EmbodiedBench.html` 和 `results.json`，保留各模型的 `run.log` 与原始证据。面板只显示本次核验过的对照，不覆盖仓内历史面板。失败的组记录在 `failures`，其余组继续执行，最终返回非零状态。整轮无有效对照时只生成结果记录和日志。
+
 基线按模型、训练任务、数据、并行方式和配置分别保存。开源参考端和 WorldTrainer 先在同一配方下核对输入、损失、梯度和参数更新。含动作输出的配方再分别导出两端策略，以同一批初态配对评测。更新正式基线时保留两端的原始记录及通过的检查范围。单侧调参结果单独归档。
 
 | 当前对照 | 已有证据 | 基线状态 |
@@ -143,7 +176,7 @@ Fast-WAM 和 OpenWAM-α 的吞吐差距最大，WorldTrainer 分别少用 10.58 
 
 ### DrivingSDK 补丁版对照
 
-[六个模型的吞吐、逐步损失差与复跑说明](drivingsdk/README.md)列出了第三种实现。这六个模型的默认配置及单独的 [Edge Reasoner](REASONER.md) 均有 DrivingSDK 实测。切换到不同的对照方式时，DrivingSDK 列保留已验证配置的测量值并标注“另测”。例如 GR00T 切换到 8 卡 DDP 后，该列仍按 Isaac 单卡输入回放的全局 batch 1 计算。损失差始终相对补丁对应的参考实现，不能据此判定其他配方的精度。
+[DrivingSDK 复跑说明](drivingsdk/README.md)列出对应补丁和测试条件。主表仅并列展示同一组对照的结果。GR00T 和 π0.5 的官方输入回放、Nano 的共享执行器对照见“全部实验”。
 
 ### 复跑与更新面板
 
