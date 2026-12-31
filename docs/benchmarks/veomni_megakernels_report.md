@@ -7,10 +7,9 @@
 | DeepSeek-V4.1 使用带裁剪的 SwiGLU 专家 | 启用 MegaMoE，沿用模型的裁剪上限 | 专家前反向耗时缩短 **19.57%** |
 | DeepSeek-V4.1 进行文本或图文混合训练 | 使用 MegaGate 完成 Top-K 路由 | 纯文本和图文路由耗时分别缩短 **8.23%** 和 **9.70%** |
 | DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC | 从 Attention 输出到 FFN 输入的计算耗时较 CANN 缩短 **66.76%** |
-| 各卡专家负载相对均衡 | 使用 MegaMoE，关闭 HotReplica | Qwen3.5-35B-A3B 图文视频训练中，两种 FSDP 配置下关闭 HotReplica 都更快 |
-| 请求持续集中在少数专家，其他卡等待时间较长 | 在 MegaMoE 上试用 HotReplica，按整模步时决定是否保留 | 请求全部集中在一张卡的压力测试中，复制专家后，专家前反向耗时缩短 **21.97%** |
+| 专家请求持续集中在一个 EP rank | 开启 HotReplica 做整模对照，按步时和显存决定是否保留 | Qwen3.5-35B-A3B 受控偏载下，Torch FSDP2 和 Hyper FSDP 步时分别缩短 **1.57%** 和 **0.09%**，峰值显存分别降低 **1.77 GiB** 和 **1.81 GiB** |
 
-**精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步确定性训练中未触发专家复制，Loss 和 Grad Norm 逐步对齐。
+**精度**　DeepSeek-V4.1 两层小模型训练 200 步，原生实现与融合实现的 Loss 下降趋势一致。Qwen3.5-35B-A3B 在受控偏载下训练 200 步，HotReplica 每步均触发专家复制。两组 Loss 下降趋势一致，部分步骤的 Grad Norm 差异较大。
 
 ## 2. 启用方式
 
@@ -97,10 +96,13 @@ model:
 | 并行策略 | 16 个 rank，Torch FSDP2 或 Hyper FSDP，EP=4，`expert_fsdp_shard_dim=1` |
 | 训练配置 | BF16，序列长度 8,192，全局批量 16，微批量 1，AdamW，峰值学习率 1e-5 |
 | 数据 | LLaVA 中英图文、LLaVA-Video 视频与 Tulu-3 SFT 对话 |
+| 路由设置 | 40 层均从每个 EP 组首个 rank 持有的 64 个专家中动态选择 Top-8 |
 | 性能测试 | 每组 320 条序列，训练 20 步，前 10 步预热 |
 | 精度测试 | Hyper FSDP，每组 3,200 条序列，训练 200 步，随机种子 42 |
 
-精度测试从同一份预训练权重开始，启用 `train.enable_full_determinism=true`，并设置以下环境变量。
+两组均使用 MegaMoE。为构造持续偏载，测试脚本将每层路由器的候选范围从 256 个专家限制为编号 0–63 的专家。路由器仍根据输入计算分数并参与训练。两组的候选范围、训练样本和预训练权重相同，仅切换 HotReplica 开关。
+
+精度测试启用 `train.enable_full_determinism=true`，并设置以下环境变量。
 
 ```bash
 export HCCL_DETERMINISTIC=strict
@@ -125,16 +127,16 @@ export NPU_DETERMINISTIC=1
 
 ### 4.2 何时开启 HotReplica
 
-**常规图文视频训练。** 本次 Qwen3.5-35B-A3B 训练中，直接使用 MegaMoE 的平均步时更短。两组均使用 MegaMoE，仅切换 HotReplica 开关。
+**Qwen3.5-35B-A3B 整模训练。** 在上述受控偏载下，开启 HotReplica 后，两种 FSDP 的峰值显存均下降。Torch FSDP2 的平均步时缩短 1.57%，Hyper FSDP 的平均步时基本持平。
 
-| 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 开启后步时变化 |
-| --- | ---: | ---: | ---: |
-| Torch FSDP2 | **3.7364** | 3.8405 | 增加 2.79% |
-| Hyper FSDP | **3.6658** | 3.6838 | 增加 0.49% |
+| 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 步时缩短 | 峰值显存变化（GiB） |
+| --- | ---: | ---: | ---: | ---: |
+| Torch FSDP2 | 4.5829 | 4.5109 | 1.57% | 40.20 → 38.43 |
+| Hyper FSDP | 4.4635 | 4.4595 | 0.09% | 40.61 → 38.80 |
 
-按第 11–20 步每步最慢的 rank 计算平均步时。两种并行策略下，规划器都没有创建副本。开启 HotReplica 后，系统仍需评估各卡负载，但没有其他卡分担专家计算。
+步时取第 11–20 步每步最慢 rank 的耗时均值，峰值显存取全部 rank 的最大分配量。两种并行策略下，开启组的每个 rank 均记录到 1,600 次带副本的前向执行，包含梯度检查点重计算。
 
-**专家负载高度集中的压力测试。** 在 EP=4 下，全部请求都发往同一张卡上的 64 个专家。HotReplica 在 35 次调用中均创建了副本，由其他卡分担计算。
+**专家算子单独计时。** 在 EP=4 下，全部请求都发往同一张卡上的 64 个专家。HotReplica 在 35 次调用中均创建了副本，由其他卡分担计算。
 
 | 专家请求分布 | 关闭 HotReplica | 开启 HotReplica | 专家前反向耗时缩短 |
 | --- | ---: | ---: | ---: |
@@ -164,11 +166,13 @@ export NPU_DETERMINISTIC=1
 
 ### 5.3 Qwen3.5-35B-A3B 整模训练
 
-在 Hyper FSDP 下，两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步确定性训练中，**Loss 和 Grad Norm 逐步对齐**，最大绝对差均为 0。
+在 Hyper FSDP 下，两组均启用 MegaMoE，仅切换 HotReplica 开关。200 步共 3,200 对输入和学习率全部匹配。开启组每个 rank 均记录到 16,000 次带副本的前向执行，覆盖全部 200 步。
 
-本次整模训练未触发专家复制。启用 HotReplica 并实际创建副本时的输出和梯度对比见第 5.4 节。
+**两组 Loss 下降趋势一致，Grad Norm 在个别步骤差异较大。** 关闭和开启 HotReplica 时，最后 20 步的平均 Loss 分别为 0.92362 和 0.92367。两组从第 2 步开始出现数值差异。第 187 步的 Grad Norm 差异最大，分别为 1.1182 和 0.7713。
 
-![Qwen3.5-35B-A3B 的 200 步 Loss、Grad Norm 及逐步最大绝对差](assets/megakernels/results/precision.png)
+![Qwen3.5-35B-A3B 受控偏载下的 200 步 Loss、Grad Norm 及逐步最大绝对差](assets/megakernels/results/precision.png)
+
+图中上排展示每步 16 个 rank 的均值，下排展示同一步各 rank 中最大的绝对差。200 步内，Loss 和 Grad Norm 的最大绝对差分别为 0.01109 和 0.34694。
 
 ### 5.4 算子前反向精度
 
@@ -187,4 +191,4 @@ export NPU_DETERMINISTIC=1
 - 实验复现说明 · [算子与整模训练](assets/megakernels/benchmark/README.md) · [DeepSeek-V4.1 小模型](assets/megakernels/toy/README.md)
 - [算子性能与精度原始数据](assets/megakernels/results)
 - DeepSeek-V4.1 小模型训练精度（CSV） · [原生实现](assets/megakernels/toy/native.csv) · [融合实现](assets/megakernels/toy/fused.csv)
-- Qwen3.5-35B-A3B 整模训练（CSV） · [Torch FSDP2 性能](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
+- Qwen3.5-35B-A3B 受控偏载整模训练（CSV） · [Torch FSDP2 性能](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)

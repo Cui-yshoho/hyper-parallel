@@ -1,7 +1,7 @@
 """Validate the numerical and structural claims made in the experiment report."""
 
 from pathlib import Path
-import json, statistics, math
+import csv, json, statistics, math
 
 p = Path.cwd() / "results"
 
@@ -17,9 +17,31 @@ for mode, fsdp, n in [
 ]:
     info = read(f"{mode}/{fsdp}/summary.json")
     assert info["paired"] == 16 * n and info["unique_inputs"] == 16 * n
-    assert min(info["planner_range"]["invocations"]) > 0
-    if mode == "precision":
-        assert info["max_rank_abs_loss"] == info["max_rank_abs_grad_norm"] == 0
+    with (p / mode / fsdp / "steps.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == n
+    for step, row in enumerate(rows, 1):
+        assert int(row["step"]) == step
+        for counter in ("invocations", "placements"):
+            for bound in ("min", "max"):
+                assert int(row[f"hot_{counter}_{bound}"]) == 80 * step
+    for counter in ("invocations", "placements", "bf16_band_bindings"):
+        assert info["planner_range"][counter] == [80 * n, 80 * n]
+    for metric in ("loss", "grad_norm"):
+        key = "max_rank_abs_" + metric
+        errors = [float(row[key]) for row in rows]
+        assert all(math.isfinite(x) and x >= 0 for x in errors)
+        assert max(errors) == info[key]
+        mae = statistics.mean(
+            abs(float(row["base_" + metric]) - float(row["hot_" + metric]))
+            for row in rows
+        )
+        assert math.isclose(mae, info["step_mae_" + metric])
+    for variant in ("hot", "base"):
+        duration = statistics.mean(
+            float(row[variant + "_interval_seconds"]) for row in rows[10:]
+        )
+        assert math.isclose(duration, info[variant]["mean_s"])
     print(mode, fsdp, info["paired"], info["planner_range"]["placements"])
 for key in ("gate_text_8192", "gate_mixed_8192", "mhc_8192", "clamp", "skew"):
     d = read(key + ".json")

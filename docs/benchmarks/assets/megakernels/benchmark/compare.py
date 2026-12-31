@@ -52,9 +52,17 @@ for step, (left, right) in enumerate(zip(A, B, strict=True), 1):
         rec["max_rank_abs_" + k] = max(
             abs(float(x[k]) - float(y[k])) for x, y in zip(left, right)
         )
+    for k in ("invocations", "placements"):
+        counts = [int(x[k]) for x in right]
+        assert all(int(x[k]) == 0 for x in left)
+        for func in (min, max):
+            rec["hot_" + k + "_" + func.__name__] = func(counts)
+    for rank, current in enumerate(right):
+        before = int(B[step - 2][rank]["placements"]) if step > 1 else 0
+        assert int(current["placements"]) > before, (step, rank)
     rows.append(rec)
 with (path / "steps.csv").open("w") as f:
-    w = csv.DictWriter(f, fieldnames=rows[0])
+    w = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
     w.writeheader()
     w.writerows(rows)
 summary = {
@@ -84,12 +92,19 @@ for rank in range(16):
             for k in (
                 "invocations",
                 "placements",
+                "placement_candidates",
+                "bf16_band_bindings",
+                "route_replay_misses",
                 "protocol_rejections",
                 "heap_rejections",
                 "route_replays",
             )
         }
     )
+    for k in ("invocations", "placements"):
+        assert counts[-1][k] == int(B[-1][rank][k]), (rank, k)
+    assert 0 < counts[-1]["placements"] <= counts[-1]["invocations"]
+    assert counts[-1]["bf16_band_bindings"] == counts[-1]["placements"]
 summary["planner_range"] = {
     k: [min(x[k] for x in counts), max(x[k] for x in counts)] for k in counts[0]
 }

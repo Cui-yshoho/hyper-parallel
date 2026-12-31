@@ -2,30 +2,42 @@
   "paired": 3200,
   "unique_inputs": 3200,
   "base": {
-    "mean_s": 3.779564818029145,
-    "median_s": 3.7598081566393375,
-    "peak_gib": 38.77954578399658,
-    "loss": 0.6306767510110513,
-    "grad_norm": 0.6413666066527367
+    "mean_s": 4.549098569826272,
+    "median_s": 4.543552929535508,
+    "peak_gib": 40.60731601715088,
+    "loss": 0.9835218421183527,
+    "grad_norm": 0.9220714497566224
   },
   "hot": {
-    "mean_s": 3.836580582036588,
-    "median_s": 3.81732339784503,
-    "peak_gib": 38.779544830322266,
-    "loss": 0.6306767510110513,
-    "grad_norm": 0.6413666066527367
+    "mean_s": 4.482132605115246,
+    "median_s": 4.478723709937185,
+    "peak_gib": 38.925612926483154,
+    "loss": 0.9835114696994424,
+    "grad_norm": 0.9185281503200531
   },
-  "delta_pct": 1.5085272181460718,
-  "max_rank_abs_loss": 0.0,
-  "step_mae_loss": 0.0,
-  "max_rank_abs_grad_norm": 0.0,
-  "step_mae_grad_norm": 0.0,
+  "delta_pct": -1.4720710858015962,
+  "max_rank_abs_loss": 0.011088848114013672,
+  "step_mae_loss": 0.00027774741873145105,
+  "max_rank_abs_grad_norm": 0.34693586826324463,
+  "step_mae_grad_norm": 0.015419672727584838,
   "planner_range": {
     "invocations": [
       16000,
       16000
     ],
     "placements": [
+      16000,
+      16000
+    ],
+    "placement_candidates": [
+      16000,
+      16000
+    ],
+    "bf16_band_bindings": [
+      16000,
+      16000
+    ],
+    "route_replay_misses": [
       0,
       0
     ],

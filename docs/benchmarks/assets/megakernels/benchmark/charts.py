@@ -96,7 +96,7 @@ if p.exists():
     fig.text(
         0.045,
         0.915,
-        "Qwen3.5-35B-A3B  /  Deterministic training",
+        "Qwen3.5-35B-A3B  /  HotReplica under expert skew",
         size=18,
         weight="bold",
         color=navy,
@@ -104,7 +104,7 @@ if p.exists():
     fig.text(
         0.045,
         0.858,
-        "Hyper FSDP2    ·    16 Ascend A3 ranks    ·    EP4    ·    200 steps",
+        "Hyper FSDP    ·    16 Ascend A3 ranks    ·    EP4    ·    Top-8 of 64 experts    ·    200 steps",
         size=11,
         color=muted,
     )

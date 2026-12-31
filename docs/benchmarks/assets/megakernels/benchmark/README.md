@@ -44,7 +44,9 @@ bash pair.sh perf fsdp2
 bash pair.sh precision hyper_fsdp2
 ```
 
-每次整模运行使用 16 个逻辑设备，EP=4。脚本等待本机 8 个物理设备空闲，依次执行 base 与 hot，跳过已有 success 标记的目录。若需重跑一对，请移走这对结果，避免跨版本混用。精度组单独启用严格确定性和完整输入哈希。比较失败时检查 train.log、resolved_config.yaml 和 metrics_rank*.csv。
+本基准通过 `skew_router.py` 在训练进程内限制路由范围。40 层均从 EP 组第一个 rank 持有的 64 个专家中动态选择 Top-8，路由权重参与反向传播。两组都使用相同的限制，模型源码和预训练权重文件保持不变。该设置仅用于构造偏载。
+
+每次整模运行使用 16 个逻辑设备，EP=4。脚本等待本机 8 个物理设备空闲，依次执行 hot 与 base，跳过已有 success 标记的目录。若需重跑一对，请移走这对结果，避免跨版本混用。精度组单独启用严格确定性和完整输入哈希。比较失败时检查 train.log、resolved_config.yaml 和 metrics_rank*.csv。
 
 ## 3. 汇总与复核
 
@@ -54,9 +56,11 @@ python compare.py perf fsdp2
 python compare.py precision hyper_fsdp2
 ```
 
+`steps.csv` 中的 `hot_placements_min/max` 是截至该步各 rank 累计副本执行次数的最小值和最大值，包含重计算。每个 rank 每步都要有新提交，且结束时的计数须与 HyperMulticore 的 `bf16_band_bindings` 一致。
+
 按 rank 和 step 校验行数、输入哈希、长度、学习率和有限值。步时取同一步的最慢 rank。精度曲线按 16 个 rank 的日志均值绘制，最大绝对差从未舍入的逐 rank 记录计算。绘图脚本可在汇总后离线使用。
 
-完成上述各组后，在本目录执行 `python charts.py results` 生成算子对比图和 200 步精度曲线，依赖 NumPy 和 Matplotlib。使用 `python validate.py` 复核交付结果中的行数、时间统计及精度阈值。该脚本对这次实验中的逐步相等和路由结果做回归检查，其他硬件或数据应另设验收阈值。若复核随报告提供的数据，从上一级目录执行 `python benchmark/charts.py results`、`python benchmark/validate.py`。
+完成上述各组后，在本目录执行 `python charts.py results` 生成算子对比图和 200 步精度曲线，依赖 NumPy 和 Matplotlib。使用 `python validate.py` 复核交付结果中的行数、时间统计及精度阈值。脚本核对每步的副本提交次数，并从 CSV 重新计算精度差异。若复核随报告提供的数据，从上一级目录执行 `python benchmark/charts.py results`、`python benchmark/validate.py`。
 
 ## 4. 两层消融与专家负载
 

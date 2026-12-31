@@ -28,6 +28,8 @@ class Measurements(Callback):
             self.stream,
             fieldnames=(
                 "rank",
+                "placements",
+                "invocations",
                 "step",
                 "elapsed_seconds",
                 "interval_seconds",
@@ -100,7 +102,12 @@ class Measurements(Callback):
                 f"Nonfinite training metrics: loss={loss}, grad_norm={grad_norm}"
             )
         metrics = self.trainer.step_env_metrics
+        import sys
+
+        counters = sys.modules["track"].counters if "track" in sys.modules else []
         row = dict(
+            placements=sum(x["placements"] for x in counters),
+            invocations=sum(x["invocations"] for x in counters),
             rank=self.rank,
             step=state.global_step,
             elapsed_seconds=now - self.start,
@@ -138,7 +145,10 @@ if __name__ == "__main__":
     if args.model.ops_implementation.moe_implementation.endswith("_hot_replica"):
         import track  # noqa: F401
     trainer = VLMTrainer(args)
+    from skew_router import restrict_experts
+
     runtime = trainer.base.model
+    restrict_experts(runtime.model.model)
     if "PERFORMANCE_EP_SIZE" in os.environ:
         assert runtime.parallel_state.ep_size == int(os.environ["PERFORMANCE_EP_SIZE"])
     if args.model.accelerator.fsdp_config.fsdp_mode == "hyper_fsdp2":
