@@ -19,7 +19,7 @@ VeOmni 在 Ascend A3 上通过 HyperMulticore 0.5.0 支持三类融合算子和�
 | DeepSeek-V4.1 使用 Clamped SwiGLU | 启用 MegaMoE | 专家前反向耗时缩短 **19.57%** |
 | DeepSeek-V4.1 纯文本或图文混合训练 | 启用 MegaGate | 纯文本和图文混合路由耗时分别缩短 **8.23%** 和 **9.70%** |
 | DeepSeek-V4.1 使用四路残差和 20 轮 Sinkhorn | 启用 MegaMHC | Attention 输出到 FFN 输入的前反向耗时较 CANN 缩短 **66.76%** |
-| Qwen3.5-35B-A3B 专家负载持续不均 | 对比 HotReplica 开关前后的整模步时和峰值显存 | 受控偏载下，Torch FSDP2 步时缩短 **1.57%**，Hyper FSDP 步时基本持平。峰值显存分别降低 **1.77 GiB** 和 **1.81 GiB** |
+| Qwen3.5-35B-A3B 专家负载持续不均 | 对比 HotReplica 开关前后的整模步时和峰值显存 | 受控偏载下，最忙 rank 的负载从组内平均值的 **4 倍** 降至约 **1.005 倍**。Torch FSDP2 步时缩短 **1.57%**，Hyper FSDP 步时基本持平 |
 
 **训练精度**　DeepSeek-V4.1 两层小模型和 Qwen3.5-35B-A3B 整模均完成 200 步对照训练，各组 Loss 下降趋势一致。Qwen3.5-35B-A3B 开启 HotReplica 后每步均触发专家复制，部分步骤的 Grad Norm 差异较大。
 
@@ -133,7 +133,18 @@ export NPU_DETERMINISTIC=1
 
 ### 5.2 Qwen3.5-35B-A3B 整模与 HotReplica 算子
 
-**整模训练**　开启 HotReplica 后，两种并行策略的峰值显存均降低约 1.8 GiB，步时降幅均小于 2%。
+**专家负载分布**　关闭 HotReplica 时，每个 EP 组的 262,144 个专家请求全部由一个 rank 处理。开启后，另外三个 rank 通过热点专家副本分担计算。两种并行策略下，最忙 rank 的平均接收量均只比组内均值高约 **0.5%**。
+
+负载不均衡系数 = 最忙 rank 接收的专家请求数 ÷ EP 组内各 rank 的平均接收量。系数越接近 1，负载越均衡。
+
+| 并行策略 | 关闭时的平均系数 | 开启时的平均系数 | 开启时的最大系数 |
+| --- | ---: | ---: | ---: |
+| Torch FSDP2 | 4.0000 | 1.0047 | 1.0314 |
+| Hyper FSDP | 4.0000 | 1.0048 | 1.0358 |
+
+每个 token 按 Top-8 计为 8 个专家请求，组内平均每个 rank 接收 65,536 个请求。负载单独采集，按步、层和 EP 组分别计算系数。每种配置共 20 步 × 40 层 × 4 个 EP 组，即 3,200 个观测值，不计填充和反向重计算。
+
+**整模训练**　负载接近均衡后，整模步时降幅仍小于 2%。Torch FSDP2 和 Hyper FSDP 的峰值显存分别降低 1.77 GiB 和 1.81 GiB。
 
 | 并行策略 | 关闭 HotReplica（秒/步） | 开启 HotReplica（秒/步） | 步时缩短 | 峰值显存变化（GiB） |
 | --- | ---: | ---: | ---: | ---: |
@@ -192,3 +203,4 @@ Hyper FSDP 下，200 步共 3,200 对输入和学习率全部匹配。开启 Hot
 - [算子性能与精度原始数据](assets/megakernels/results)
 - DeepSeek-V4.1 小模型训练精度（CSV） · [原生实现](assets/megakernels/toy/native.csv) · [融合实现](assets/megakernels/toy/fused.csv)
 - Qwen3.5-35B-A3B 受控偏载整模训练（CSV） · [Torch FSDP2 性能](assets/megakernels/results/perf/fsdp2/steps.csv) · [Hyper FSDP 性能](assets/megakernels/results/perf/hyper_fsdp2/steps.csv) · [200 步精度](assets/megakernels/results/precision/hyper_fsdp2/steps.csv)
+- Qwen3.5-35B-A3B 专家负载统计（CSV） · [汇总数据](assets/megakernels/results/load/load_summary.csv) · [逐步逐层接收量](assets/megakernels/results/load/load_by_layer.csv)
