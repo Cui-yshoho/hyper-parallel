@@ -89,7 +89,7 @@ model:
 
 | 测试项 | 并行配置 | 每个 rank 的输入 |
 | --- | --- | --- |
-| Clamped SwiGLU | EP=4 | 8,192 tokens |
+| MegaMoE + Clamped SwiGLU | EP=4 | 8,192 tokens |
 | MegaGate | 单卡 | 8,192 tokens，纯文本组无视觉位置，图文混合组每 3 个位置中有 1 个视觉位置 |
 | MegaMHC | 单卡 | 8,192 tokens |
 | 两层小模型前反向 | EP=2 | 256 tokens |
@@ -123,11 +123,13 @@ export NPU_DETERMINISTIC=1
 
 | 场景 | 对照实现 | 对照耗时（ms） | 融合耗时（ms） | 耗时缩短 |
 | --- | --- | ---: | ---: | ---: |
-| Clamped SwiGLU | `fused_npu` | 75.6346 | 60.8344 | 19.57% |
+| MegaMoE + Clamped SwiGLU | `fused_npu` | 75.6346 | 60.8344 | 19.57% |
 | MegaGate 纯文本 | `eager` | 2.1446 | 1.9680 | 8.23% |
 | MegaGate 图文混合 | `eager` | 2.1665 | 1.9564 | 9.70% |
 | MegaMHC | `cann` | 37.3421 | 12.4139 | 66.76% |
 | MegaMHC | `eager` | 41.0016 | 12.5529 | 69.38% |
+
+MegaMoE 与 `fused_npu` 均设置 `swiglu_limit=10.0`，比较的是相同裁剪条件下的专家前反向耗时。
 
 对照组和融合组使用相同的输入、参数和上游梯度，预热后交替运行六轮，取各轮平均耗时的中位数。路由和 mHC 每轮执行 10 次，专家每轮执行 5 次，专家耗时取最慢的 rank。
 
@@ -191,7 +193,7 @@ Hyper FSDP 下，200 步共 3,200 对输入和学习率全部匹配。开启 Hot
 
 | 算子 | 对照实现 | 输出 | 梯度 |
 | --- | --- | --- | --- |
-| Clamped SwiGLU | `fused_npu` | 一致 | 输入误差 0.0182%，Gate/Up 权重误差 0.0066%，路由权重和 Down 权重误差均为 0 |
+| MegaMoE + Clamped SwiGLU | `fused_npu` | 一致 | 输入误差 0.0182%，Gate/Up 权重误差 0.0066%，路由权重和 Down 权重误差均为 0 |
 | MegaGate | `eager` | 纯文本和图文路由的专家集合、对应权重及 logits 均一致 | 输入和投影权重误差均为 0 |
 | MegaMHC | `cann` | 5 个输出的最大误差为 0.028% | 9 类梯度的最大误差为 0.325% |
 | HotReplica 受控偏载 | MegaMoE | 一致 | 输入和路由权重误差均为 0，Gate/Up 和 Down 权重误差均约为 0.061% |

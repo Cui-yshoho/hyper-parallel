@@ -37,7 +37,7 @@ groups = [
     ("MegaGate · text", "gate_text_8192"),
     ("MegaGate · mixed", "gate_mixed_8192"),
     ("MegaMHC · FFN boundary", "mhc_8192"),
-    ("Clamped SwiGLU · EP4", "clamp"),
+    ("MegaMoE + Clamped SwiGLU", "clamp"),
     ("HotReplica · skew test", "skew"),
 ]
 if (root / "mhc_cann_8192.json").exists():
